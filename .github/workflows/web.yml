@@ -58,6 +58,9 @@ jobs:
     # A 4-core runner is slower, the caches below take most of it off, and 30 minutes leaves room for a cold
     # cache and a runner hiccup without hanging a pull request.
     timeout-minutes: 30
+    # The publish steps below commit web/spike/p0/dist to gh-pages, and only on a push to web/p0.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -182,13 +185,121 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The check, and nothing around it: `--check` compares each crate's pass/fail and ignores the
-      # blocker column and the prose, because which dependency cargo reports first depends on build
-      # order (web/tools/status.mjs, "make the status check deterministic"). So a stale crate row fails
-      # here, and a stale blocker or a moved total is only the script's own note. It still writes
-      # web/.status.pending on a failure, which is what the artifact below carries.
+      # The check, and nothing around it: `--check` compares each crate's pass/fail and the capability
+      # totals row, and ignores the blocker column, the prose and the page weight - the blocker follows
+      # cargo's build order and the page weight follows whichever build produced dist. A stale crate row
+      # or a capability table whose earned points no longer add up to its total fails here. The script
+      # still writes web/.status.pending on a failure, which is what the artifact below carries.
       - name: web/status.md is current
         run: node web/tools/status.mjs --check
+
+      - name: Name the sizes this run built
+        id: sizes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        run: |
+          set -euo pipefail
+          site=web/spike/p0/dist
+          # build.sh reports the module cargo produced; wasm-bindgen then rewrites it, so the file the
+          # page serves is a different, smaller one. Both numbers are carried to the commit, the run
+          # summary and the check below rather than pretending they are the same measurement.
+          module_bytes=$(sed -n 's/^wasm \([0-9]*\) bytes, gzip \([0-9]*\) bytes$/\1/p' "$RUNNER_TEMP/build.log")
+          module_gzip=$(sed -n 's/^wasm \([0-9]*\) bytes, gzip \([0-9]*\) bytes$/\2/p' "$RUNNER_TEMP/build.log")
+          page_bytes=$(stat -c%s "$site/rscode-web-p0_bg.wasm")
+          page_sha=$(sha256sum "$site/rscode-web-p0_bg.wasm" | cut -d' ' -f1)
+          recorded=$(sed -n 's/^- page weight after `wasm-bindgen`: \([0-9,]*\) bytes.*/\1/p' web/status.md | tr -d ',')
+          {
+            echo "module_bytes=$module_bytes"
+            echo "module_gzip=$module_gzip"
+            echo "page_bytes=$page_bytes"
+            echo "page_sha=$page_sha"
+            echo "recorded=$recorded"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### The tree this run publishes"
+            echo ""
+            echo "| measurement | bytes |"
+            echo "|---|---:|"
+            echo "| module, as \`web/tools/build.sh\` printed it | $module_bytes |"
+            echo "| module, gzipped, as the build printed it | $module_gzip |"
+            echo "| \`rscode-web-p0_bg.wasm\` after \`wasm-bindgen\`, which is what the page serves | $page_bytes |"
+            echo "| page weight recorded in \`web/status.md\` | $recorded |"
+            echo ""
+            echo "\`sha256\` of the served module: \`$page_sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage the page tree
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/site"
+          cp -R web/spike/p0/dist "$RUNNER_TEMP/site"
+          # Pages serves the branch root, and without this file Jekyll processes it first.
+          touch "$RUNNER_TEMP/site/.nojekyll"
+          find "$RUNNER_TEMP/site" -type f | sort
+
+      - name: Check out gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 1
+
+      # The whole of dist, snippets/ included, replaced in one commit: gh-pages exists to serve this
+      # directory and nothing else, so a file dist stops producing stops being served. A fast-forward
+      # on whatever gh-pages holds, never a force push.
+      - name: Publish web/spike/p0/dist to gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        working-directory: pages
+        env:
+          PAGE_BYTES: ${{ steps.sizes.outputs.page_bytes }}
+          MODULE_BYTES: ${{ steps.sizes.outputs.module_bytes }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R "$RUNNER_TEMP/site/." .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "gh-pages already serves this tree; nothing to commit"
+            exit 0
+          fi
+          git commit --quiet \
+            -m "publish: $PAGE_BYTES bytes after wasm-bindgen ($MODULE_BYTES from build.sh)" \
+            -m "web/spike/p0/dist as built by web/tools/build.sh from ${GITHUB_SHA}."
+          git push --quiet origin HEAD:gh-pages
+
+      - name: The commit on gh-pages serves the module this run built
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        working-directory: pages
+        env:
+          PAGE_BYTES: ${{ steps.sizes.outputs.page_bytes }}
+          PAGE_SHA: ${{ steps.sizes.outputs.page_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth 1 origin gh-pages
+          if ! git diff --quiet FETCH_HEAD HEAD; then
+            echo "::error::gh-pages holds something this run did not publish; compare FETCH_HEAD with HEAD"
+            git diff --stat FETCH_HEAD HEAD
+            exit 1
+          fi
+          published_bytes=$(git cat-file -s FETCH_HEAD:rscode-web-p0_bg.wasm)
+          published_sha=$(git cat-file blob FETCH_HEAD:rscode-web-p0_bg.wasm | sha256sum | cut -d' ' -f1)
+          served=$(git ls-tree -r --name-only FETCH_HEAD)
+          for file in index.html rscode-web-p0.js rscode-web-p0_bg.wasm .nojekyll; do
+            grep -qx "$file" <<<"$served" || { echo "::error::gh-pages is missing $file"; exit 1; }
+          done
+          grep -q '^snippets/' <<<"$served" || { echo "::error::gh-pages is missing the snippets/ tree"; exit 1; }
+          if [ "$published_bytes" != "$PAGE_BYTES" ] || [ "$published_sha" != "$PAGE_SHA" ]; then
+            echo "::error::gh-pages serves $published_bytes bytes (sha256 $published_sha); this run built $PAGE_BYTES bytes ($PAGE_SHA)"
+            exit 1
+          fi
+          {
+            echo ""
+            echo "gh-pages serves \`rscode-web-p0_bg.wasm\` at **$published_bytes bytes**, \`sha256 $published_sha\`,"
+            echo "byte for byte what this run built, with \`snippets/\` and \`.nojekyll\` in the same commit."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The regenerated copy, so a red run can be fixed by copying one file out of the run page.
       - if: failure()
