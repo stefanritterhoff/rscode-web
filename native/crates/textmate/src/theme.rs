@@ -8,7 +8,7 @@ use std::rc::{Rc, Weak};
 
 use serde_json::Value;
 
-use crate::grammar::ScopeStack;
+use crate::scope::ScopeStack;
 
 pub const FONT_STYLE_NOT_SET: i32 = -1;
 pub const ITALIC: i32 = 1;
