@@ -3,146 +3,528 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Application, Bounds, Context, FocusHandle, KeyDownEvent, Render, Window, WindowBounds,
-    WindowOptions, div, px, rgb, size,
+    AnyElement, App, Application, Bounds, Context, FocusHandle, KeyDownEvent, MouseButton, Point,
+    Render, Window, WindowBounds, WindowOptions, div, font, px, rgb, size,
 };
 use gpui_web::{WebBackendPreference, WebPlatform};
 
-struct Editor {
+const LINE_HEIGHT: f32 = 20.0;
+const CHROME_HEIGHT: f32 = 78.0;
+const EDITOR_X: f32 = 238.0;
+const EDITOR_Y: f32 = 56.0;
+const GUTTER_WIDTH: f32 = 64.0;
+const FONT_SIZE: f32 = 12.0;
+const BG: u32 = 0x1e1e1e;
+const BG_BAR: u32 = 0x323233;
+const BG_SIDE: u32 = 0x252526;
+const BG_TAB_ACTIVE: u32 = 0x1e1e1e;
+const BG_TAB_IDLE: u32 = 0x2d2d2d;
+const BG_ACTIVE_ROW: u32 = 0x37373d;
+const FG: u32 = 0xd4d4d4;
+const FG_DIM: u32 = 0x858585;
+const FG_GUTTER: u32 = 0x6e7681;
+const ACCENT: u32 = 0x007acc;
+const CARET: u32 = 0x264f78;
+
+struct Buffer {
+    name: String,
     text: String,
     cursor: usize,
-    focus: FocusHandle,
+    undo: Vec<(String, usize)>,
 }
 
-impl Editor {
+impl Buffer {
+    fn new(name: &str, text: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            text: text.to_string(),
+            cursor: 0,
+            undo: Vec::new(),
+        }
+    }
+
+    fn line_column(&self) -> (usize, usize) {
+        let before = &self.text[..self.cursor];
+        let line = before.matches('\n').count();
+        let column = before.rsplit('\n').next().map(str::chars).map(Iterator::count).unwrap_or(0);
+        (line, column)
+    }
+
+    fn line_start(&self, line: usize) -> usize {
+        let mut at = 0;
+        for _ in 0..line {
+            match self.text[at..].find('\n') {
+                Some(offset) => at += offset + 1,
+                None => return at,
+            }
+        }
+        at
+    }
+
+    fn line_length(&self, line: usize) -> usize {
+        let start = self.line_start(line);
+        self.text[start..].find('\n').unwrap_or(self.text.len() - start)
+    }
+
+    fn snapshot(&mut self) {
+        self.undo.push((self.text.clone(), self.cursor));
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
+        }
+    }
+
+    fn revert(&mut self) -> bool {
+        match self.undo.pop() {
+            Some((text, cursor)) => {
+                self.text = text;
+                self.cursor = cursor.min(self.text.len());
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn insert(&mut self, text: &str) {
+        self.text.insert_str(self.cursor, text);
+        self.cursor += text.len();
+    }
+
+    fn backspace(&mut self) {
+        if self.cursor > 0 {
+            let previous = self.text[..self.cursor].char_indices().last().map(|(at, _)| at).unwrap_or(0);
+            self.text.replace_range(previous..self.cursor, "");
+            self.cursor = previous;
+        }
+    }
+
+    fn delete(&mut self) {
+        if let Some((offset, character)) = self.text[self.cursor..].char_indices().next() {
+            let from = self.cursor + offset;
+            self.text.replace_range(from..from + character.len_utf8(), "");
+        }
+    }
+
+    fn step(&mut self, forward: bool) {
+        if forward {
+            if let Some((offset, character)) = self.text[self.cursor..].char_indices().next() {
+                self.cursor += offset + character.len_utf8();
+            }
+        } else {
+            self.cursor = self.text[..self.cursor].char_indices().last().map(|(at, _)| at).unwrap_or(0);
+        }
+    }
+
+    fn move_line(&mut self, forward: bool) {
+        let (line, column) = self.line_column();
+        let lines = self.text.split('\n').count();
+        let target = if forward {
+            if line + 1 >= lines {
+                return;
+            }
+            line + 1
+        } else {
+            if line == 0 {
+                return;
+            }
+            line - 1
+        };
+        let start = self.line_start(target);
+        let length = self.line_length(target);
+        self.cursor = start
+            + self.text[start..start + length]
+                .char_indices()
+                .nth(column)
+                .map(|(at, _)| at)
+                .unwrap_or(length);
+    }
+
+    fn home(&mut self) {
+        let (line, _) = self.line_column();
+        self.cursor = self.line_start(line);
+    }
+
+    fn end(&mut self) {
+        let (line, _) = self.line_column();
+        self.cursor = self.line_start(line) + self.line_length(line);
+    }
+
+    fn language(&self) -> &'static str {
+        match self.name.rsplit('.').next().unwrap_or("") {
+            "rs" => "Rust",
+            "md" => "Markdown",
+            "toml" => "TOML",
+            _ => "Plain Text",
+        }
+    }
+}
+
+struct Workbench {
+    files: Vec<Buffer>,
+    active: usize,
+    focus: FocusHandle,
+    scroll_top: usize,
+    saved: bool,
+}
+
+impl Workbench {
     fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            text: String::from("fn main() {\n    // type here\n}\n"),
-            cursor: 0,
+            files: vec![
+                Buffer::new(
+                    "main.rs",
+                    "fn main() {\n    let greeting = \"rscode on gpui_web\";\n    println!(\"{greeting}\");\n}\n",
+                ),
+                Buffer::new(
+                    "buffer.rs",
+                    "pub struct Buffer {\n    text: String,\n    cursor: usize,\n}\n\nimpl Buffer {\n    pub fn len(&self) -> usize {\n        self.text.len()\n    }\n}\n",
+                ),
+                Buffer::new(
+                    "README.md",
+                    "# rscode-web\n\nThe web target of RSCode.\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [ ] open, edit and save a real file\n- [ ] command palette\n",
+                ),
+            ],
+            active: 0,
             focus: cx.focus_handle(),
+            scroll_top: 0,
+            saved: true,
         }
     }
 
-    fn insert(&mut self, s: &str, cx: &mut Context<Self>) {
-        self.text.insert_str(self.cursor, s);
-        self.cursor += s.len();
+    fn buffer(&self) -> &Buffer {
+        &self.files[self.active]
+    }
+
+    fn buffer_mut(&mut self) -> &mut Buffer {
+        &mut self.files[self.active]
+    }
+
+    fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Buffer)) {
+        self.buffer_mut().snapshot();
+        change(self.buffer_mut());
+        self.saved = false;
         cx.notify();
     }
 
-    fn backspace(&mut self, cx: &mut Context<Self>) {
-        if self.cursor == 0 {
-            return;
-        }
-        let prev = self.text[..self.cursor]
-            .char_indices()
-            .last()
-            .map(|(i, _)| i)
-            .unwrap_or(0);
-        self.text.replace_range(prev..self.cursor, "");
-        self.cursor = prev;
-        cx.notify();
-    }
-
-    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if forward {
-            if let Some((i, c)) = self.text[self.cursor..].char_indices().next() {
-                self.cursor += i + c.len_utf8();
-            }
-        } else if self.cursor > 0 {
-            self.cursor = self.text[..self.cursor]
-                .char_indices()
-                .last()
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-        }
+    fn open(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.active = index;
+        self.saved = true;
+        self.scroll_top = 0;
         cx.notify();
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        let key = keystroke.key.as_str();
-        match key {
-            "backspace" => self.backspace(cx),
-            "left" => self.step(false, cx),
-            "right" => self.step(true, cx),
-            "enter" => self.insert("\n", cx),
-            "tab" => self.insert("    ", cx),
-            "space" => self.insert(" ", cx),
+        let modifiers = keystroke.modifiers;
+        match keystroke.key.as_str() {
+            "backspace" => self.edit(cx, |buffer| buffer.backspace()),
+            "delete" => self.edit(cx, |buffer| buffer.delete()),
+            "left" => self.edit(cx, |buffer| buffer.step(false)),
+            "right" => self.edit(cx, |buffer| buffer.step(true)),
+            "up" => self.edit(cx, |buffer| buffer.move_line(false)),
+            "down" => self.edit(cx, |buffer| buffer.move_line(true)),
+            "home" => self.edit(cx, |buffer| buffer.home()),
+            "end" => self.edit(cx, |buffer| buffer.end()),
+            "enter" => self.edit(cx, |buffer| buffer.insert("\n")),
+            "tab" => self.edit(cx, |buffer| buffer.insert("    ")),
+            "space" => self.edit(cx, |buffer| buffer.insert(" ")),
+            "s" if modifiers.platform || modifiers.control => {
+                self.saved = true;
+                cx.notify();
+            }
+            "z" if modifiers.platform || modifiers.control => {
+                if self.buffer_mut().revert() {
+                    self.saved = false;
+                    cx.notify();
+                }
+            }
             _ => {
-                if let Some(ch) = &keystroke.key_char {
-                    if !keystroke.modifiers.control && !keystroke.modifiers.platform {
-                        self.insert(ch, cx);
+                if let Some(text) = &keystroke.key_char {
+                    if !modifiers.control && !modifiers.platform {
+                        let text = text.clone();
+                        self.edit(cx, move |buffer| buffer.insert(&text));
                     }
                 }
             }
         }
     }
+
+    fn caret_from_point(&self, point: Point<gpui::Pixels>, window: &Window) -> (usize, usize) {
+        let text_system = window.text_system();
+        let advance = text_system
+            .em_width(text_system.resolve_font(&font("Lilex")), px(FONT_SIZE))
+            .map(|width| width.as_f32())
+            .unwrap_or(FONT_SIZE * 0.6)
+            .max(1.0);
+        let y = point.y.as_f32() - EDITOR_Y;
+        let x = point.x.as_f32() - EDITOR_X - GUTTER_WIDTH;
+        let visible_line = (y / LINE_HEIGHT).floor().max(0.0) as usize;
+        let last_line = self.buffer().text.split('\n').count().saturating_sub(1);
+        let line = (self.scroll_top + visible_line).min(last_line);
+        let column = (x / advance).round().max(0.0) as usize;
+        (line, column)
+    }
+
+    fn set_caret(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
+        let buffer = self.buffer_mut();
+        let start = buffer.line_start(line);
+        let length = buffer.line_length(line);
+        buffer.cursor = start
+            + buffer.text[start..start + length]
+                .char_indices()
+                .nth(column)
+                .map(|(at, _)| at)
+                .unwrap_or(length);
+        cx.notify();
+    }
+
+    fn visible_lines(&self, window: &Window) -> usize {
+        (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize).max(4)
+    }
+
+    fn tab(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let active = index == self.active;
+        let name = self.files[index].name.clone();
+        div()
+            .id(("tab", index))
+            .h_full()
+            .px_3()
+            .flex()
+            .items_center()
+            .bg(rgb(if active { BG_TAB_ACTIVE } else { BG_TAB_IDLE }))
+            .text_color(rgb(if active { FG } else { FG_DIM }))
+            .text_xs()
+            .cursor_pointer()
+            .border_t_1()
+            .when(active, |element| element.border_color(rgb(ACCENT)))
+            .when(!active, |element| element.border_color(rgb(BG_TAB_IDLE)))
+            .child(name)
+            .on_click(cx.listener(move |workbench, _event, _window, cx| {
+                workbench.open(index, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn file_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let active = index == self.active;
+        let name = self.files[index].name.clone();
+        div()
+            .id(("file", index))
+            .h(px(22.))
+            .px_3()
+            .flex()
+            .items_center()
+            .text_xs()
+            .text_color(rgb(if active { FG } else { FG_DIM }))
+            .when(active, |element| element.bg(rgb(BG_ACTIVE_ROW)))
+            .cursor_pointer()
+            .hover(|element| element.bg(rgb(0x2a2d2e)))
+            .child(name)
+            .on_click(cx.listener(move |workbench, _event, window, cx| {
+                window.focus(&workbench.focus, cx);
+                workbench.open(index, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn icon(&self, glyph: &str, active: bool) -> AnyElement {
+        div()
+            .w(px(48.))
+            .h(px(44.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_lg()
+            .text_color(rgb(if active { FG } else { FG_DIM }))
+            .when(active, |element| element.border_l_2())
+            .when(active, |element| element.border_color(rgb(FG)))
+            .child(glyph.to_string())
+            .into_any_element()
+    }
+
+    fn line_row(&self, line: usize, text: &str, cursor: (usize, usize)) -> AnyElement {
+        let (cursor_line, cursor_column) = cursor;
+        let is_caret_line = line == cursor_line;
+        let number = div()
+            .w(px(52.))
+            .flex_shrink_0()
+            .pr_3()
+            .text_color(rgb(if is_caret_line { FG_DIM } else { FG_GUTTER }))
+            .child(format!("{}", line + 1));
+
+        let content = if is_caret_line {
+            let at = cursor_column.min(text.chars().count());
+            let head: String = text.chars().take(at).collect();
+            let tail: String = text.chars().skip(at).collect();
+            let caret = tail.chars().next().unwrap_or(' ');
+            let rest: String = tail.chars().skip(1).collect();
+            div()
+                .flex()
+                .whitespace_nowrap()
+                .child(head)
+                .child(div().bg(rgb(CARET)).text_color(rgb(FG)).child(caret.to_string()))
+                .child(rest)
+        } else {
+            div().whitespace_nowrap().child(text.to_string())
+        };
+
+        div()
+            .h(px(LINE_HEIGHT))
+            .flex()
+            .items_center()
+            .text_xs()
+            .text_color(rgb(FG))
+            .child(number)
+            .child(content)
+            .into_any_element()
+    }
+
+    fn editor(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let visible = self.visible_lines(window);
+        let (cursor_line, cursor_column) = self.buffer().line_column();
+        if cursor_line < self.scroll_top {
+            self.scroll_top = cursor_line;
+        } else if cursor_line >= self.scroll_top + visible {
+            self.scroll_top = cursor_line + 1 - visible;
+        }
+
+        let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
+        let first = self.scroll_top.min(lines.len().saturating_sub(1));
+        let last = (first + visible).min(lines.len());
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for line in first..last {
+            rows.push(self.line_row(line, &lines[line], (cursor_line, cursor_column)));
+        }
+
+        div()
+            .id("editor")
+            .flex_1()
+            .overflow_hidden()
+            .bg(rgb(BG))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    window.focus(&workbench.focus, cx);
+                    let (line, column) = workbench.caret_from_point(event.position, window);
+                    workbench.set_caret(line, column, cx);
+                }),
+            )
+            .children(rows)
+            .into_any_element()
+    }
 }
 
-impl Render for Editor {
+impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
         }
-        let before = &self.text[..self.cursor];
-        let line = before.matches('\n').count();
-        let column = before.rsplit('\n').next().map(|s| s.chars().count()).unwrap_or(0);
-        let (text, cursor) = (self.text.clone(), self.cursor);
+
+        let (line, column) = self.buffer().line_column();
+        let name = self.buffer().name.clone();
+        let language = self.buffer().language();
+        let characters = self.buffer().text.chars().count();
+        let saved = self.saved;
+
+        let mut files: Vec<AnyElement> = Vec::new();
+        for index in 0..self.files.len() {
+            files.push(self.file_row(index, cx));
+        }
+        let mut tabs: Vec<AnyElement> = Vec::new();
+        for index in 0..self.files.len() {
+            tabs.push(self.tab(index, cx));
+        }
+        let editor = self.editor(window, cx);
 
         div()
-            .id("editor")
+            .id("workbench")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x1e1e1e))
-            .text_color(rgb(0xd4d4d4))
+            .bg(rgb(BG))
+            .text_color(rgb(FG))
             .font_family("Lilex")
-            .text_sm()
             .child(
                 div()
-                    .flex_1()
-                    .p_4()
+                    .h(px(26.))
                     .flex()
-                    .flex_col()
-                    .children(text.split('\n').enumerate().map(|(i, line_text)| {
-                        let rendered = if i + 1 == line + 1 {
-                            let at = column.min(line_text.chars().count());
-                            let (head, tail): (String, String) =
-                                line_text.chars().enumerate().fold(
-                                    (String::new(), String::new()),
-                                    |(mut head, mut tail), (index, ch)| {
-                                        if index < at {
-                                            head.push(ch);
-                                        } else {
-                                            tail.push(ch);
-                                        }
-                                        (head, tail)
-                                    },
-                                );
-                            let caret = tail.chars().next().map(|c| c.to_string()).unwrap_or(" ".into());
-                            let rest: String = tail.chars().skip(1).collect();
-                            div()
-                                .flex()
-                                .child(head)
-                                .child(div().bg(rgb(0x264f78)).child(caret))
-                                .child(rest)
-                        } else {
-                            div().child(line_text.to_string())
-                        };
-                        div().h(px(20.)).child(rendered)
-                    })),
+                    .items_center()
+                    .justify_center()
+                    .bg(rgb(0x3c3c3c))
+                    .text_xs()
+                    .text_color(rgb(FG_DIM))
+                    .child("rscode-web — P0 spike"),
             )
             .child(
                 div()
-                    .h(px(24.))
+                    .flex_1()
+                    .flex()
+                    .child(
+                        div()
+                            .w(px(48.))
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .bg(rgb(BG_BAR))
+                            .child(self.icon("▤", true))
+                            .child(self.icon("⌕", false))
+                            .child(self.icon("⑂", false))
+                            .child(self.icon("▷", false)),
+                    )
+                    .child(
+                        div()
+                            .w(px(190.))
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .bg(rgb(BG_SIDE))
+                            .child(
+                                div()
+                                    .h(px(26.))
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .text_xs()
+                                    .text_color(rgb(FG_DIM))
+                                    .child("EXPLORER"),
+                            )
+                            .child(
+                                div()
+                                    .h(px(22.))
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .text_xs()
+                                    .text_color(rgb(FG))
+                                    .child("RSCode-WEB"),
+                            )
+                            .children(files),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .child(div().h(px(30.)).flex().bg(rgb(BG_SIDE)).children(tabs))
+                            .child(editor),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(22.))
                     .px_3()
                     .flex()
                     .items_center()
-                    .bg(rgb(0x007acc))
+                    .gap_4()
+                    .bg(rgb(ACCENT))
                     .text_color(rgb(0xffffff))
-                    .child(format!("Ln {}, Col {}  |  {} chars", line + 1, column + 1, cursor)),
+                    .text_xs()
+                    .child(format!("{} {}", if saved { "✓" } else { "●" }, name))
+                    .child(format!("Ln {}, Col {}", line + 1, column + 1))
+                    .child(format!("{} chars", characters))
+                    .child(language),
             )
     }
 }
@@ -150,24 +532,25 @@ impl Render for Editor {
 fn main() {
     console_error_panic_hook::set_once();
     gpui_web::init_logging();
-    let platform = Rc::new(WebPlatform::new_with_backend(
-        false,
-        WebBackendPreference::Auto,
-    ));
+    let platform = Rc::new(WebPlatform::new_with_backend(false, WebBackendPreference::Auto));
     let handle = Application::with_platform(platform).run_embedded(|cx: &mut App| {
         cx.text_system()
             .add_fonts(vec![
-                Cow::Borrowed(include_bytes!("../../../../native/vendor/gpui-fast/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf")),
-                Cow::Borrowed(include_bytes!("../../../../native/vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf")),
+                Cow::Borrowed(include_bytes!(
+                    "../../../../native/vendor/gpui-fast/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                )),
+                Cow::Borrowed(include_bytes!(
+                    "../../../../native/vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf"
+                )),
             ])
             .expect("add fonts");
-        let bounds = Bounds::centered(None, size(px(900.), px(600.)), cx);
+        let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_, cx| cx.new(Editor::new),
+            |_, cx| cx.new(Workbench::new),
         )
         .expect("open_window");
         cx.activate(true);

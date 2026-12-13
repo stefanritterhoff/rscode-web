@@ -6,7 +6,8 @@ This repository is a fork of rscode that holds the web work: the browser build o
 
 ## What works today
 
-`web/spike/p0` is the first spike, and it answers the question the rest of the plan waits behind: the UI stack runs on `wasm32-unknown-unknown`. It draws a dark editor view with a text buffer, a cursor and a status bar, and it takes real keyboard input in a browser tab. It is not the workbench; it is the smallest thing that exercises the path a thin editor needs, which is the text system, layout, a canvas, key events and a redraw.
+`web/spike/p0` is the first spike, and it answers the question the rest of the plan waits behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it now has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
+The editing is real but narrow: typing, backspace and delete, arrows, up and down keep the column, Home and End, Enter, Tab, undo with Ctrl or Cmd Z, a dirty marker with Ctrl or Cmd S, and a click in the text that puts the caret where you clicked. Everything else a VS Code user types by reflex, selection and clipboard among them, is not there yet.
 
 The page served from `gh-pages` is that spike, built once and committed, so a visitor needs no toolchain.
 
@@ -22,10 +23,10 @@ Measured on the pinned toolchain with `gpui_web` built without its default `mult
 
 | Measurement | Value |
 |---|---|
-| cargo output, raw | 17,153,891 bytes |
-| cargo output, gzip | 4,775,534 bytes |
-| after `wasm-bindgen`, raw | 14,999,255 bytes |
-| after `wasm-bindgen`, gzip | 4,430,003 bytes |
+| cargo output, raw | 17,207,000 bytes |
+| cargo output, gzip | 4,788,518 bytes |
+| after `wasm-bindgen`, raw | 15,050,760 bytes |
+| after `wasm-bindgen`, gzip | 4,441,763 bytes |
 | canvas in the DOM | 233 to 643 ms after load |
 | canvas size | 1000x760 |
 | backend | WebGL2, because WebGPU has no adapter in the test container |
