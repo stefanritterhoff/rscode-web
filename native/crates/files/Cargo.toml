@@ -14,9 +14,13 @@ encoding_rs = "0.8"
 regex = "1"
 serde.workspace = true
 serde_json.workspace = true
-# FSEvents on macOS, as upstream's @parcel/watcher.
+# FSEvents on macOS, as upstream's @parcel/watcher. Builds for wasm32-unknown-unknown too: no backend there, so
+# notify falls back to its own PollWatcher.
 notify = "9"
-# NSFileManager trashItemAtURL, as Electron's shell.trashItem.
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# NSFileManager trashItemAtURL, as Electron's shell.trashItem. A browser has no Trash, and trash 5's platform module
+# is cfg'd out for a target with no OS, so it does not build for wasm (disk::trash_delete has the wasm arm).
 trash = "5"
 
 [target.'cfg(unix)'.dependencies]

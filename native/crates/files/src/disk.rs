@@ -7,7 +7,9 @@ use std::time::SystemTime;
 
 #[cfg(unix)]
 use crate::EXECUTABLE;
-use crate::{DIRECTORY, FILE, FileSystem, LOCKED, Resource, Result, SYMBOLIC_LINK, Stat};
+#[cfg(not(target_family = "wasm"))]
+use crate::LOCKED;
+use crate::{DIRECTORY, FILE, FileSystem, Resource, Result, SYMBOLIC_LINK, Stat};
 use crate::{FILE_EXISTS, FILE_IS_A_DIRECTORY, FILE_NOT_A_DIRECTORY, FILE_NOT_FOUND, NO_PERMISSIONS, UNAVAILABLE, UNKNOWN, provider_error};
 
 /// diskFileSystemProviderClient.ts on macOS: FileReadWrite, FileOpenReadWriteClose, FileReadStream, FileFolderCopy,
@@ -102,12 +104,25 @@ fn permissions(metadata: &std::fs::Metadata) -> Option<u32> {
     write_locked(metadata).then_some(LOCKED)
 }
 
+/// A browser's files carry no mode bits: `stat` reports neither Locked nor Executable.
+#[cfg(target_family = "wasm")]
+fn permissions(_: &std::fs::Metadata) -> Option<u32> {
+    None
+}
+
 /// diskFileSystemProvider.ts `stat`'s Locked: no owner write bit, on Windows the read-only attribute.
+#[cfg(not(target_family = "wasm"))]
 pub fn write_locked(metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     return std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o200 == 0;
     #[cfg(windows)]
     return metadata.permissions().readonly();
+}
+
+/// A browser's files carry no owner write bit to read: never Locked.
+#[cfg(target_family = "wasm")]
+pub fn write_locked(_: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// `writeFile`'s checks of the `create` and `overwrite` options.
@@ -247,6 +262,12 @@ fn symlink(link: &Path, source: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
+/// A browser's file system has no symbolic links, so `copy` never has one to recreate.
+#[cfg(target_family = "wasm")]
+fn symlink(_link: &Path, _source: &Path, _target: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(ErrorKind::Unsupported))
+}
+
 impl FileSystem for Disk {
     fn capabilities(&mut self, scheme: &str) -> Option<u32> {
         (scheme == "file").then_some(CAPABILITIES)
@@ -302,16 +323,11 @@ impl FileSystem for Disk {
         std::fs::create_dir(folder).map_err(|err| io_error(err, "mkdir", folder))
     }
 
-    /// `use_trash` moves the item to the Trash as Electron's `shell.trashItem` (NSFileManager `trashItemAtURL`;
-    /// on Linux the freedesktop.org trash, as GIO's `g_file_trash` that Electron calls there).
+    /// `use_trash` moves the item to the Trash as Electron's `shell.trashItem` (`trash_delete`).
     fn delete(&mut self, resource: &Resource, recursive: bool, use_trash: bool) -> Result<()> {
         let target = &path(resource)?;
         if use_trash {
-            #[cfg_attr(not(target_os = "macos"), allow(unused_mut, reason = "only macOS sets a delete method"))]
-            let mut context = trash::TrashContext::default();
-            #[cfg(target_os = "macos")]
-            trash::macos::TrashContextExtMacos::set_delete_method(&mut context, trash::macos::DeleteMethod::NsFileManager);
-            return context.delete(target).map_err(|err| provider_error(UNKNOWN, err.to_string()));
+            return trash_delete(target);
         }
         let is_dir = std::fs::symlink_metadata(target).is_ok_and(|metadata| metadata.is_dir());
         let removed = match (is_dir, recursive) {
@@ -341,6 +357,25 @@ impl FileSystem for Disk {
     }
 }
 
+/// `shell.trashItem`: NSFileManager's `trashItemAtURL` on macOS (the delete method the client sets), the
+/// freedesktop.org trash elsewhere.
+#[cfg(not(target_family = "wasm"))]
+fn trash_delete(target: &Path) -> Result<()> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut, reason = "only macOS sets a delete method"))]
+    let mut context = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(&mut context, trash::macos::DeleteMethod::NsFileManager);
+    context.delete(target).map_err(|err| provider_error(UNKNOWN, err.to_string()))
+}
+
+/// A browser has no Trash, and `trash` 5 does not build for a target with no OS, so the wasm build has no Trash
+/// backend: `enable_trash` is false there, so the service does not ask, and a direct ask reports `Unavailable`
+/// rather than deleting what the caller asked to keep recoverable.
+#[cfg(target_family = "wasm")]
+fn trash_delete(target: &Path) -> Result<()> {
+    Err(provider_error(UNAVAILABLE, format!("Unable to move '{}' to the Trash: a browser has no Trash", target.display())))
+}
+
 /// The working copy file service with no participants and the setting defaults, for operations that run
 /// without an extension host.
 impl crate::operations::WorkingCopyFiles for Disk {
@@ -349,7 +384,8 @@ impl crate::operations::WorkingCopyFiles for Disk {
     fn did_run(&mut self, _: crate::operations::FileOperation, _: &[crate::operations::SourceTarget]) {}
 
     fn enable_trash(&mut self) -> bool {
-        true
+        // No Trash backend on wasm (`trash_delete`), so the service must not plan a Trash delete.
+        !cfg!(target_family = "wasm")
     }
 
     fn empty_file(&mut self, _: &Resource) -> Vec<u8> {
