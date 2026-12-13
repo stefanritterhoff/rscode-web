@@ -66,6 +66,21 @@ impl Workbench {
     }
 
     pub(crate) fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // The workbench owns the keyboard, so the press stops here and the browser is told
+        // not to act on it too. gpui_web only calls `prevent_default` for a keystroke whose
+        // dispatch it is allowed to keep, and an Enter it does not keep goes on to the
+        // browser's own `insertLineBreak` on the IME mirror, which comes back as a second,
+        // synthetic Enter - one press typed two newlines, and it reached the buffer even
+        // after a menu had already run the row.
+        cx.stop_propagation();
+
+        // An open menu owns the keyboard, the way the palette does: nothing it does not use
+        // reaches the buffer.
+        if self.menu.is_some() {
+            self.on_menu_key(event, cx);
+            return;
+        }
+
         if self.palette.is_some() {
             self.on_palette_key(event, cx);
             return;
@@ -87,6 +102,7 @@ impl Workbench {
             "tab" => self.replace(cx, "    "),
             "space" => self.replace(cx, " "),
             "c" if modifiers.platform || modifiers.control => self.clip(cx, false),
+            "a" if modifiers.platform || modifiers.control => self.select_all(cx),
             "x" if modifiers.platform || modifiers.control => self.clip(cx, true),
             "v" if modifiers.platform || modifiers.control => self.paste(cx),
             "s" if modifiers.platform || modifiers.control => {
@@ -101,12 +117,7 @@ impl Workbench {
                 });
                 cx.notify();
             }
-            "z" if modifiers.platform || modifiers.control => {
-                if self.buffer_mut().revert() {
-                    self.saved = false;
-                    cx.notify();
-                }
-            }
+            "z" if modifiers.platform || modifiers.control => self.undo(cx),
             _ => {
                 if let Some(text) = &keystroke.key_char {
                     if !modifiers.control && !modifiers.platform {

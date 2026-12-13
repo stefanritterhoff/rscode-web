@@ -9,6 +9,7 @@ use crate::fs;
 use crate::icons;
 use crate::load_index;
 use crate::load_text;
+use crate::menu::{Menu, Target};
 use crate::palette::Palette;
 use crate::save_index;
 use crate::selection::Selection;
@@ -21,6 +22,8 @@ pub(crate) struct Workbench {
     pub(crate) scroll_top: usize,
     pub(crate) saved: bool,
     pub(crate) palette: Option<Palette>,
+    /// The one context menu that can be open, and the surface it was opened on.
+    pub(crate) menu: Option<Menu>,
     /// Where the last shift-click or shift-arrow left the anchor, if one is
     /// still being extended.
     pub(crate) selection: Option<Selection>,
@@ -73,6 +76,7 @@ impl Workbench {
             scroll_top: 0,
             saved: true,
             palette: None,
+            menu: None,
             selection: None,
             dragging: false,
         }
@@ -121,6 +125,16 @@ impl Workbench {
             .on_click(cx.listener(move |workbench, _event, _window, cx| {
                 workbench.open(index, cx);
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    // A right click opens this tab's menu without activating it, so the rows
+                    // act on the tab they were opened on, the way VS Code's do.
+                    window.focus(&workbench.focus, cx);
+                    workbench.open_menu(Target::Tab(index), event.position, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .into_any_element()
     }
 
@@ -145,7 +159,58 @@ impl Workbench {
                 window.focus(&workbench.focus, cx);
                 workbench.open(index, cx);
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    window.focus(&workbench.focus, cx);
+                    workbench.open_menu(Target::File(index), event.position, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .into_any_element()
+    }
+
+    /// Closes one buffer: its tab and its explorer row go away and the window falls back to
+    /// the nearest one left. The file itself stays on disk, and the spike's tabs are the
+    /// folder's files, so a reload lists it again; closing does not save, so unsaved edits in
+    /// the buffer go with it.
+    ///
+    /// The last buffer is never closed: `render` reads `files[active]` unconditionally, and
+    /// this spike has no empty-editor state to fall back to. The menu greys the close rows out
+    /// when that guard would swallow the command.
+    pub(crate) fn close(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.files.len() || self.files.len() <= 1 {
+            return;
+        }
+        self.files.remove(index);
+        if index < self.active {
+            self.active -= 1;
+        } else if self.active >= self.files.len() {
+            self.active = self.files.len() - 1;
+        }
+        self.selection = None;
+        self.scroll_top = 0;
+        self.saved = true;
+        cx.notify();
+    }
+
+    /// Every buffer but `index`, closed from the end so the indices below stay valid.
+    pub(crate) fn close_others(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.files.len() {
+            return;
+        }
+        for other in (0..self.files.len()).rev() {
+            if other != index {
+                self.close(other, cx);
+            }
+        }
+    }
+
+    /// Every buffer but the first, which the window keeps for the reason `close` gives.
+    pub(crate) fn close_all(&mut self, cx: &mut Context<Self>) {
+        for index in (1..self.files.len()).rev() {
+            self.close(index, cx);
+        }
     }
 
     /// One cell of the activity bar: a codicon in the icon font, the way VS Code draws its
@@ -187,6 +252,7 @@ impl Render for Workbench {
         }
         let editor = self.editor(window, cx);
         let palette = self.palette_overlay();
+        let menu = self.menu_overlay(cx);
 
         div()
             .id("workbench")
@@ -195,6 +261,16 @@ impl Render for Workbench {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|workbench, _event, _window, _cx| workbench.dragging = false),
+            )
+            // A right click on the chrome - the tab strip's background, the activity bar, the
+            // status bar - opens nothing; it only dismisses a menu. The three surfaces that
+            // have one bind this themselves and stop the press before it reaches here.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|workbench, _event: &gpui::MouseDownEvent, _window, cx| {
+                    workbench.menu = None;
+                    cx.notify();
+                }),
             )
             .size_full()
             .flex()
@@ -287,5 +363,8 @@ impl Render for Workbench {
                     .child(fs::describe()),
             )
             .children(palette)
+            // The context menu is the last child, so it draws over the palette's scrim and
+            // over the chrome; only one of the two is ever open.
+            .children(menu)
     }
 }
