@@ -4,7 +4,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FocusHandle, MouseButton, Render, Window, div, px, rgb};
 
-use crate::editor::Buffer;
+use crate::editor::{Buffer, CaretBlink};
 use crate::fs;
 use crate::icons;
 use crate::load_index;
@@ -27,6 +27,8 @@ pub(crate) struct Workbench {
     /// Set between a press on the editor and the button coming back up, so a
     /// pointer move in between extends the selection like a drag.
     pub(crate) dragging: bool,
+    /// The caret's blink: whether the bar is hidden this frame, and the task that toggles it.
+    pub(crate) caret_blink: CaretBlink,
 }
 
 impl Workbench {
@@ -75,6 +77,7 @@ impl Workbench {
             palette: None,
             selection: None,
             dragging: false,
+            caret_blink: CaretBlink::default(),
         }
     }
 

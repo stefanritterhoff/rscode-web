@@ -5,6 +5,10 @@ pub(crate) const LINE_HEIGHT: f32 = 20.0;
 pub(crate) const CHROME_HEIGHT: f32 = 78.0;
 pub(crate) const EDITOR_X: f32 = 238.0;
 pub(crate) const EDITOR_Y: f32 = 56.0;
+/// The line-number column's width, and where the text's character grid starts in a row.
+pub(crate) const GUTTER_NUMBER_WIDTH: f32 = 52.0;
+/// `editor.cursorWidth` 0: a 2px caret. `editor.cursorStyle` defaults to "line".
+pub(crate) const CARET_WIDTH: f32 = 2.0;
 pub(crate) const GUTTER_WIDTH: f32 = 64.0;
 pub(crate) const FONT_SIZE: f32 = 12.0;
 pub(crate) const BG: u32 = 0x1e1e1e;
@@ -20,4 +24,6 @@ pub(crate) const FG: u32 = 0xd4d4d4;
 pub(crate) const FG_DIM: u32 = 0x858585;
 pub(crate) const FG_GUTTER: u32 = 0x6e7681;
 pub(crate) const ACCENT: u32 = 0x007acc;
-pub(crate) const CARET: u32 = 0x264f78;
+/// `editorCursor.foreground`: the caret's own colour, Dark+'s #AEAFAD
+/// (src/vs/editor/common/core/editorColorRegistry.ts).
+pub(crate) const CARET: u32 = 0xaeafad;

@@ -1,14 +1,24 @@
 //! The document and the editor view: the buffer, the edits the keys make to it, the
 //! caret's place in the character grid and the rows the canvas draws.
 //!
-//! The rows are laid out by gpui, not by the buffer: a row is the line number and the
-//! line's syntax spans, and the caret is painted into the span it sits on.
+//! The rows are laid out by gpui, not by the buffer: a row is the line number and the line's
+//! syntax spans, with the caret one absolutely positioned bar inside the row it sits on, so it
+//! lands on the character grid the text itself uses instead of on a highlighted span.
+//!
+//! The caret is VS Code's default and no more - `editor.cursorStyle` "line" with
+//! `editor.cursorBlinking` "blink" (`src/vs/editor/common/config/editorOptions.ts`): a 2px bar
+//! in `editorCursor.foreground`, 1px left of the character's cell and as tall as the line,
+//! toggled every 500ms while the editor is focused (viewCursors.ts `_cursorFlatBlinkInterval`,
+//! which is what `blink` uses; the 20 alternating iterations in viewCursors.css belong to the
+//! smooth, phase and expand animations, which this port does not draw).
 
 use std::ops::Range;
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, HighlightStyle, MouseButton, Point, StyledText, Window, div, font, px, rgb,
+    AnyElement, Context, HighlightStyle, MouseButton, Point, StyledText, Task, Window, div, font,
+    px, rgb,
 };
 
 use crate::save_text;
@@ -17,6 +27,40 @@ use crate::selection::Selection;
 use crate::syntax;
 use crate::theme::*;
 use crate::workbench::Workbench;
+
+/// viewCursors.ts `BLINK_INTERVAL`: the flat blink toggles the caret every 500ms.
+const BLINK_INTERVAL: Duration = Duration::from_millis(500);
+
+/// The caret as one row draws it: which column of the character grid, how wide a cell is, and
+/// whether the blink has it hidden this frame.
+#[derive(Clone, Copy)]
+pub(crate) struct Caret {
+    pub(crate) column: usize,
+    pub(crate) advance: f32,
+    pub(crate) hidden: bool,
+}
+
+/// The blink's state: viewCursors.ts `_updateBlinking` restarts it, shown, whenever the cursors
+/// change, so the key is the caret the current interval was started for.
+#[derive(Default)]
+pub(crate) struct CaretBlink {
+    pub(crate) key: Option<usize>,
+    pub(crate) hidden: bool,
+    /// Toggles `hidden` every `BLINK_INTERVAL`. Dropped - and so cancelled - when the caret moves
+    /// or the workbench goes away.
+    pub(crate) task: Option<Task<()>>,
+}
+
+/// The width of one character cell: the advance of the editor font at the editor's size. A click
+/// divides by this and the caret multiplies by it, so the bar lands on the cell the click named.
+fn advance(window: &Window) -> f32 {
+    let text_system = window.text_system();
+    text_system
+        .em_width(text_system.resolve_font(&font("Lilex")), px(FONT_SIZE))
+        .map(|width| width.as_f32())
+        .unwrap_or(FONT_SIZE * 0.6)
+        .max(1.0)
+}
 
 /// Appends a syntax span to the line's text and, unless it is plain, its run: the span's
 /// characters in the colour of their kind, over `background` when the caret covers them.
@@ -297,12 +341,7 @@ impl Workbench {
     }
 
     pub(crate) fn caret_from_point(&self, point: Point<gpui::Pixels>, window: &Window) -> (usize, usize) {
-        let text_system = window.text_system();
-        let advance = text_system
-            .em_width(text_system.resolve_font(&font("Lilex")), px(FONT_SIZE))
-            .map(|width| width.as_f32())
-            .unwrap_or(FONT_SIZE * 0.6)
-            .max(1.0);
+        let advance = advance(window);
         let y = point.y.as_f32() - EDITOR_Y;
         let x = point.x.as_f32() - EDITOR_X - GUTTER_WIDTH;
         let visible_line = (y / LINE_HEIGHT).floor().max(0.0) as usize;
@@ -325,6 +364,26 @@ impl Workbench {
         cx.notify();
     }
 
+    /// viewCursors.ts `_updateBlinking` for the flat blink: a cursor that changed is shown again
+    /// and its 500ms interval started over. The task toggles `hidden` and asks for a frame.
+    fn blink_caret(&mut self, caret: usize, cx: &mut Context<Self>) {
+        if self.caret_blink.key == Some(caret) {
+            return;
+        }
+        self.caret_blink.key = Some(caret);
+        self.caret_blink.hidden = false;
+        self.caret_blink.task = Some(cx.spawn(async move |workbench, cx| loop {
+            cx.background_executor().timer(BLINK_INTERVAL).await;
+            let running = workbench.update(cx, |workbench, cx| {
+                workbench.caret_blink.hidden = !workbench.caret_blink.hidden;
+                cx.notify();
+            });
+            if running.is_err() {
+                break;
+            }
+        }));
+    }
+
     pub(crate) fn visible_lines(&self, window: &Window) -> usize {
         (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize)
             .max(4)
@@ -335,20 +394,20 @@ impl Workbench {
         line: usize,
         text: &str,
         start: usize,
-        caret: Option<usize>,
+        caret: Option<Caret>,
         selection: Option<Selection>,
         language: syntax::Language,
     ) -> AnyElement {
         let number = div()
-            .w(px(52.))
+            .w(px(GUTTER_NUMBER_WIDTH))
             .flex_shrink_0()
             .pr_3()
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(format!("{}", line + 1));
 
         // The line is drawn as its syntax spans, with the selection behind the characters it
-        // covers and the caret as a block over the character it sits on. A span is cut wherever
-        // either background starts or stops, so a selected keyword keeps its own colour.
+        // covers. A span is cut wherever the background starts or stops, so a selected keyword
+        // keeps its own colour. The caret is not painted into these runs: it is the bar below.
         let spans = syntax::line_spans(text, language);
         let kinds: Vec<syntax::Kind> = spans
             .iter()
@@ -363,13 +422,7 @@ impl Workbench {
         for (index, (offset_in_line, character)) in text.char_indices().enumerate() {
             let offset = start + offset_in_line;
             let selected = selection.is_some_and(|selection| selection.covers(offset));
-            let background = if caret == Some(offset) {
-                Some(CARET)
-            } else if selected {
-                Some(BG_SELECTED)
-            } else {
-                None
-            };
+            let background = selected.then_some(BG_SELECTED);
             let kind = kinds.get(index).copied().unwrap_or(syntax::Kind::Plain);
             if !run.is_empty() && (kind != run_kind || background != run_background) {
                 push_run(
@@ -397,19 +450,25 @@ impl Workbench {
                 run_background,
             );
         }
-        if caret == Some(start + text.len()) {
-            push_run(
-                &mut line_text,
-                &mut highlights,
-                &syntax::Span {
-                    text: " ".to_string(),
-                    kind: syntax::Kind::Plain,
-                },
-                Some(CARET),
-            );
-        }
+        // viewCursors.css `.cursor`: as wide as `editor.cursorWidth` (0, which is 2px), as tall as
+        // the line, its left edge 1px left of the character's cell. Drawn as its own box, so the
+        // glyph under it keeps its own colour: nothing is painted over the text.
+        let bar = caret.map(|caret| {
+            let x = GUTTER_NUMBER_WIDTH + caret.column as f32 * caret.advance;
+            let left = if x >= 1. { x - 1. } else { x };
+            div()
+                .absolute()
+                .top_0()
+                .left(px(left))
+                .w(px(CARET_WIDTH))
+                .h(px(LINE_HEIGHT))
+                .bg(rgb(CARET))
+                .opacity(if caret.hidden { 0. } else { 1. })
+                .into_any_element()
+        });
 
         div()
+            .relative()
             .h(px(LINE_HEIGHT))
             .flex()
             .items_center()
@@ -421,12 +480,14 @@ impl Workbench {
                     .whitespace_nowrap()
                     .child(StyledText::new(line_text).with_highlights(highlights)),
             )
+            .children(bar)
             .into_any_element()
     }
 
     pub(crate) fn editor(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let visible = self.visible_lines(window);
-        let (cursor_line, _) = self.buffer().line_column();
+        let (cursor_line, cursor_column) = self.buffer().line_column();
+        self.blink_caret(self.buffer().cursor, cx);
         if cursor_line < self.scroll_top {
             self.scroll_top = cursor_line;
         } else if cursor_line >= self.scroll_top + visible {
@@ -437,12 +498,16 @@ impl Workbench {
         let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
         let first = self.scroll_top.min(lines.len().saturating_sub(1));
         let last = (first + visible).min(lines.len());
-        let caret = self.buffer().cursor;
         let selection = self.selection;
+        let grid = Caret {
+            column: cursor_column,
+            advance: advance(window),
+            hidden: self.caret_blink.hidden,
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut start = self.buffer().line_start(first);
         for line in first..last {
-            let on_line = (line == cursor_line).then_some(caret);
+            let on_line = (line == cursor_line).then_some(grid);
             rows.push(self.line_row(line, &lines[line], start, on_line, selection, language));
             start += lines[line].len() + 1;
         }
