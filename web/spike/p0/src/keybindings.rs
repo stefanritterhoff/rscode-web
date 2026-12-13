@@ -9,6 +9,14 @@
 //! already published a different one: Ctrl/Cmd+Shift+D opens the diff view because `probe-diff`
 //! drives it, so both it and upstream's `ctrl+k d` are bound.
 //!
+//! A command that a surface already implemented is *reached* here, never re-implemented: the
+//! palette's two doors (`workbench.action.showCommands`, `workbench.action.quickOpen`) run
+//! `Workbench::open_palette` with `palette.rs`'s own `Mode`, and save runs `Workbench::save`, so
+//! the registry cannot drift from the code that does the work. That is also the whole recipe for
+//! a new key: one `Command` variant with its upstream id, a row in `DEFAULTS` and an arm in
+//! `perform` or `run_editor_command` - `keys.rs` does not change, which is what made the scrolling
+//! and redo keys someone else is adding a table entry rather than a new `match` arm.
+//!
 //! **No `when` clauses.** Upstream resolves a keystroke against a context (`editorTextFocus`,
 //! `editorReadonly`, `findWidgetVisible`...), which is what lets one key mean different things in
 //! different surfaces. This registry is `when`-free: a binding is a keystroke sequence and a
@@ -30,7 +38,7 @@ use gpui::{AnyElement, Context, KeyDownEvent, Keystroke, Window, div, px, rgb};
 use wasm_bindgen::prelude::*;
 
 use crate::json::{self, Value};
-use crate::palette::Palette;
+use crate::palette::Mode;
 use crate::theme::*;
 use crate::workbench::Workbench;
 
@@ -63,6 +71,9 @@ pub(crate) enum Command {
     SelectAll,
     Save,
     ShowCommands,
+    /// `workbench.action.quickOpen`: the same quick input with no prefix, which is the folder's
+    /// files (`palette::Mode::Files`).
+    ShowFiles,
     Find,
     Replace,
     CompareSaved,
@@ -98,6 +109,7 @@ impl Command {
             Command::SelectAll => "editor.action.selectAll",
             Command::Save => "workbench.action.files.save",
             Command::ShowCommands => "workbench.action.showCommands",
+            Command::ShowFiles => "workbench.action.quickOpen",
             Command::Find => "actions.find",
             Command::Replace => "editor.action.startFindReplaceAction",
             Command::CompareSaved => "workbench.files.action.compareWithSaved",
@@ -134,6 +146,7 @@ impl Command {
             "editor.action.selectAll" => Command::SelectAll,
             "workbench.action.files.save" => Command::Save,
             "workbench.action.showCommands" => Command::ShowCommands,
+            "workbench.action.quickOpen" => Command::ShowFiles,
             "actions.find" => Command::Find,
             "editor.action.startFindReplaceAction" => Command::Replace,
             "workbench.files.action.compareWithSaved" => Command::CompareSaved,
@@ -154,6 +167,7 @@ impl Command {
             self,
             Command::Save
                 | Command::ShowCommands
+                | Command::ShowFiles
                 | Command::Find
                 | Command::Replace
                 | Command::CompareSaved
@@ -202,6 +216,10 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("ctrl-s", Command::Save),
     ("ctrl-shift-p", Command::ShowCommands),
     ("f1", Command::ShowCommands),
+    // `workbench.action.quickOpen`: the quick input with no prefix, which lists the folder's files.
+    // VS Code binds it to both Ctrl/Cmd+P and Ctrl/Cmd+E.
+    ("ctrl-p", Command::ShowFiles),
+    ("ctrl-e", Command::ShowFiles),
     ("ctrl-f", Command::Find),
     ("ctrl-h", Command::Replace),
     ("ctrl-w", Command::CloseEditor),
@@ -579,15 +597,13 @@ impl Workbench {
     /// and a menu item.
     pub(crate) fn perform(&mut self, command: Command, cx: &mut Context<Self>) {
         match command {
-            Command::Save => {
-                self.persist();
-                self.saved = true;
-                cx.notify();
-            }
-            Command::ShowCommands => {
-                self.palette = Some(Palette { query: String::new(), index: 0 });
-                cx.notify();
-            }
+            // `Workbench::save` is the one entry point the key, the palette row and the menu all
+            // already used, so the registry routes to it rather than to `persist` of its own.
+            Command::Save => self.save(cx),
+            // The quick input is `palette.rs`'s, opened the way Ctrl/Cmd+Shift+P and Ctrl/Cmd+P
+            // open it: the registry names the command, the palette decides what a mode lists.
+            Command::ShowCommands => self.open_palette(Mode::Commands, cx),
+            Command::ShowFiles => self.open_palette(Mode::Files, cx),
             Command::Find => self.open_find(false, cx),
             Command::Replace => self.open_find(true, cx),
             Command::CompareSaved => self.open_diff(cx),

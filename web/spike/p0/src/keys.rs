@@ -2,10 +2,12 @@
 //!
 //! The workbench owns the keyboard, and what a keystroke means is the registry's answer
 //! (`keybindings.rs`), not a `match` arm's: `keys` holds only the order in which the surfaces are
-//! offered it. A workbench command - save, the palette, find, the preferences editors - runs from
-//! any surface, which is what makes a rebound key rebound everywhere. Everything else is offered
-//! to whichever surface owns the keyboard: the menu, the settings editor, the keybindings editor,
-//! the palette, the diff view, the find widget, and finally the editor, whose editing commands and
+//! offered it. The quick input comes first and takes every keystroke while it is open - VS Code's
+//! quick pick has the focus, so nothing behind it runs, which is why a palette's Ctrl+F is not the
+//! find widget's. Then a workbench command - save, the palette, find, the preferences editors -
+//! runs from whichever surface has the keyboard, which is what makes a rebound key rebound
+//! everywhere. Everything else is offered in turn: the menu, the settings editor, the keybindings
+//! editor, the diff view, the find widget, and finally the editor, whose editing commands and
 //! typed characters are the registry's too.
 
 use gpui::{Context, KeyDownEvent, Window};
@@ -15,8 +17,18 @@ use crate::keybindings::Resolution;
 use crate::workbench::Workbench;
 
 impl Workbench {
+    /// The keys an open quick input owns, the same shape as the find widget's: the palette takes
+    /// every keystroke it is given, so a query can never type into the file under it.
+    ///
+    /// Up and Down move one row and PageUp and PageDown a page - VS Code's quick pick moves the
+    /// active item by the rows its list shows and does not wrap; Enter runs the selected row,
+    /// Backspace and Space edit the input like any other character, and Escape closes it, which
+    /// hands the keyboard back to the editor on the very next keystroke. A modified key no arm
+    /// claims is a shortcut this input does not have rather than a character to type.
     pub(crate) fn on_palette_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        let command = modifiers.platform || modifiers.control;
         match keystroke.key.as_str() {
             "escape" => {
                 self.palette = None;
@@ -24,50 +36,21 @@ impl Workbench {
             }
             "enter" => {
                 let index = self.palette.as_ref().map(|palette| palette.index).unwrap_or(0);
-                let action = self.matches().get(index).map(|(_, action)| *action);
-                if let Some(action) = action {
-                    self.run(action, cx);
-                }
+                self.palette_accept(index, cx);
             }
-            "up" => {
-                if let Some(palette) = self.palette.as_mut() {
-                    palette.index = palette.index.saturating_sub(1);
-                }
-                cx.notify();
-            }
-            "down" => {
-                let count = self.matches().len();
-                if let Some(palette) = self.palette.as_mut() {
-                    if palette.index + 1 < count {
-                        palette.index += 1;
-                    }
-                }
-                cx.notify();
-            }
-            "backspace" => {
-                if let Some(palette) = self.palette.as_mut() {
-                    palette.query.pop();
-                    palette.index = 0;
-                }
-                cx.notify();
-            }
-            "space" => {
-                if let Some(palette) = self.palette.as_mut() {
-                    palette.query.push(' ');
-                    palette.index = 0;
-                }
-                cx.notify();
-            }
+            "up" => self.palette_step(-1, cx),
+            "down" => self.palette_step(1, cx),
+            "pageup" => self.palette_step(-self.palette_page(), cx),
+            "pagedown" => self.palette_step(self.palette_page(), cx),
+            "backspace" => self.palette_backspace(cx),
+            "space" => self.palette_type(" ", cx),
             _ => {
+                if command || modifiers.alt {
+                    return;
+                }
                 if let Some(text) = &keystroke.key_char {
-                    if !keystroke.modifiers.control && !keystroke.modifiers.platform {
-                        let text = text.clone();
-                        if let Some(palette) = self.palette.as_mut() {
-                            palette.query.push_str(&text);
-                            palette.index = 0;
-                        }
-                        cx.notify();
-                    }
+                    let text = text.clone();
+                    self.palette_type(&text, cx);
                 }
             }
         }
@@ -153,6 +136,15 @@ impl Workbench {
         // after a menu had already run the row.
         cx.stop_propagation();
 
+        // An open quick input owns the keyboard before the registry sees the keystroke: VS Code's
+        // quick pick has the focus, so a palette's Ctrl+F is not the find widget's and its Ctrl+S
+        // is not a save. Every key it is given is the input's, and one it does not use is a
+        // shortcut it does not have.
+        if self.palette.is_some() {
+            self.on_palette_key(event, cx);
+            return;
+        }
+
         // Resolved once, so the surfaces below all see the same answer - and so a chord's first
         // half is one keystroke, not two lookups.
         let resolution = self.keymap.press(&event.keystroke);
@@ -183,11 +175,6 @@ impl Workbench {
 
         if self.keyboard_view.is_some() {
             self.on_keyboard_key(event, cx);
-            return;
-        }
-
-        if self.palette.is_some() {
-            self.on_palette_key(event, cx);
             return;
         }
 

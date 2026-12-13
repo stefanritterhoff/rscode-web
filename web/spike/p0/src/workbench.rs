@@ -35,6 +35,9 @@ pub(crate) struct Workbench {
     pub(crate) scroll_top: usize,
     pub(crate) saved: bool,
     pub(crate) palette: Option<Palette>,
+    /// The command ids the palette has run, most recent first: `CommandsHistory` in VS Code, which
+    /// ranks commands that scored the same (`palette.rs`).
+    pub(crate) recent: Vec<String>,
     /// The find widget: the query, its matches and the replace input. It holds the last search
     /// even while it is off screen, so a closed search is one you can reopen.
     pub(crate) find: Find,
@@ -129,6 +132,7 @@ impl Workbench {
             scroll_top: 0,
             saved: true,
             palette: None,
+            recent: Vec::new(),
             find: Find::closed(),
             menu: None,
             selection: None,
@@ -423,7 +427,7 @@ impl Render for Workbench {
             crate::editor::publish_hidden();
             div().id("editor").flex_1().overflow_hidden().bg(rgb(BG)).into_any_element()
         };
-        let palette = self.palette_overlay();
+        let palette = self.palette_overlay(cx);
         let find = self.find_overlay(window, cx);
         let menu = self.menu_overlay(cx);
 

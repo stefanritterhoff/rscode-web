@@ -14,7 +14,9 @@
 //   5. all three survive a reload, read back through the seam and off the disk;
 //   6. a `keybindings.json` that binds save to Ctrl+Shift+U and removes it from Ctrl+S is obeyed:
 //      the new key saves and the old one does not;
-//   7. Ctrl+, and Ctrl+K Ctrl+S open the settings and keybindings editors, which draw.
+//   7. Ctrl+, and Ctrl+K Ctrl+S open the settings and keybindings editors, which draw;
+//   8. the registry's Ctrl/Cmd+Shift+P and Ctrl/Cmd+P open `palette.rs`'s quick input, and the
+//      palette owns the keyboard while it is open.
 //
 // The state comes from the seams the spike publishes for a canvas with no DOM - `__rscodeConfig`
 // (the settings and their file), `__rscodeRows` (the editor's layout), `__rscodeKeymap` (the
@@ -448,29 +450,37 @@ check("settings editor", closed.config?.open === false, "Escape did not close th
 // The editor is back: the tab seam reports a drawn row layout again.
 check("settings editor", closed.rows !== null, "the editor did not come back after the settings editor closed");
 
-// ------------------------------- 8. and from the palette, which lists both commands
-async function palette(page, query) {
-  await page.keyboard.press("Control+Shift+p");
-  await page.waitForTimeout(200);
-  await page.keyboard.type(query);
-  await page.waitForTimeout(200);
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(300);
-}
+// ------------------- 8. the registry's palette commands open the one quick input, not a second
+// The quick input is `palette.rs`'s (`probe-palette` is its own check); what is proved here is
+// that Ctrl/Cmd+Shift+P and Ctrl/Cmd+P reach it *through the registry*, so the command and the
+// key cannot drift apart, and that neither opens a preferences editor instead.
+const palette = () => page.evaluate(() => globalThis.__rscodePalette ?? null);
 
-await palette(page, "open settings");
-const fromPalette = await read(page);
-results.palette = { settings: fromPalette.config?.open };
-check("palette", fromPalette.config?.open === true, "the palette's settings command did not open the settings editor");
+await page.keyboard.press("Control+Shift+p");
+await page.waitForTimeout(300);
+const commands = await palette();
+results.palette = { mode: commands?.mode, value: commands?.value, save: commands?.rows?.some((row) => row.label === "File: Save") };
+check("palette", commands?.mode === "commands" && commands?.value === ">", `Ctrl+Shift+P left the quick input at ${JSON.stringify(commands?.value)} in ${commands?.mode}`);
+check("palette", results.palette.save === true, "the command mode does not list File: Save");
+// The palette owns the keyboard while it is open: Ctrl+, is not the settings editor's here.
+await page.keyboard.press("Control+,");
+await page.waitForTimeout(250);
+const during = await read(page);
+results.palette.settingsDuring = during.config?.open;
+check("palette", during.config?.open === false, "Ctrl+, reached the settings editor through an open palette");
+check("palette", (await palette())?.mode === "commands", "Ctrl+, closed the palette");
 await page.keyboard.press("Escape");
-await page.waitForTimeout(200);
+await page.waitForTimeout(250);
+check("palette", (await palette()) === null, "Escape did not close the palette");
 
-await palette(page, "keyboard shortcuts");
-const shortcutsFromPalette = await read(page);
-results.palette.shortcuts = shortcutsFromPalette.keymap?.open;
-check("palette", shortcutsFromPalette.keymap?.open === true, "the palette's keybindings command did not open the keybindings editor");
+await page.keyboard.press("Control+p");
+await page.waitForTimeout(300);
+const files = await palette();
+results.palette.files = { mode: files?.mode, value: files?.value, rows: files?.rows?.length };
+check("palette", files?.mode === "files" && files?.value === "", `Ctrl+P left the quick input at ${JSON.stringify(files?.value)} in ${files?.mode}`);
+check("palette", (files?.rows?.length ?? 0) >= 4, `the file mode lists ${files?.rows?.length} rows`);
 await page.keyboard.press("Escape");
-await page.waitForTimeout(200);
+await page.waitForTimeout(250);
 
 await page.screenshot({ path: `${out}-editor.png` });
 results.errors = errors;
