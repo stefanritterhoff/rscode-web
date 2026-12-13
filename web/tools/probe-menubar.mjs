@@ -143,6 +143,14 @@ const band = await pixel(700, BAR.y);
 check("the bar paints the title bar's background across the top", near(band, BAR_BG, 6), band.join(","));
 const ink = await rowInk(0, 0, [0xcc, 0xcc, 0xcc], 10);
 check("the titles are drawn in the bar's foreground", ink.length > 40 && Math.max(...ink) < 340, `${ink.length} px up to ${Math.max(...ink)}`);
+// Nothing below can be checked without the seam, and a build from before the bar has none: say so once
+// and stop, rather than throwing through the rest of the checks.
+if (state === null) {
+  console.log(JSON.stringify({ canvasMs, out, failures, errors }, null, 2));
+  await browser.close();
+  process.exit(1);
+}
+
 const first = title(state, "File");
 check(
   "each title is placed where the bar painted it",
