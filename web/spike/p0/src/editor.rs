@@ -1,0 +1,474 @@
+//! The document and the editor view: the buffer, the edits the keys make to it, the
+//! caret's place in the character grid and the rows the canvas draws.
+//!
+//! The rows are laid out by gpui, not by the buffer: a row is the line number and the
+//! line's syntax spans, and the caret is painted into the span it sits on.
+
+use std::ops::Range;
+
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, Context, HighlightStyle, MouseButton, Point, StyledText, Window, div, font, px, rgb,
+};
+
+use crate::save_text;
+use crate::selection;
+use crate::selection::Selection;
+use crate::syntax;
+use crate::theme::*;
+use crate::workbench::Workbench;
+
+/// Appends a syntax span to the line's text and, unless it is plain, its run: the span's
+/// characters in the colour of their kind, over `background` when the caret covers them.
+fn push_run(
+    text: &mut String,
+    highlights: &mut Vec<(Range<usize>, HighlightStyle)>,
+    span: &syntax::Span,
+    background: Option<u32>,
+) {
+    let start = text.len();
+    text.push_str(&span.text);
+    let end = text.len();
+    if span.kind == syntax::Kind::Plain && background.is_none() {
+        return;
+    }
+    highlights.push((
+        start..end,
+        HighlightStyle {
+            color: Some(rgb(span.kind.color(FG)).into()),
+            background_color: background.map(|hex| rgb(hex).into()),
+            ..Default::default()
+        },
+    ));
+}
+
+pub(crate) struct Buffer {
+    pub(crate) name: String,
+    pub(crate) text: String,
+    pub(crate) cursor: usize,
+    pub(crate) undo: Vec<(String, usize)>,
+}
+
+impl Buffer {
+    pub(crate) fn new(name: &str, text: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            text: text.to_string(),
+            cursor: 0,
+            undo: Vec::new(),
+        }
+    }
+
+    pub(crate) fn persist(&self) {
+        save_text(&self.name, &self.text);
+    }
+
+    pub(crate) fn line_column(&self) -> (usize, usize) {
+        let before = &self.text[..self.cursor];
+        let line = before.matches('\n').count();
+        let column = before
+            .rsplit('\n')
+            .next()
+            .map(str::chars)
+            .map(Iterator::count)
+            .unwrap_or(0);
+        (line, column)
+    }
+
+    pub(crate) fn line_start(&self, line: usize) -> usize {
+        let mut at = 0;
+        for _ in 0..line {
+            match self.text[at..].find('\n') {
+                Some(offset) => at += offset + 1,
+                None => return at,
+            }
+        }
+        at
+    }
+
+    pub(crate) fn line_length(&self, line: usize) -> usize {
+        let start = self.line_start(line);
+        self.text[start..]
+            .find('\n')
+            .unwrap_or(self.text.len() - start)
+    }
+
+    pub(crate) fn snapshot(&mut self) {
+        self.undo.push((self.text.clone(), self.cursor));
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
+        }
+    }
+
+    pub(crate) fn revert(&mut self) -> bool {
+        match self.undo.pop() {
+            Some((text, cursor)) => {
+                self.text = text;
+                self.cursor = cursor.min(self.text.len());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(crate) fn insert(&mut self, text: &str) {
+        self.text.insert_str(self.cursor, text);
+        self.cursor += text.len();
+    }
+
+    pub(crate) fn backspace(&mut self) {
+        if self.cursor > 0 {
+            let previous = self.text[..self.cursor]
+                .char_indices()
+                .last()
+                .map(|(at, _)| at)
+                .unwrap_or(0);
+            self.text.replace_range(previous..self.cursor, "");
+            self.cursor = previous;
+        }
+    }
+
+    pub(crate) fn delete(&mut self) {
+        if let Some((offset, character)) = self.text[self.cursor..].char_indices().next() {
+            let from = self.cursor + offset;
+            self.text.replace_range(from..from + character.len_utf8(), "");
+        }
+    }
+
+    pub(crate) fn step(&mut self, forward: bool) {
+        if forward {
+            if let Some((offset, character)) = self.text[self.cursor..].char_indices().next() {
+                self.cursor += offset + character.len_utf8();
+            }
+        } else {
+            self.cursor = self.text[..self.cursor]
+                .char_indices()
+                .last()
+                .map(|(at, _)| at)
+                .unwrap_or(0);
+        }
+    }
+
+    pub(crate) fn move_line(&mut self, forward: bool) {
+        let (line, column) = self.line_column();
+        let lines = self.text.split('\n').count();
+        let target = if forward {
+            if line + 1 >= lines {
+                return;
+            }
+            line + 1
+        } else {
+            if line == 0 {
+                return;
+            }
+            line - 1
+        };
+        let start = self.line_start(target);
+        let length = self.line_length(target);
+        self.cursor = start
+            + self.text[start..start + length]
+                .char_indices()
+                .nth(column)
+                .map(|(at, _)| at)
+                .unwrap_or(length);
+    }
+
+    pub(crate) fn home(&mut self) {
+        let (line, _) = self.line_column();
+        self.cursor = self.line_start(line);
+    }
+
+    pub(crate) fn end(&mut self) {
+        let (line, _) = self.line_column();
+        self.cursor = self.line_start(line) + self.line_length(line);
+    }
+
+    pub(crate) fn syntax(&self) -> syntax::Language {
+        syntax::Language::from_name(&self.name)
+    }
+
+    pub(crate) fn language(&self) -> &'static str {
+        self.syntax().name()
+    }
+}
+
+impl Workbench {
+    pub(crate) fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Buffer)) {
+        self.selection = None;
+        self.buffer_mut().snapshot();
+        change(self.buffer_mut());
+        self.saved = false;
+        cx.notify();
+    }
+
+    /// One undoable step: `text` replaces the selection, or goes in at the
+    /// caret when nothing is selected.
+    pub(crate) fn replace(&mut self, cx: &mut Context<Self>, text: &str) {
+        let range = self
+            .selection
+            .filter(|selection| !selection.is_empty())
+            .map(|selection| selection.clamped(&self.buffer().text));
+        let text = text.to_string();
+        self.edit(cx, move |buffer| match range {
+            Some((start, end)) => {
+                buffer.text.replace_range(start..end, &text);
+                buffer.cursor = start + text.len();
+            }
+            None => buffer.insert(&text),
+        });
+    }
+
+    /// Backspace and delete remove the selection when there is one, and do
+    /// what the key normally does when there is not.
+    pub(crate) fn erase(&mut self, cx: &mut Context<Self>, motion: impl FnOnce(&mut Buffer)) {
+        if self.selection.is_some_and(|selection| !selection.is_empty()) {
+            self.replace(cx, "");
+        } else {
+            self.edit(cx, motion);
+        }
+    }
+
+    /// Moves the caret. `extend` keeps the anchor where the previous selection
+    /// started, which is what makes shift-arrows grow a selection one step at a
+    /// time in either direction.
+    pub(crate) fn move_caret(
+        &mut self,
+        cx: &mut Context<Self>,
+        extend: bool,
+        motion: impl FnOnce(&mut Buffer),
+    ) {
+        let anchor = self.selection.map(|selection| selection.anchor);
+        let before = self.buffer().cursor;
+        self.edit(cx, motion);
+        if extend {
+            let caret = self.buffer().cursor;
+            self.selection = Some(Selection::new(anchor.unwrap_or(before), caret));
+            cx.notify();
+        }
+    }
+
+    /// A press sets the caret; with shift held it extends the selection from
+    /// the caret it finds instead, and either way it starts a drag.
+    pub(crate) fn press(&mut self, line: usize, column: usize, shift: bool, cx: &mut Context<Self>) {
+        if shift {
+            self.extend_to(line, column, cx);
+        } else {
+            self.selection = None;
+            self.set_caret(line, column, cx);
+        }
+        self.dragging = true;
+        cx.notify();
+    }
+
+    /// Moves the caret while keeping the anchor where it is, so a shift-click
+    /// or a drag grows the selection from where it began.
+    pub(crate) fn extend_to(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
+        let anchor = self
+            .selection
+            .map(|selection| selection.anchor)
+            .unwrap_or_else(|| self.buffer().cursor);
+        self.set_caret(line, column, cx);
+        self.selection = Some(Selection::new(anchor, self.buffer().cursor));
+        cx.notify();
+    }
+
+    /// Ctrl/Cmd+C and Ctrl/Cmd+X: the selected text goes to the system
+    /// clipboard, and cut also removes it as an ordinary edit so undo still
+    /// works.
+    pub(crate) fn clip(&mut self, cx: &mut Context<Self>, cut: bool) {
+        let text = self
+            .selection
+            .filter(|selection| !selection.is_empty())
+            .map(|selection| selection.text(&self.buffer().text).to_string());
+        let Some(text) = text else {
+            return;
+        };
+        selection::copy(cx, &text);
+        if cut {
+            self.replace(cx, "");
+        }
+        cx.notify();
+    }
+
+    /// Ctrl/Cmd+V: the read is asynchronous, so the text arrives through a
+    /// callback a moment after the key press.
+    pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
+        selection::paste(cx, |workbench, cx, text| workbench.replace(cx, &text));
+    }
+
+    pub(crate) fn caret_from_point(&self, point: Point<gpui::Pixels>, window: &Window) -> (usize, usize) {
+        let text_system = window.text_system();
+        let advance = text_system
+            .em_width(text_system.resolve_font(&font("Lilex")), px(FONT_SIZE))
+            .map(|width| width.as_f32())
+            .unwrap_or(FONT_SIZE * 0.6)
+            .max(1.0);
+        let y = point.y.as_f32() - EDITOR_Y;
+        let x = point.x.as_f32() - EDITOR_X - GUTTER_WIDTH;
+        let visible_line = (y / LINE_HEIGHT).floor().max(0.0) as usize;
+        let last_line = self.buffer().text.split('\n').count().saturating_sub(1);
+        let line = (self.scroll_top + visible_line).min(last_line);
+        let column = (x / advance).round().max(0.0) as usize;
+        (line, column)
+    }
+
+    pub(crate) fn set_caret(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
+        let buffer = self.buffer_mut();
+        let start = buffer.line_start(line);
+        let length = buffer.line_length(line);
+        buffer.cursor = start
+            + buffer.text[start..start + length]
+                .char_indices()
+                .nth(column)
+                .map(|(at, _)| at)
+                .unwrap_or(length);
+        cx.notify();
+    }
+
+    pub(crate) fn visible_lines(&self, window: &Window) -> usize {
+        (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize)
+            .max(4)
+    }
+
+    pub(crate) fn line_row(
+        &self,
+        line: usize,
+        text: &str,
+        start: usize,
+        caret: Option<usize>,
+        selection: Option<Selection>,
+        language: syntax::Language,
+    ) -> AnyElement {
+        let number = div()
+            .w(px(52.))
+            .flex_shrink_0()
+            .pr_3()
+            .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
+            .child(format!("{}", line + 1));
+
+        // The line is drawn as its syntax spans, with the selection behind the characters it
+        // covers and the caret as a block over the character it sits on. A span is cut wherever
+        // either background starts or stops, so a selected keyword keeps its own colour.
+        let spans = syntax::line_spans(text, language);
+        let kinds: Vec<syntax::Kind> = spans
+            .iter()
+            .flat_map(|span| span.text.chars().map(move |_| span.kind))
+            .collect();
+        let mut line_text = String::new();
+        let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+        let mut run = String::new();
+        let mut run_kind = syntax::Kind::Plain;
+        let mut run_background: Option<u32> = None;
+
+        for (index, (offset_in_line, character)) in text.char_indices().enumerate() {
+            let offset = start + offset_in_line;
+            let selected = selection.is_some_and(|selection| selection.covers(offset));
+            let background = if caret == Some(offset) {
+                Some(CARET)
+            } else if selected {
+                Some(BG_SELECTED)
+            } else {
+                None
+            };
+            let kind = kinds.get(index).copied().unwrap_or(syntax::Kind::Plain);
+            if !run.is_empty() && (kind != run_kind || background != run_background) {
+                push_run(
+                    &mut line_text,
+                    &mut highlights,
+                    &syntax::Span {
+                        text: std::mem::take(&mut run),
+                        kind: run_kind,
+                    },
+                    run_background,
+                );
+            }
+            run_kind = kind;
+            run_background = background;
+            run.push(character);
+        }
+        if !run.is_empty() {
+            push_run(
+                &mut line_text,
+                &mut highlights,
+                &syntax::Span {
+                    text: run,
+                    kind: run_kind,
+                },
+                run_background,
+            );
+        }
+        if caret == Some(start + text.len()) {
+            push_run(
+                &mut line_text,
+                &mut highlights,
+                &syntax::Span {
+                    text: " ".to_string(),
+                    kind: syntax::Kind::Plain,
+                },
+                Some(CARET),
+            );
+        }
+
+        div()
+            .h(px(LINE_HEIGHT))
+            .flex()
+            .items_center()
+            .text_xs()
+            .text_color(rgb(FG))
+            .child(number)
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .child(StyledText::new(line_text).with_highlights(highlights)),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn editor(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let visible = self.visible_lines(window);
+        let (cursor_line, _) = self.buffer().line_column();
+        if cursor_line < self.scroll_top {
+            self.scroll_top = cursor_line;
+        } else if cursor_line >= self.scroll_top + visible {
+            self.scroll_top = cursor_line + 1 - visible;
+        }
+
+        let language = self.buffer().syntax();
+        let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
+        let first = self.scroll_top.min(lines.len().saturating_sub(1));
+        let last = (first + visible).min(lines.len());
+        let caret = self.buffer().cursor;
+        let selection = self.selection;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut start = self.buffer().line_start(first);
+        for line in first..last {
+            let on_line = (line == cursor_line).then_some(caret);
+            rows.push(self.line_row(line, &lines[line], start, on_line, selection, language));
+            start += lines[line].len() + 1;
+        }
+
+        div()
+            .id("editor")
+            .flex_1()
+            .overflow_hidden()
+            .bg(rgb(BG))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    window.focus(&workbench.focus, cx);
+                    let (line, column) = workbench.caret_from_point(event.position, window);
+                    workbench.press(line, column, event.modifiers.shift, cx);
+                }),
+            )
+            .on_mouse_move(cx.listener(
+                |workbench, event: &gpui::MouseMoveEvent, window, cx| {
+                    if workbench.dragging {
+                        let (line, column) = workbench.caret_from_point(event.position, window);
+                        workbench.extend_to(line, column, cx);
+                    }
+                },
+            ))
+            .children(rows)
+            .into_any_element()
+    }
+}
