@@ -391,6 +391,15 @@ impl Workbench {
         selection::paste(cx, |workbench, cx, text| workbench.replace(cx, &text));
     }
 
+    /// Ctrl/Cmd+S and the palette's "File: Save": every buffer goes back through its
+    /// `FileSystemFileHandle` and the status bar stops showing unsaved edits. One entry point, so
+    /// the key and the command cannot drift apart.
+    pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
+        self.persist();
+        self.saved = true;
+        cx.notify();
+    }
+
     /// Ctrl/Cmd+Z and the editor menu's Undo: the last edit the buffer recorded is
     /// restored. Nothing notifies when the stack is empty, so an undo with nothing to
     /// undo leaves the editor alone.
