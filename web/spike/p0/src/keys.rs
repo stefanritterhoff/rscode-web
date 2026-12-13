@@ -56,6 +56,35 @@ impl Workbench {
         }
     }
 
+    /// The keys the Search view's query box owns, the same shape as the find widget's: while it has the
+    /// keyboard it takes every keystroke it is given, so a query can never type into the file, and one
+    /// it does not use goes nowhere rather than into the buffer.
+    ///
+    /// Typing re-runs the search as it goes (`search.searchOnType`, on by default), Backspace shortens
+    /// the query, Space is a character the browser reports by name, and Escape leaves the box: the
+    /// workbench's focus handle never moved, so the next keystroke is the editor's.
+    pub(crate) fn on_search_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        let command = modifiers.platform || modifiers.control;
+        match keystroke.key.as_str() {
+            "escape" => self.blur_search(cx),
+            "backspace" => self.search_backspace(cx),
+            "space" => self.search_type(" ", cx),
+            _ => {
+                // A modified key no arm above claimed is a shortcut this input does not have, not a
+                // character to type.
+                if command || modifiers.alt {
+                    return;
+                }
+                if let Some(text) = &keystroke.key_char {
+                    let text = text.clone();
+                    self.search_type(&text, cx);
+                }
+            }
+        }
+    }
+
     /// The keys an open find widget owns, the same shape as the palette's: the widget takes every
     /// keystroke it is given, and one it does not use goes nowhere rather than into the buffer, so
     /// typing a query cannot type into the file.
@@ -182,6 +211,15 @@ impl Workbench {
         // editing the buffer its own picture was taken from.
         if self.diff.is_some() {
             self.on_diff_key(event, cx);
+            return;
+        }
+
+        // The Search view's query box, while it has the keyboard: the drawer is the sidebar's, and the
+        // editor keeps drawing beside it, so the query is where a keystroke goes. It comes before the
+        // find widget because an input that was clicked or focused by `workbench.action.findInFiles`
+        // has the focus, and Escape hands it back to the editor.
+        if self.search.focused {
+            self.on_search_key(event, cx);
             return;
         }
 

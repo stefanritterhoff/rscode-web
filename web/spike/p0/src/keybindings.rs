@@ -92,6 +92,8 @@ pub(crate) enum Command {
     /// files (`palette::Mode::Files`).
     ShowFiles,
     Find,
+    /// `workbench.action.findInFiles`: the Search view, with the keyboard in its query box.
+    FindInFiles,
     Replace,
     CompareSaved,
     CloseEditor,
@@ -139,6 +141,7 @@ impl Command {
             Command::ShowCommands => "workbench.action.showCommands",
             Command::ShowFiles => "workbench.action.quickOpen",
             Command::Find => "actions.find",
+            Command::FindInFiles => "workbench.action.findInFiles",
             Command::Replace => "editor.action.startFindReplaceAction",
             Command::CompareSaved => "workbench.files.action.compareWithSaved",
             Command::CloseEditor => "workbench.action.closeActiveEditor",
@@ -187,6 +190,7 @@ impl Command {
             "workbench.action.showCommands" => Command::ShowCommands,
             "workbench.action.quickOpen" => Command::ShowFiles,
             "actions.find" => Command::Find,
+            "workbench.action.findInFiles" => Command::FindInFiles,
             "editor.action.startFindReplaceAction" => Command::Replace,
             "workbench.files.action.compareWithSaved" => Command::CompareSaved,
             "workbench.action.closeActiveEditor" => Command::CloseEditor,
@@ -208,6 +212,7 @@ impl Command {
                 | Command::ShowCommands
                 | Command::ShowFiles
                 | Command::Find
+                | Command::FindInFiles
                 | Command::Replace
                 | Command::CompareSaved
                 | Command::CloseEditor
@@ -276,6 +281,8 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("ctrl-p", Command::ShowFiles),
     ("ctrl-e", Command::ShowFiles),
     ("ctrl-f", Command::Find),
+    // `workbench.action.findInFiles`: Ctrl/Cmd+Shift+F opens the Search view (searchActionsFind.ts).
+    ("ctrl-shift-f", Command::FindInFiles),
     ("ctrl-h", Command::Replace),
     ("ctrl-w", Command::CloseEditor),
     ("ctrl-,", Command::OpenSettings),
@@ -660,6 +667,8 @@ impl Workbench {
             Command::ShowCommands => self.open_palette(Mode::Commands, cx),
             Command::ShowFiles => self.open_palette(Mode::Files, cx),
             Command::Find => self.open_find(false, cx),
+            // The Search view: `findInFilesCommand` opens the view and focuses its query box.
+            Command::FindInFiles => self.open_search(cx),
             Command::Replace => self.open_find(true, cx),
             Command::CompareSaved => self.open_diff(cx),
             Command::CloseEditor => {

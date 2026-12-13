@@ -16,9 +16,28 @@ use crate::load_text;
 use crate::menu::{Menu, Target};
 use crate::palette::Palette;
 use crate::save_index;
+use crate::search_view::SearchView;
 use crate::selection::Selection;
 use crate::settings::{Settings, SettingsView};
 use crate::theme::*;
+
+/// Which view the sidebar shows. The explorer keeps its state while the search view is up - the
+/// folder's files are the workbench's, not the view's - so switching back lists the same rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sidebar {
+    Explorer,
+    Search,
+}
+
+impl Sidebar {
+    /// The name the probe's seam reports.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Sidebar::Explorer => "explorer",
+            Sidebar::Search => "search",
+        }
+    }
+}
 
 pub(crate) struct Workbench {
     /// Every file of the open folder, in listing order: what the explorer lists.
@@ -67,6 +86,12 @@ pub(crate) struct Workbench {
     pub(crate) settings_view: Option<SettingsView>,
     /// The keybindings editor, likewise.
     pub(crate) keyboard_view: Option<ShortcutsView>,
+    /// Which view the sidebar's drawer shows: the explorer's rows or `search_view.rs`.
+    pub(crate) sidebar: Sidebar,
+    /// The Search view: the query, its two toggles, whether its box has the keyboard, and the hits
+    /// the folder's files hold. It keeps its results while the explorer is shown, so switching back
+    /// is one click and not a search.
+    pub(crate) search: SearchView,
 }
 
 // The probe's seam, and the only reason it exists: the workbench draws on one canvas, so a
@@ -147,6 +172,8 @@ impl Workbench {
             keymap,
             settings_view: None,
             keyboard_view: None,
+            sidebar: Sidebar::Explorer,
+            search: SearchView::new(),
         };
         workbench.publish_tabs();
         workbench
@@ -214,6 +241,8 @@ impl Workbench {
         self.saved = true;
         self.scroll_top = 0;
         self.selection = None;
+        // The file is what the keyboard is for now: the search box, if it had it, gives it up.
+        self.search.focused = false;
         self.publish_tabs();
         cx.notify();
     }
@@ -368,6 +397,67 @@ impl Workbench {
             .child(icons::codicon(glyph, 24., if active { FG } else { FG_DIM }))
             .into_any_element()
     }
+
+    /// One activity-bar cell that switches the sidebar's drawer. The active entry is drawn the way the
+    /// explorer's cell always was - the bright glyph and the 2px left border of
+    /// `activityBar.activeBorder`, which the dark theme defaults to `activityBar.foreground`, so the
+    /// border is the foreground's white rather than the accent blue.
+    pub(crate) fn drawer(&self, glyph: char, entry: Sidebar, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.sidebar == entry;
+        div()
+            .id(id)
+            .w(px(48.))
+            .h(px(44.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(active, |element| element.border_l_2())
+            .when(active, |element| element.border_color(rgb(FG)))
+            .child(icons::codicon(glyph, 24., if active { FG } else { FG_DIM }))
+            .on_click(cx.listener(move |workbench, _event, _window, cx| match entry {
+                Sidebar::Explorer => workbench.open_explorer(cx),
+                Sidebar::Search => workbench.open_search(cx),
+            }))
+            .into_any_element()
+    }
+
+    /// The sidebar's drawer: the explorer's rows, or the Search view - one of them at a time, and the
+    /// one that is not drawn keeps its state, because the explorer lists `files`, which the workbench
+    /// owns rather than the view.
+    fn sidebar_drawer(&mut self, files: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        if self.sidebar == Sidebar::Search {
+            return self.search_sidebar(cx);
+        }
+        div()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(26.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .text_xs()
+                    .text_color(rgb(FG_DIM))
+                    .child("EXPLORER"),
+            )
+            .child(
+                div()
+                    .h(px(22.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(FG))
+                    .child(icons::codicon(icons::FOLDER, 14., FG))
+                    .child(fs::folder().to_uppercase()),
+            )
+            .children(files)
+            .into_any_element()
+    }
 }
 
 impl Render for Workbench {
@@ -410,6 +500,9 @@ impl Render for Workbench {
         // settings in force and the bindings in force outlive the editors that show them.
         crate::settings::publish(&self.config, self.settings_view.as_ref());
         crate::keybindings::publish(&self.keymap, self.keyboard_view.as_ref());
+        // The Search view's state, published on every frame for the same reason: the drawer it draws
+        // in is one of two, and a search that is not on screen still has results.
+        crate::search_view::publish(&self.search, self.sidebar, &self.files);
 
         // The diff view takes the editor's place while it is open, on the same column, so the
         // tab strip, the explorer and the status bar stay where they are.
@@ -478,11 +571,12 @@ impl Render for Workbench {
                         div()
                             .w(px(48.))
                             .h_full()
+                            .flex_shrink_0()
                             .flex()
                             .flex_col()
                             .bg(rgb(BG_BAR))
-                            .child(self.icon(icons::FILES, true))
-                            .child(self.icon(icons::SEARCH, false))
+                            .child(self.drawer(icons::FILES, Sidebar::Explorer, "activity-explorer", cx))
+                            .child(self.drawer(icons::SEARCH, Sidebar::Search, "activity-search", cx))
                             .child(self.icon(icons::SOURCE_CONTROL, false))
                             .child(self.icon(icons::DEBUG, false)),
                     )
@@ -490,32 +584,11 @@ impl Render for Workbench {
                         div()
                             .w(px(190.))
                             .h_full()
+                            .flex_shrink_0()
                             .flex()
                             .flex_col()
                             .bg(rgb(BG_SIDE))
-                            .child(
-                                div()
-                                    .h(px(26.))
-                                    .px_3()
-                                    .flex()
-                                    .items_center()
-                                    .text_xs()
-                                    .text_color(rgb(FG_DIM))
-                                    .child("EXPLORER"),
-                            )
-                            .child(
-                                div()
-                                    .h(px(22.))
-                                    .px_3()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_xs()
-                                    .text_color(rgb(FG))
-                                    .child(icons::codicon(icons::FOLDER, 14., FG))
-                                    .child(fs::folder().to_uppercase()),
-                            )
-                            .children(files),
+                            .child(self.sidebar_drawer(files, cx)),
                     )
                     .child(
                         div()
