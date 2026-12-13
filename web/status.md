@@ -1,6 +1,6 @@
 # Web status
 
-The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when the file is stale, which is what a CI job would run.
+The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when a crate's pass/fail changed, which is what a CI job runs; the blocker column is informational, because which dependency cargo reports first depends on build order, so it is regenerated but never compared.
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **70%** (70 of 100 points)
@@ -37,7 +37,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 
 ## Crates for the browser
 
-Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the toolchain `native/rust-toolchain.toml` pins. The wasm target has to be installed for that toolchain, not for the default one: `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, or every crate fails with "can't find crate for `core`".
+Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the toolchain `native/rust-toolchain.toml` pins. The result depends on the machine as much as on the code — a checkout with no upstream VS Code tree reports four extra failures — so `web/env.md` records what a working environment contains. The wasm target has to be installed for that toolchain, not for the default one: `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, or every crate fails with "can't find crate for `core`".
 
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | first blocker |
