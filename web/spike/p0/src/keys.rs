@@ -86,6 +86,13 @@ impl Workbench {
             return;
         }
 
+        // The diff view is read-only and owns Escape; every other key stops here rather than
+        // editing the buffer its own picture was taken from.
+        if self.diff.is_some() {
+            self.on_diff_key(event, cx);
+            return;
+        }
+
         // No tab open: an empty editor takes no edit and has no buffer to save. Ctrl+W with
         // nothing to close is a no-op, the way VS Code's is.
         if !self.has_tab() {
@@ -123,6 +130,8 @@ impl Workbench {
                 let index = self.active;
                 self.close(index, cx);
             }
+            // Ctrl or Cmd with Shift and D: "Compare Active File with Saved", the diff view.
+            "d" if (modifiers.platform || modifiers.control) && modifiers.shift => self.open_diff(cx),
             "p" if (modifiers.platform || modifiers.control) && modifiers.shift => {
                 self.palette = Some(Palette {
                     query: String::new(),

@@ -5,6 +5,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, FocusHandle, MouseButton, Render, Window, div, px, rgb};
 use wasm_bindgen::prelude::*;
 
+use crate::diff_view::DiffView;
 use crate::editor::{Buffer, CaretBlink};
 use crate::fs;
 use crate::icons;
@@ -41,6 +42,9 @@ pub(crate) struct Workbench {
     pub(crate) dragging: bool,
     /// The caret's blink: whether the bar is hidden this frame, and the task that toggles it.
     pub(crate) caret_blink: CaretBlink,
+    /// The diff view, while "Compare Active File with Saved" is open: the comparison it drew
+    /// and the rows both panes are aligned to. Escape closes it (`diff_view.rs`).
+    pub(crate) diff: Option<DiffView>,
 }
 
 // The probe's seam, and the only reason it exists: the workbench draws on one canvas, so a
@@ -109,6 +113,7 @@ impl Workbench {
             selection: None,
             dragging: false,
             caret_blink: CaretBlink::default(),
+            diff: None,
         };
         workbench.publish_tabs();
         workbench
@@ -365,7 +370,15 @@ impl Render for Workbench {
         } else {
             vec!["No open file".to_string()]
         };
-        let editor = if self.has_tab() {
+        // The diff seam follows the view: the comparison while it is open, null while it is
+        // closed - published here, not where the view draws, so closing it is published too.
+        crate::diff_view::publish(self.diff.as_ref(), self.scroll_top, window);
+
+        // The diff view takes the editor's place while it is open, on the same column, so the
+        // tab strip, the explorer and the status bar stay where they are.
+        let editor = if self.diff.is_some() {
+            self.diff_view(window)
+        } else if self.has_tab() {
             self.editor(window, cx)
         } else {
             div().id("editor").flex_1().overflow_hidden().bg(rgb(BG)).into_any_element()
