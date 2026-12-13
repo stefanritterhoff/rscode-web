@@ -1,0 +1,54 @@
+# Decisions
+
+Settled calls, with the evidence that settled them, so they are not re-argued from
+memory. New entries go on top. `web/status.md` stays the only progress source; this file
+records *why* a road was taken, not what is done.
+
+## The grammar engine stays Oniguruma, as upstream's wasm build
+
+`textmate` executes TextMate grammars, and those grammars are authored in Oniguruma's
+dialect. Upstream already ships the engine compiled to wasm —
+`upstream/node_modules/vscode-oniguruma/release/onig.wasm`, 466,610 bytes — so the browser
+loads a file instead of us compiling C. A pure-Rust engine was considered and deferred, not
+rejected on taste: constructing it per grammar over the 84 `.tmLanguage` files in the tree
+gives lookbehind 4,134, lookahead 7,401, backreferences 604, `\g<…>` subroutine calls 501,
+`\k<` 60, class intersection 73, `\h` 79, `\R` 12, `\K` 3. Per language, Rust is 0/3/2/0 and
+JSON 0/3/0/0 — `fancy-regex` reach; Markdown is 14/28/137/**9** and C++ 1200/1513/10/**130** —
+no Rust engine implements `\g<…>`. So purity is per-language and measurable, and the matcher
+facade behind `textmate/src/matcher.rs` is where a future Rust engine would slot in.
+
+## The codicon font is committed, not read out of `$VSCODE_SRC`
+
+VS Code does not track it: `src/vs/base/browser/ui/codicons/codicon/codicon.ttf` is in
+`microsoft/vscode`'s `.gitignore`, and their build writes it from `node_modules/@vscode/codicons`.
+CI clones `src/vs` sparsely with no pnpm install, so the file cannot exist there. A build
+script that read it panicked, cargo exited 101, `Build the p0 spike` failed, and two pushes to
+`web/p0` published nothing (gh-pages stayed on `f5ed563`). The 158,364-byte font now sits in
+`web/spike/p0/codicon.ttf` with `codicon.LICENSE`, and the spike needs no VS Code tree at all.
+
+## Closing a tab hides it; it never removes the file
+
+The explorer keeps listing every file of the folder and a click reopens a closed one. U4's
+first model removed the row instead, which drops the only route back to a closed file. One
+implementation, `Workbench::close(index)`, flips an open flag; `close_others`/`close_all` and
+the context menu items are built on it, and closing the last tab leaves the defined empty
+editor rather than keeping a buffer back.
+
+## Ctrl+W closes a tab, but a real Chromium tab wins
+
+`Ctrl+W` is the browser's own close-page shortcut and a `keydown` handler cannot cancel it, so
+in a tab the X is the reliable close. It works headless and in an installed PWA. Recorded
+because it will look like a bug in a normal tab.
+
+## Extensions are out of scope
+
+The user does not want them, and `exthost` is the parent side of a *spawned* Node/Bun process
+over a socket — a browser has no processes. That crate can stay red; the closest browser
+answer is a Worker, and it is not on the roadmap.
+
+## No branch-per-task, no pull requests
+
+Agents get a worktree only because two concurrent edits to `workbench.rs`/`editor.rs` would
+otherwise clobber each other. The coordinator merges `task/<ID>` into `web/p0` directly,
+reconciles overlapping edits by hand, runs the probes and pushes; no PR is opened for a
+three-commit task.
