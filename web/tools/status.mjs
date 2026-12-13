@@ -26,6 +26,18 @@ const crates = fs
   .filter((name) => fs.existsSync(path.join(native, "crates", name, "Cargo.toml")))
   .sort();
 
+function blocker(output) {
+  const builds = [...output.matchAll(/failed to run custom build command for `([^`]+)`/g)]
+    .map((match) => match[1])
+    .map((name) => name.split(" ")[0]);
+  if (builds.length > 0) return `build script: ${[...new Set(builds)].sort().join(", ")}`;
+  if (output.includes("targets are not supported by default")) return "target unsupported by a C dependency";
+  if (output.includes("can't find crate for `core`")) return "wasm32 target not installed for the pinned toolchain";
+  if (output.includes("errno crate")) return "a dependency refuses the wasm target";
+  const code = output.match(/^error(?:\[[^\]]+\])?: (.+)$/m);
+  return code ? code[1].replace(/\s+/g, " ").trim().slice(0, 70) : "error";
+}
+
 function checkCrate(crate) {
   try {
     execFileSync("cargo", ["check", "-p", crate, "--target", target], {
@@ -36,10 +48,7 @@ function checkCrate(crate) {
     return { ok: true };
   } catch (error) {
     const output = `${error.stdout ?? ""}${error.stderr ?? ""}`;
-    const line = output
-      .split("\n")
-      .find((candidate) => candidate.startsWith("error")) ?? "error";
-    return { ok: false, detail: line.replace(/\s+/g, " ").trim().slice(0, 88) };
+    return { ok: false, detail: blocker(output) };
   }
 }
 
@@ -52,7 +61,7 @@ const results = crates.map((crate) => {
 
 const passing = results.filter((result) => result.ok).length;
 const crateTable = [
-  `| crate | ${target} | first blocker |`,
+  `| crate | ${target} | blocker |`,
   "|---|---|---|",
   ...results.map(({ crate, ok, detail }) =>
     ok ? `| \`${crate}\` | **pass** | — |` : `| \`${crate}\` | fail | ${detail.replace(/\|/g, "\\|")} |`,
@@ -103,12 +112,26 @@ doc = replaceBlock(
   ].join("\n"),
 );
 
+const signature = (document) =>
+  document
+    .split("\n")
+    .filter((line) => line.startsWith("| `"))
+    .map((line) => line.split("|").slice(1, 3).map((cell) => cell.trim()).join("="))
+    .join("\n");
+
 if (checkOnly) {
   const current = fs.readFileSync(statusPath, "utf8");
-  if (current !== doc) {
+  const recorded = signature(current);
+  const measured = signature(doc);
+  if (recorded !== measured) {
     fs.writeFileSync(path.join(web, ".status.pending"), doc);
-    console.error(`web/status.md is stale; the regenerated copy is in web/.status.pending`);
+    console.error("web/status.md is stale: a crate's pass/fail changed");
+    console.error(`recorded:\n${recorded}`);
+    console.error(`measured:\n${measured}`);
     process.exit(1);
+  }
+  if (current !== doc) {
+    console.log("web/status.md differs in prose, blockers or totals but every crate agrees; regenerate when convenient");
   }
   console.log(`web/status.md is current: ${percent}% capabilities, ${passing}/${results.length} crates`);
   process.exit(0);

@@ -44,11 +44,19 @@ Done when: `cargo check -p files --target wasm32-unknown-unknown` passes, `cargo
 
 Check: `cargo check --workspace`, `cargo test -p files`, `cargo check -p files --target wasm32-unknown-unknown`, then the status script. Report the new count against the old one, `2 of 11`.
 
+## Follow-ups found while merging
+
+Two things the first four briefs left behind, each small enough to ride along with the next change in its area.
+
+The explorer lists files in the reverse of the order the page publishes them, so row 0 opens `main.rs` rather than `Cargo.toml`. A list that depends on `enumerate` order will keep doing this; sort by name with folders first and assert it in the probe that W1 added.
+
+`main.rs` needed a real merge, not the two lines W1 and W2 assumed: the line renderer now cuts a syntax span wherever a selection or caret background starts or stops, so a selected keyword keeps its colour. Anyone else adding a highlight goes through that one function, or colour and selection will disagree again.
+
 ## W5 Tracker in CI
 
 Owns `.github/workflows/web.yml` (new). Do not touch `web/status.md`'s prose or the spike.
 
-Do: a job that installs the pinned toolchain with the wasm target, builds the spike with `web/tools/build.sh`, runs `node web/tools/status.mjs --check`, and fails when either the build or the tracker drifts. Cache the cargo registry and the target directory, because the job is useless if it takes longer than the change it checks. Keep it off the native CI workflows; they run on a Mac Studio and this one does not need one.
+Do: a job that installs the pinned toolchain with the wasm target, builds the spike with `web/tools/build.sh`, runs `node web/tools/status.mjs --check`, and fails when either the build or the tracker drifts. Do not edit `web/tools/status.mjs` or rewrite `web/status.md`: `--check` now compares only each crate's pass/fail, because the blocker column depends on which dependency cargo happens to report first and cannot be compared. If the check still flakes, report it with both runs. Cache the cargo registry and the target directory, because the job is useless if it takes longer than the change it checks. Keep it off the native CI workflows; they run on a Mac Studio and this one does not need one.
 
 Done when: the workflow runs on a pull request to this fork, goes green on a current branch, and goes red when a row of `web/status.md` is stale, which is easy to prove by editing one by hand.
 
