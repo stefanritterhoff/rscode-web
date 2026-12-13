@@ -25,7 +25,6 @@ pub(crate) const FOLDER: char = '\u{ea83}';
 /// `file: register('file', 0xea7b)` - a file in the explorer's tree.
 pub(crate) const FILE: char = '\u{ea7b}';
 /// `close: register('close', 0xea76)` - the tab's close button.
-#[allow(dead_code)]
 pub(crate) const CLOSE: char = '\u{ea76}';
 
 /// One glyph of the icon font, `size` pixels square and in `color`.

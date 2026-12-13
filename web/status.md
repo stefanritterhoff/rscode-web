@@ -18,7 +18,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 | syntax colours | 8 | Rust, Markdown and TOML through `syntax.rs`, a temporary tokenizer: keywords, strings, comments and numbers in the native theme's colours | 8 |
 | text input | 8 | typing, backspace, delete, Enter, Tab, arrows, Home, End | 8 |
 | window, canvas, text rendering | 6 | one canvas through WebGL2, fonts embedded | 6 |
-| multi-buffer and tabs | 6 | three buffers, tabs and explorer switch them | 6 |
+| multi-buffer and tabs | 6 | the folder's files start open as tabs; tabs switch buffers, close with the X on the tab or Ctrl+W, and a click in the explorer reopens a closed one | 6 |
 | selection | 6 | an anchor and a caret: shift-click, shift-arrows and drag, painted per row | 6 |
 | caret and mouse placement | 5 | a block caret, a click puts it where the pointer is | 5 |
 | clipboard | 5 | Ctrl or Cmd with C, X and V, through `navigator.clipboard` | 5 |
