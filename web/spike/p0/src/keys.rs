@@ -127,7 +127,7 @@ impl Workbench {
         }
     }
 
-    pub(crate) fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The workbench owns the keyboard, so the press stops here and the browser is told
         // not to act on it too. gpui_web only calls `prevent_default` for a keystroke whose
         // dispatch it is allowed to keep, and an Enter it does not keep goes on to the
@@ -201,7 +201,7 @@ impl Workbench {
 
         // The editor's own commands, by id, and a typed character when the table named nothing.
         if let Resolution::Command(command) = resolution {
-            self.run_editor_command(command, event, cx);
+            self.run_editor_command(command, event, window, cx);
             return;
         }
         // A keystroke with no binding is a character the keyboard produced - unless a modifier

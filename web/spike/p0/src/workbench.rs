@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, FocusHandle, MouseButton, Render, Window, div, p
 use wasm_bindgen::prelude::*;
 
 use crate::diff_view::DiffView;
-use crate::editor::{Buffer, CaretBlink};
+use crate::editor::{Buffer, CaretBlink, Scrolling};
 use crate::find::Find;
 use crate::fs;
 use crate::icons;
@@ -51,6 +51,9 @@ pub(crate) struct Workbench {
     pub(crate) dragging: bool,
     /// The caret's blink: whether the bar is hidden this frame, and the task that toggles it.
     pub(crate) caret_blink: CaretBlink,
+    /// The viewport's own state: the caret the view was last scrolled to, the wheel distance not
+    /// yet spent on a line, and the scrollbar thumb's drag (`editor.rs`'s `Scrolling`).
+    pub(crate) scrolling: Scrolling,
     /// The diff view, while "Compare Active File with Saved" is open: the comparison it drew
     /// and the rows both panes are aligned to. Escape closes it (`diff_view.rs`).
     pub(crate) diff: Option<DiffView>,
@@ -138,6 +141,7 @@ impl Workbench {
             selection: None,
             dragging: false,
             caret_blink: CaretBlink::default(),
+            scrolling: Scrolling::default(),
             diff: None,
             config,
             keymap,
