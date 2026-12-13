@@ -26,6 +26,11 @@ pub(crate) const FOLDER: char = '\u{ea83}';
 pub(crate) const FILE: char = '\u{ea7b}';
 /// `close: register('close', 0xea76)` - the tab's close button.
 pub(crate) const CLOSE: char = '\u{ea76}';
+/// `chevron-down: register('chevron-down', 0xeab4)` - `folding-expanded`, the gutter's folding
+/// control on a line whose range is open (`foldingDecorations.ts`). The collapsed control is
+/// `chevron-right`, `register('chevron-right', 0xeab6)`; nothing draws it yet, because a range is
+/// drawn as a chevron and not folded.
+pub(crate) const CHEVRON_DOWN: char = '\u{eab4}';
 
 /// One glyph of the icon font, `size` pixels square and in `color`.
 pub(crate) fn codicon(glyph: char, size: f32, color: u32) -> AnyElement {

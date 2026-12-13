@@ -43,6 +43,76 @@ pub(crate) const FIND_MATCH: u32 = 0x613214;
 /// brighter of the two oranges, which is how VS Code tells the current match from the rest.
 pub(crate) const FIND_MATCH_CURRENT: u32 = 0x9e6a03;
 
+// The decorations in and around a line, besides its text. Each is named by the theme key it comes
+// from and carries that key's Dark Modern value beside it, so a theme engine can replace the
+// constant with a lookup and nothing else moves. Dark Modern (`extensions/theme-defaults/themes/
+// dark_modern.json`) includes Dark+ (`dark_plus.json`), which includes Dark (Visual Studio)
+// (`dark_vs.json`); a key none of the three sets reads as its registry default, which is where the
+// value below then comes from - `src/vs/editor/common/core/editorColorRegistry.ts`.
+
+/// `editor.lineHighlightBorder`, which is the key that draws the caret's line in Dark Modern: the
+/// theme sets neither `editor.lineHighlightBackground` nor `editor.inactiveLineHighlightBackground`,
+/// so both read as the registry's `null` and only the border is painted
+/// (`editorColorRegistry.ts` and `currentLineHighlight.ts`'s theming participant). Dark's value is
+/// #282828. The box is opaque and unfilled, so the row's own background shows through it.
+pub(crate) const LINE_HIGHLIGHT_BORDER: u32 = 0x282828;
+/// The box's border width, from currentLineHighlight.ts's rule `border: 2px solid`.
+pub(crate) const LINE_HIGHLIGHT_BORDER_WIDTH: f32 = 2.0;
+
+/// `editorIndentGuide.background1`, Dark's #404040, which Dark Modern inherits.
+pub(crate) const INDENT_GUIDE_BACKGROUND: u32 = 0x404040;
+/// `editorIndentGuide.activeBackground1`, Dark's #707070: the guide at the caret's own indentation.
+pub(crate) const INDENT_GUIDE_ACTIVE_BACKGROUND: u32 = 0x707070;
+/// indentGuides.ts registers the guide as `box-shadow: 1px 0 0 0 <colour> inset`, so it is one
+/// pixel wide and as tall as the row it is drawn in.
+pub(crate) const INDENT_GUIDE_WIDTH: f32 = 1.0;
+
+/// `editorBracketHighlight.foreground1`: Dark Modern's #FFD700, the colour of the outermost pair.
+pub(crate) const BRACKET_HIGHLIGHT_1: u32 = 0xffd700;
+/// `editorBracketHighlight.foreground2`: Dark Modern's #DA70D6.
+pub(crate) const BRACKET_HIGHLIGHT_2: u32 = 0xda70d6;
+/// `editorBracketHighlight.foreground3`: Dark Modern's #179FFF. `foreground4..6` default to
+/// #00000000, which the theming participant drops, so the pool is these three colours and a deeper
+/// pair wraps back to the first.
+pub(crate) const BRACKET_HIGHLIGHT_3: u32 = 0x179fff;
+/// `editorBracketHighlight.unexpectedBracket.foreground`, the registry's RGBA(255,18,18,0.8)
+/// composited onto `BG` because this spike paints opaque colours: 0.8*(255,18,18) +
+/// 0.2*(30,30,30), which is #D21414 - the same arithmetic `DIFF_REMOVED` documents.
+pub(crate) const BRACKET_HIGHLIGHT_UNEXPECTED: u32 = 0xd21414;
+
+/// `editorBracketMatch.background`, the registry's #0064001A, composited onto `BG`: 26/255 of
+/// (0,100,0) over #1e1e1e is #1B251B.
+pub(crate) const BRACKET_MATCH_BACKGROUND: u32 = 0x1b251b;
+/// `editorBracketMatch.border`, the registry's dark #888.
+pub(crate) const BRACKET_MATCH_BORDER: u32 = 0x888888;
+/// bracketMatching.css `.bracket-match { border: 1px solid }`: one pixel around the character.
+pub(crate) const BRACKET_MATCH_BORDER_WIDTH: f32 = 1.0;
+
+/// `editorGutter.foldingControlForeground`, which defaults to `icon.foreground`: Dark Modern's
+/// #CCCCCC.
+pub(crate) const FOLDING_CONTROL_FOREGROUND: u32 = 0xcccccc;
+/// folding.css draws the chevron at `font-size: 140%` of the editor's own text.
+pub(crate) const FOLDING_CONTROL_SCALE: f32 = 1.4;
+
+/// `editorOverviewRuler.border`: Dark Modern's #010409, one pixel down the ruler's left edge
+/// (`decorationsOverviewRuler.ts` strokes x 0 and y 0 of its canvas).
+pub(crate) const OVERVIEW_RULER_BORDER: u32 = 0x010409;
+/// The ruler's mark for the caret's line: `decorationsOverviewRuler.ts` paints it in
+/// `editorCursor.foreground` at 0.7, so #AEAFAD at 0.7 over `BG` is 0.7*(174,175,173) +
+/// 0.3*(30,30,30) = #838482.
+pub(crate) const OVERVIEW_RULER_CURSOR: u32 = 0x838482;
+/// `editorOverviewRuler.selectionHighlightForeground`, the registry's #A0A0A0CC, over `BG`:
+/// 204/255 of #A0A0A0 over #1e1e1e is #868686.
+pub(crate) const OVERVIEW_RULER_SELECTION: u32 = 0x868686;
+/// decorationsOverviewRuler.ts `cursorHeight = 2 * pixelRatio`: the caret's mark is two pixels tall.
+pub(crate) const OVERVIEW_RULER_CURSOR_HEIGHT: f32 = 2.0;
+/// decorationsOverviewRuler.ts `Constants.MIN_DECORATION_HEIGHT = 6`: a decoration's mark is at
+/// least six pixels tall even when its range maps to less.
+pub(crate) const OVERVIEW_RULER_MIN_MARK: f32 = 6.0;
+/// decorationsOverviewRuler.ts `_initLanes(1, ...)`: the border owns the ruler's first column and
+/// the lanes start one pixel in.
+pub(crate) const OVERVIEW_RULER_BORDER_WIDTH: f32 = 1.0;
+
 /// The vertical scrollbar's three states, `scrollbarSlider.background`, `.hoverBackground` and
 /// `.activeBackground` (platform/theme/common/colors/miscColors.ts: #797979 at 0.4, #646464 at
 /// 0.7 and #BFBFBF at 0.4) composited onto `BG`, because this spike paints opaque colours: 0.4*#79

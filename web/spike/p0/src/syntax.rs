@@ -35,6 +35,20 @@
 //! Plain text is left to the caller (`Kind::color`'s `plain` argument), so the spike's own editor
 //! foreground stays in charge of everything that is not a token; Dark Modern's
 //! `editor.foreground` is `#CCCCCC`.
+//!
+//! # Bracket pair colouring
+//!
+//! A second pass over the whole document colours its brackets by the nesting depth of the pair each
+//! one belongs to, which is `editor.bracketPairColorization.enabled` (default true, `textModelDefaults.ts`)
+//! through `colorizedBracketPairsDecorationProvider.ts`: the depth names a slot in the pool
+//! `editorBracketHighlight.foreground1..3`, and a bracket with no partner takes
+//! `editorBracketHighlight.unexpectedBracket.foreground`. Depth 0 - the outermost pair - is
+//! `foreground1`. The pass runs once per edit and its result is cached ([`Brackets`]), never once a
+//! frame: `line_spans_with_brackets` only looks a line's brackets up by offset.
+
+use crate::theme::{
+    BRACKET_HIGHLIGHT_1, BRACKET_HIGHLIGHT_2, BRACKET_HIGHLIGHT_3, BRACKET_HIGHLIGHT_UNEXPECTED,
+};
 
 /// The colour of a keyword: Dark Modern's `storage` / `keyword.control` / `keyword`.
 pub const KEYWORD: u32 = 0x569cd6;
@@ -48,7 +62,8 @@ pub const COMMENT: u32 = 0x6a9955;
 /// The colour of a number: Dark Modern's `constant.numeric`.
 pub const NUMBER: u32 = 0xb5cea8;
 
-/// What a span of a line is, in the five kinds the editor draws.
+/// What a span of a line is, in the kinds the editor draws: the four tokens, plain text, and the
+/// two a bracket can take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Plain,
@@ -56,7 +71,18 @@ pub enum Kind {
     String,
     Comment,
     Number,
+    /// A bracket whose pair this document holds, carrying the slot its nesting depth names in
+    /// `BRACKET_COLOURS`.
+    Bracket(usize),
+    /// A bracket with no partner - an unclosed opener, an unmatched closer, or one inside a pair
+    /// that is never closed: `editorBracketHighlight.unexpectedBracket.foreground`.
+    UnexpectedBracket,
 }
+
+/// The bracket colour pool, `editorBracketHighlight.foreground1..3`. Upstream builds it from the six
+/// keys, drops the ones a theme leaves transparent - `foreground4..6` are #00000000 in every default
+/// theme - and wraps a depth around what is left (`colorizedBracketPairsDecorationProvider.ts`).
+pub const BRACKET_COLOURS: [u32; 3] = [BRACKET_HIGHLIGHT_1, BRACKET_HIGHLIGHT_2, BRACKET_HIGHLIGHT_3];
 
 impl Kind {
     /// The span's colour, `plain` for text that is not a token so the caller's editor foreground
@@ -68,6 +94,8 @@ impl Kind {
             Kind::String => STRING,
             Kind::Comment => COMMENT,
             Kind::Number => NUMBER,
+            Kind::Bracket(slot) => BRACKET_COLOURS[slot % BRACKET_COLOURS.len()],
+            Kind::UnexpectedBracket => BRACKET_HIGHLIGHT_UNEXPECTED,
         }
     }
 }
@@ -119,6 +147,224 @@ pub fn line_spans(line: &str, language: Language) -> Vec<Span> {
         Language::Toml => toml(line),
         Language::Plain => plain(line),
     }
+}
+
+/// One bracket the pass colourised, in document order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Bracket {
+    offset: usize,
+    /// The logical line the bracket is on, counted in `'\n'` separators from the document's start.
+    line: usize,
+    /// The colour slot its nesting depth names, or `None` for a bracket with no partner.
+    slot: Option<usize>,
+    /// The partner's byte offset and line, when the pair is matched.
+    partner: Option<(usize, usize)>,
+}
+
+/// A document's brackets, coloured by nesting depth once and looked up by byte offset afterwards.
+///
+/// This is `textModelBracketPairs`'s tree as far as the spike's drawing needs it: which brackets the
+/// document holds, each one's depth, and which pairs are matched. Two things upstream does that this
+/// does not: it recovers from a mismatched pair by searching the stack for a matching opener rather
+/// than calling the closer unexpected (`brackets.ts` keeps a list of bracket kinds per pair), and it
+/// keeps the tree up to date incrementally. Here a mismatched closer is unexpected and the whole
+/// document is walked again whenever its text changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Brackets {
+    entries: Vec<Bracket>,
+    /// The lines that open a range the document can fold, in order: a matched pair whose two ends
+    /// are on different lines, which is the shape `indentRangeProvider.ts` folds a block by.
+    folds: Vec<usize>,
+}
+
+/// Whether `opener` is the bracket `closer` closes.
+fn closes(opener: char, closer: char) -> bool {
+    matches!(
+        (opener, closer),
+        ('(', ')') | ('[', ']') | ('{', '}')
+    )
+}
+
+impl Language {
+    /// Whether the language configuration declares brackets at all: `brackets` is a list in
+    /// `extensions/rust/language-configuration.json` and `markdown-basics`, and plain text has no
+    /// language configuration, so nothing in it is a bracket upstream either.
+    pub fn has_brackets(self) -> bool {
+        !matches!(self, Language::Plain)
+    }
+}
+
+impl Brackets {
+    /// Every bracket of `text` and the colour slot its depth names. A bracket inside a string or a
+    /// comment is not a bracket: upstream asks the tokenizer the same question, which is what
+    /// `brackets.ts`'s `wasBracketIgnored` is for, and this pass reads its answer out of the same
+    /// spans the editor draws.
+    pub fn of(text: &str, language: Language) -> Self {
+        let mut brackets = Brackets::default();
+        if !language.has_brackets() {
+            return brackets;
+        }
+        // The openers with no closer yet: its byte offset, its own character, its colour slot and
+        // where its entry sits, so a closer can fill in the partner on both sides.
+        let mut open: Vec<(usize, char, usize, usize)> = Vec::new();
+        let mut line_start = 0;
+        for (line, content) in text.split('\n').enumerate() {
+            let mut at = 0;
+            for span in line_spans(content, language) {
+                let quoted = matches!(span.kind, Kind::String | Kind::Comment);
+                if !quoted {
+                    for (offset_in_line, character) in span.text.char_indices() {
+                        let offset = line_start + at + offset_in_line;
+                        match character {
+                            '(' | '[' | '{' => {
+                                let slot = open.len() % BRACKET_COLOURS.len();
+                                open.push((offset, character, slot, brackets.entries.len()));
+                                brackets.entries.push(Bracket {
+                                    offset,
+                                    line,
+                                    slot: Some(slot),
+                                    partner: None,
+                                });
+                            }
+                            ')' | ']' | '}' => {
+                                let matched = open
+                                    .last()
+                                    .is_some_and(|(_, opener, _, _)| closes(*opener, character));
+                                if matched {
+                                    let (opener_offset, _, slot, index) =
+                                        open.pop().expect("just checked");
+                                    let opener_line = brackets.entries[index].line;
+                                    brackets.entries[index].partner = Some((offset, line));
+                                    brackets.entries.push(Bracket {
+                                        offset,
+                                        line,
+                                        slot: Some(slot),
+                                        partner: Some((opener_offset, opener_line)),
+                                    });
+                                } else {
+                                    brackets.entries.push(Bracket {
+                                        offset,
+                                        line,
+                                        slot: None,
+                                        partner: None,
+                                    });
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                at += span.text.len();
+            }
+            line_start += content.len() + 1;
+        }
+        // An opener the document never closes is unexpected, and so is everything inside it: a pair
+        // whose closer is missing carries `parentPairIsIncomplete` down to its children
+        // (brackets.ts `collectBrackets`), and `BracketInfo.isInvalid` is what that flag becomes.
+        if let Some((_, _, _, first)) = open.first() {
+            for entry in &mut brackets.entries[*first..] {
+                entry.slot = None;
+            }
+        }
+        // A pair whose two ends are on different lines is a range that folds, and the line its
+        // opener sits on is the line the gutter's chevron goes on.
+        let mut folds: Vec<usize> = brackets
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let (partner_offset, partner_line) = entry.partner?;
+                (partner_offset > entry.offset && partner_line > entry.line).then_some(entry.line)
+            })
+            .collect();
+        folds.dedup();
+        brackets.folds = folds;
+        brackets
+    }
+
+    /// Whether the line opens a range that can be folded: the line the gutter's folding control is
+    /// drawn on. `editor.folding` defaults to true and `editor.foldingStrategy` to "auto", which
+    /// asks the language for ranges and falls back to the indentation; the spike folds a matched
+    /// bracket pair that spans more than one line.
+    pub fn opens_fold(&self, line: usize) -> bool {
+        self.folds.binary_search(&line).is_ok()
+    }
+
+    /// Whether the document holds no bracket at all, which is when a row can skip the lookup.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The bracket at `offset` and the colour it draws in, or `None` where the document has no
+    /// bracket there.
+    pub fn kind_at(&self, offset: usize) -> Option<Kind> {
+        self.entry_at(offset)
+            .map(|entry| match entry.slot {
+                Some(slot) => Kind::Bracket(slot),
+                None => Kind::UnexpectedBracket,
+            })
+    }
+
+    /// The two ends of the pair `offset` is a bracket of, in document order: what the bracket-match
+    /// box is drawn around. `None` when the bracket has no partner.
+    pub fn pair_at(&self, offset: usize) -> Option<(usize, usize)> {
+        let entry = self.entry_at(offset)?;
+        let (partner, _) = entry.partner?;
+        Some(if partner < offset {
+            (partner, offset)
+        } else {
+            (offset, partner)
+        })
+    }
+
+    fn entry_at(&self, offset: usize) -> Option<&Bracket> {
+        self.entries
+            .binary_search_by_key(&offset, |entry| entry.offset)
+            .ok()
+            .map(|index| &self.entries[index])
+    }
+}
+
+/// The spans of one line with `brackets`' colours laid over its tokens, `line_start` being the byte
+/// offset the line starts at. The token pass still decides everything else: a bracket keeps its
+/// token's colour unless the document's bracket pass gave it one, and a bracket inside a string or a
+/// comment has none.
+pub fn line_spans_with_brackets(
+    line: &str,
+    line_start: usize,
+    language: Language,
+    brackets: &Brackets,
+) -> Vec<Span> {
+    let spans = line_spans(line, language);
+    if brackets.is_empty() {
+        return spans;
+    }
+    let mut out: Vec<Span> = Vec::with_capacity(spans.len() + 2);
+    let mut at = 0;
+    for span in spans {
+        let mut run = String::new();
+        let mut run_kind = span.kind;
+        for (offset_in_line, character) in span.text.char_indices() {
+            let kind = brackets
+                .kind_at(line_start + at + offset_in_line)
+                .unwrap_or(span.kind);
+            if !run.is_empty() && kind != run_kind {
+                out.push(Span {
+                    text: std::mem::take(&mut run),
+                    kind: run_kind,
+                });
+            }
+            run_kind = kind;
+            run.push(character);
+        }
+        if !run.is_empty() {
+            out.push(Span {
+                text: run,
+                kind: run_kind,
+            });
+        }
+        at += span.text.len();
+    }
+    out
 }
 
 fn plain(line: &str) -> Vec<Span> {
@@ -717,5 +963,125 @@ mod tests {
         covers("no colours here", Language::Plain);
     }
 
+    /// The colour each bracket of `text` draws in, in document order: the span's text and its kind.
+    fn brackets(text: &str) -> Vec<(String, Kind)> {
+        let pass = Brackets::of(text, Language::Rust);
+        line_spans_with_brackets(text, 0, Language::Rust, &pass)
+            .into_iter()
+            .filter(|span| matches!(span.kind, Kind::Bracket(_) | Kind::UnexpectedBracket))
+            .map(|span| (span.text, span.kind))
+            .collect()
+    }
 
+    #[test]
+    fn brackets_take_the_colour_their_nesting_depth_names() {
+        // A pair's colour is the depth of the pair it is in: the call's parentheses and the body's
+        // braces are siblings, both at depth 0, and the call inside the body is one deeper. That is
+        // `level % 3` over the pool upstream builds from the six keys (`brackets.ts`
+        // `BracketInfo.nestingLevel`).
+        assert_eq!(
+            brackets("fn main() {\n    f();\n}"),
+            [
+                span("(", Kind::Bracket(0)),
+                span(")", Kind::Bracket(0)),
+                span("{", Kind::Bracket(0)),
+                span("(", Kind::Bracket(1)),
+                span(")", Kind::Bracket(1)),
+                span("}", Kind::Bracket(0)),
+            ]
+        );
+        // A fourth level wraps back to the first colour.
+        assert_eq!(
+            brackets("f(g(h(i())))"),
+            [
+                span("(", Kind::Bracket(0)),
+                span("(", Kind::Bracket(1)),
+                span("(", Kind::Bracket(2)),
+                span("(", Kind::Bracket(0)),
+                span(")", Kind::Bracket(0)),
+                span(")", Kind::Bracket(2)),
+                span(")", Kind::Bracket(1)),
+                span(")", Kind::Bracket(0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bracket_with_no_partner_is_unexpected() {
+        // A closer with no opener, which is `BracketInfo.isInvalid` for an
+        // `AstNodeKind.UnexpectedClosingBracket`.
+        assert_eq!(brackets("}\n"), [span("}", Kind::UnexpectedBracket)]);
+        // An opener the document never closes, and everything inside it, which is what
+        // `parentPairIsIncomplete` marks.
+        assert_eq!(
+            brackets("fn main() {\n    f();\n"),
+            [
+                span("(", Kind::Bracket(0)),
+                span(")", Kind::Bracket(0)),
+                span("{", Kind::UnexpectedBracket),
+                span("(", Kind::UnexpectedBracket),
+                span(")", Kind::UnexpectedBracket),
+            ]
+        );
+        // A closer that does not match the innermost opener is unexpected, and the pair it crossed
+        // is left whole: this pass pops the top of the stack or nothing, where upstream searches the
+        // stack for a matching opener (`brackets.ts`).
+        assert_eq!(
+            brackets("([)]"),
+            [
+                span("(", Kind::Bracket(0)),
+                span("[", Kind::Bracket(1)),
+                span(")", Kind::UnexpectedBracket),
+                span("]", Kind::Bracket(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bracket_in_a_string_or_a_comment_is_not_a_bracket() {
+        assert_eq!(
+            brackets("let s = \"{ (\";\n// } )\nlet t = 1;"),
+            []
+        );
+        // The call around the string is still a pair, and the string's own braces stay a string.
+        let spans = line_spans_with_brackets(
+            "println!(\"{greeting}\")",
+            0,
+            Language::Rust,
+            &Brackets::of("println!(\"{greeting}\")", Language::Rust),
+        );
+        assert!(spans.iter().any(|span| span.text == "\"{greeting}\"" && span.kind == Kind::String));
+        assert!(spans.iter().any(|span| span.text == "(" && span.kind == Kind::Bracket(0)));
+    }
+
+    #[test]
+    fn a_pair_knows_both_of_its_ends() {
+        let text = "fn main() {\n    f();\n}";
+        let pass = Brackets::of(text, Language::Rust);
+        let open = text.find('{').expect("a body");
+        let close = text.rfind('}').expect("a body");
+        assert_eq!(pass.pair_at(open), Some((open, close)));
+        assert_eq!(pass.pair_at(close), Some((open, close)));
+        // A bracket with no partner has no box to draw.
+        let unclosed = Brackets::of("fn main() {", Language::Rust);
+        assert_eq!(unclosed.pair_at("fn main() {".find('{').expect("a body")), None);
+        assert_eq!(Brackets::of("} ", Language::Rust).pair_at(0), None);
+        // Plain text declares no brackets, so nothing in it is colourised.
+        assert!(Brackets::of("fn main() { }", Language::Plain).is_empty());
+    }
+
+    #[test]
+    fn every_line_still_survives_the_bracket_pass() {
+        let text = "fn main() {\n    let s = \"{ (\";\n}\n";
+        let pass = Brackets::of(text, Language::Rust);
+        let mut start = 0;
+        for line in text.split('\n') {
+            let joined: String = line_spans_with_brackets(line, start, Language::Rust, &pass)
+                .into_iter()
+                .map(|span| span.text)
+                .collect();
+            assert_eq!(joined, line);
+            start += line.len() + 1;
+        }
+    }
 }
