@@ -4,6 +4,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px, rgb};
 
+use crate::keybindings::Command;
 use crate::theme::*;
 use crate::workbench::Workbench;
 
@@ -14,6 +15,10 @@ pub(crate) enum Action {
     Open(usize),
     /// "Compare Active File with Saved": the diff view (`diff_view.rs`).
     Compare,
+    /// A row that is a command of the registry: the two preferences editors. It runs through
+    /// `Workbench::perform`, the same path a keystroke takes, so a palette row and a key are one
+    /// implementation of a command.
+    Command(Command),
 }
 
 pub(crate) struct Palette {
@@ -32,6 +37,15 @@ impl Workbench {
         if self.has_tab() {
             commands.push(("File: Compare Active File with Saved".to_string(), Action::Compare));
         }
+        // preferencesActions.ts: the two editors of the preferences, in VS Code's own titles.
+        commands.push((
+            "Preferences: Open Settings (UI)".to_string(),
+            Action::Command(Command::OpenSettings),
+        ));
+        commands.push((
+            "Preferences: Open Keyboard Shortcuts".to_string(),
+            Action::Command(Command::OpenKeybindings),
+        ));
         for (index, file) in self.files.iter().enumerate() {
             commands.push((format!("Go to File: {}", file.name), Action::Open(index)));
         }
@@ -52,10 +66,7 @@ impl Workbench {
 
     pub(crate) fn run(&mut self, action: Action, cx: &mut Context<Self>) {
         match action {
-            Action::Save => {
-                self.persist();
-                self.saved = true;
-            }
+            Action::Save => self.perform(Command::Save, cx),
             Action::Reset => {
                 self.files = Self::defaults();
                 self.active = 0;
@@ -66,9 +77,8 @@ impl Workbench {
             Action::Open(index) => {
                 self.open(index, cx);
             }
-            Action::Compare => {
-                self.open_diff(cx);
-            }
+            Action::Compare => self.perform(Command::CompareSaved, cx),
+            Action::Command(command) => self.perform(command, cx),
         }
         self.palette = None;
         cx.notify();

@@ -3,9 +3,9 @@
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when a crate's pass/fail changed, which is what a CI job runs; the blocker column is informational, because which dependency cargo reports first depends on build order, so it is regenerated but never compared.
 
 <!-- headline:begin -->
-- editor capabilities in a browser tab: **81%** (81 of 100 points)
+- editor capabilities in a browser tab: **89%** (89 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,537,708 bytes, 4,647,185 bytes gzipped
+- page weight after `wasm-bindgen`: 15,652,552 bytes, 4,676,000 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -26,13 +26,13 @@ The capability table is the one part a script cannot decide: the points are a ju
 | command palette | 5 | five commands, filtered, Enter runs one | 1 |
 | scrolling | 4 | follows the caret only; no wheel or scrollbar | 1 |
 | undo and redo | 4 | undo only | 2 |
-| settings | 4 | none | 0 |
-| keybindings | 4 | none: the keys are hard-coded | 0 |
+| settings | 4 | `settings.rs`: six typed entries (`id`, scope, kind, default, current value, description) with upstream's ids and defaults from `native/crates/config/core-settings.json` - `editor.fontSize`, `editor.tabSize`, `editor.cursorBlinking`, `editor.wordWrap`, `editor.find.loop`, `editor.find.seedSearchStringFromSelection` - read from a `settings.json` in the open folder through the `fs` seam and written back with only the changes in it, so a reload keeps them; applied live: Tab inserts `tabSize` spaces, `fontSize` sizes the text and derives the row height, `wordWrap` wraps at the editor's width, `cursorBlinking` stops the blink at "solid", the find widget's loop and selection seeding follow; Ctrl/Cmd+, or the palette opens an editor over the editor's column that lists them with a filter, Tab/Up/Down onto a row, Enter to toggle a boolean, cycle a string or type a number, each change written on change, Escape to close | 4 |
+| keybindings | 4 | `keybindings.rs`: 29 commands under upstream's ids, the keystroke-to-command table resolved at runtime - the `match` arm per key that `keys.rs` held is gone, and the editor, palette, find widget, menu and diff view all take their keys through it, so a rebound key is rebound everywhere; a `keybindings.json` in the open folder overrides a default and removes one with upstream's `-command` form, re-read when the view opens; Ctrl/Cmd+K Ctrl/Cmd+S or the palette lists the resolved bindings with a filter (it lists, it does not edit - the file is the editor); when-free, so the editing commands run only where the editor has the keys | 4 |
 | menus and context menus | 4 | one popup in `menu.rs`, opened by a right click on a tab (Close, Close Others, Close All), an explorer row (Open, Close) and the editor body (Cut, Copy, Paste, Select All, Undo, Redo); Up/Down/Enter run a row, Escape or a click elsewhere closes it; Redo is greyed, the undo stack has no redo half | 4 |
 | diff editor | 2 | two panes in the editor's own column, the saved text left and the buffer right, line numbers on both and the rows aligned by the hunks of `native/crates/diff` (the port's `DefaultLinesDiffComputer`), removed lines tinted left and added right; File: Compare Active File with Saved in the palette and Ctrl/Cmd+Shift+D open it, Escape closes it; a read-only snapshot of the buffer against the text the page has stored, with no intra-line emphasis and no moved-line blocks | 2 |
 | status bar | 2 | file, position, length, language, store | 2 |
 | accessibility | 2 | none: a canvas has no tree to read | 0 |
-| **total** | **100** | | **81** |
+| **total** | **100** | | **89** |
 <!-- capabilities:end -->
 
 ## Crates for the browser
@@ -42,7 +42,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | build script: libghostty-vt-sys, zstd-sys |
+| `app` | fail | build script: libghostty-vt-sys, onig_sys, tree-sitter, zstd-sys |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
 | `exthost` | fail | target unsupported by a C dependency |
@@ -60,6 +60,6 @@ Five crates pass, three of them already useful: `config` is the settings model t
 
 ## What moves the number
 
-What is left is small and mostly chrome: settings (4), keybindings (4) and accessibility (2), plus the rest of the command palette (4), scrolling (3) and undo (2). The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
+What is left is small and mostly chrome: accessibility (2), plus the rest of the command palette (4), scrolling (3) and undo (2). Settings and keybindings landed together, because they are one shape: a typed table with a file behind it, and a view that lists what the table says. The two files live in the open folder (`settings.json`, `keybindings.json`), which is the only writable thing a browser page owns, and both are read through the four-function `fs` seam rather than a second storage path. The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
 
 Sizes, for the plan's budgets: 4.5 MB gzip today, against a 15 MB ceiling, on a page that reads 4.5 MB before the workbench exists at all.

@@ -312,8 +312,9 @@ impl Workbench {
     pub(crate) fn open_find(&mut self, replace: bool, cx: &mut Context<Self>) {
         self.palette = None;
         self.menu = None;
-        // A selection on one line becomes the query, but a search already in the widget wins.
-        let seed = if self.find.query.is_empty() {
+        // A selection on one line becomes the query, but a search already in the widget wins, and
+        // `editor.find.seedSearchStringFromSelection` "never" turns the seeding off.
+        let seed = if self.find.query.is_empty() && self.config.seed_from_selection() {
             self.selection
                 .filter(|selection| !selection.is_empty())
                 .map(|selection| selection.text(&self.buffer().text).to_string())
@@ -394,7 +395,8 @@ impl Workbench {
         self.land(index, cx);
     }
 
-    /// Enter and Shift+Enter: one match on, wrapping at either end.
+    /// Enter and Shift+Enter: one match on, wrapping at either end while `editor.find.loop` is on
+    /// (its default, and VS Code's).
     pub(crate) fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
         let count = self.find_ranges().len();
         if count == 0 {
@@ -402,8 +404,15 @@ impl Workbench {
             return;
         }
         let current = self.find.index(count);
+        // `editor.find.loop` "off" stops at the end instead of wrapping round to the other end.
         let next = if forward {
-            (current + 1) % count
+            if !self.config.find_loop() && current + 1 >= count {
+                current
+            } else {
+                (current + 1) % count
+            }
+        } else if !self.config.find_loop() && current == 0 {
+            current
         } else {
             (current + count - 1) % count
         };
