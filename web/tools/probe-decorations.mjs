@@ -515,6 +515,20 @@ check(
   plainInk.length === 0,
   `line 3 opens no range and the gutter still holds ${plainInk.length} chevron pixels`,
 );
+// `editor.showFoldingControls: "mouseover"`: the pointer over a foldable line's cell reveals its
+// chevron even while the caret is elsewhere, which is the half of the rule that is upstream's.
+await page.mouse.move(FOLD_CELL.left + FOLD_CELL.right >> 1, band(1).top + LINE_HEIGHT / 2);
+await page.waitForTimeout(500);
+const hovered = await shot("folding-hover");
+const hoverInk = ink(hovered, FOLDING, { left: FOLD_CELL.left, right: FOLD_CELL.right, top: band(1).top, bottom: band(1).bottom }, 60);
+results.folding.hovered = hoverInk.length;
+check(
+  "folding",
+  hoverInk.length > 0,
+  `the pointer is over line 1's folding cell and it holds ${hoverInk.length} chevron pixels`,
+);
+await page.mouse.move(600, 400);
+await page.waitForTimeout(300);
 
 // The overview ruler: a 1px `editorOverviewRuler.border` down the column's left edge, and the caret's
 // line as a two-pixel band in `editorCursor.foreground` at 0.7, one pixel above the line's own top.
