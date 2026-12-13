@@ -5,8 +5,10 @@
 //   node web/tools/probe-syntax.mjs http://127.0.0.1:8083/ /tmp
 //
 // The explorer's rows are the files of the open folder, 22px apart with the first at y=85, in the
-// sidebar at x=88; the editor's first line is at y=66 and its first column at x=302, with lines
-// 20px apart and a 7px advance at 12px. The row of each file, and the column of the token to aim
+// sidebar at x=88; the editor's first row is y 78..98, under the 22px breadcrumb band, so its centre
+// is y=88, and its first column is x=302, with lines 20px apart and a 7px advance at 12px. A click to
+// the right of the text stops at x=880: the minimap is drawn from x=894 on, and it reads a press as a
+// scroll rather than a caret. The row of each file, and the column of the token to aim
 // at, are read from the folder the page published, so the probe follows the folder's contents
 // instead of a hard-coded listing.
 import { chromium } from "playwright";
@@ -25,7 +27,7 @@ const TARGETS = [
 
 const COLUMN_WIDTH = 7;
 const TEXT_X = 302;
-const LINE0_Y = 66;
+const LINE0_Y = 88;
 const LINE_HEIGHT_PX = 20;
 const ROW0_Y = 85;
 const ROW_HEIGHT_PX = 22;
@@ -73,7 +75,7 @@ async function rowOf(entry) {
     await page.mouse.click(TEXT_X - 2, LINE0_Y);
     await page.waitForTimeout(150);
     await page.keyboard.down("Shift");
-    await page.mouse.click(980, LINE0_Y);
+    await page.mouse.click(880, LINE0_Y);
     await page.keyboard.up("Shift");
     await page.keyboard.press("Control+c");
     await page.waitForTimeout(200);
@@ -95,7 +97,7 @@ function aim(text, marker, row) {
       row,
       line,
       column,
-      click: { x: Math.min(TEXT_X + COLUMN_WIDTH * column, 900), y: LINE0_Y + LINE_HEIGHT_PX * line },
+      click: { x: Math.min(TEXT_X + COLUMN_WIDTH * column, 880), y: LINE0_Y + LINE_HEIGHT_PX * line },
       text: lines[line],
     };
   }

@@ -39,14 +39,15 @@ import { chromium } from "playwright";
 const url = process.argv[2] ?? "http://127.0.0.1:8091/";
 
 /// The editor's own column, in CSS pixels at deviceScaleFactor 1: the 26px title bar, the 30px tab
-/// strip, the 48px activity bar and the 190px explorer put the editor's text area at x=238, y=56,
-/// and the 22px status bar closes it at the bottom. The mirror sits over exactly that.
+/// strip, the 22px breadcrumb band, the 48px activity bar and the 190px explorer put the editor's
+/// text area at x=238, y=78, and the 22px status bar closes it at the bottom. The mirror sits over
+/// exactly that.
 const VIEWPORT = { width: 1000, height: 760 };
-const EDITOR = { left: 238, top: 56, bottom: 22 };
+const EDITOR = { left: 238, top: 78, bottom: 22 };
 /// Where the probe clicks to put the caret in the buffer: the fourth row of the editor's grid, which
 /// is line 3 of a six-line file - inside the text, so the caret lands on the line the geometry names
 /// rather than being clamped to the end of a buffer shorter than the click.
-const POINT = { x: 400, y: 56 + 3 * 20 + 10 };
+const POINT = { x: 400, y: 78 + 3 * 20 + 10 };
 /// The explorer's file rows: the 190px explorer sits right of the 48px activity bar, its folder row
 /// starts at y=52, and the rows are 22px, so row n's middle is at 74 + 22n (the same numbers
 /// `probe-tabs` clicks).
@@ -369,7 +370,7 @@ check(
 check("layer", off.hidden === null, `the mirror is aria-hidden=${off.hidden} while an editor is open`);
 // A click in the editor's column still reaches the canvas and still places the caret, which is what
 // a layer over it would take away: the row under the pointer is the fourth line of a 20px grid that
-// starts at y=56.
+// starts at y=78.
 await page.mouse.click(POINT.x, POINT.y);
 await page.waitForTimeout(300);
 const placed = await read(page);

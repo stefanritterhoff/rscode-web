@@ -47,7 +47,7 @@ const out = process.argv[3] ?? "/tmp/search";
 const VIEWPORT = { width: 1000, height: 760 };
 /// The sidebar's drawer, and the editor's column beside it.
 const SIDEBAR = { left: 48, right: 238 };
-const EDITOR = { left: 238, top: 56, lineHeight: 20 };
+const EDITOR = { left: 238, top: 78, lineHeight: 20 };
 /// The activity bar's two switching cells, at their centres: a cell is 44px tall from y=26.
 const EXPLORER_CELL = { x: 24, y: 26 + 22 };
 const SEARCH_CELL = { x: 24, y: 26 + 44 + 22 };

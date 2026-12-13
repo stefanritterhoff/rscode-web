@@ -26,6 +26,9 @@ pub(crate) const FOLDER: char = '\u{ea83}';
 pub(crate) const FILE: char = '\u{ea7b}';
 /// `close: register('close', 0xea76)` - the tab's close button.
 pub(crate) const CLOSE: char = '\u{ea76}';
+/// `chevronRight: register('chevron-right', 0xeab6)` - the breadcrumb band's separator, which
+/// `breadcrumbsControl.ts` registers as `registerIcon('breadcrumb-separator', Codicon.chevronRight)`.
+pub(crate) const CHEVRON_RIGHT: char = '\u{eab6}';
 
 /// One glyph of the icon font, `size` pixels square and in `color`.
 pub(crate) fn codicon(glyph: char, size: f32, color: u32) -> AnyElement {

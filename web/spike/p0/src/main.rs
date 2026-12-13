@@ -6,6 +6,7 @@ use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod a11y;
+mod breadcrumbs;
 mod diff_view;
 mod editor;
 mod find;
@@ -15,6 +16,7 @@ mod json;
 mod keybindings;
 mod keys;
 mod menu;
+mod minimap;
 mod palette;
 mod search_view;
 mod selection;

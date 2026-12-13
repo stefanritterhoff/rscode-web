@@ -11,8 +11,9 @@
 // It fails if the bar is always shown (no blink), always hidden, wider than a line (a block
 // caret), not the line's height, or if the glyph under it loses its syntax colour.
 //
-// The layout, in CSS pixels at deviceScaleFactor 1: the editor's third line is y 96..116 (its
-// first line starts at 56 and the rows are 20px), and a click at x puts the caret at the column
+// The layout, in CSS pixels at deviceScaleFactor 1: the editor's third line is y 118..138 (its
+// first line starts at 78, under the 22px breadcrumb band, and the rows are 20px), and a click at x
+// puts the caret at the column
 // the app's own hit test names, so the bar's own x is read from the screenshot instead of
 // being assumed.
 import fs from "node:fs";
@@ -20,7 +21,7 @@ import { readPng } from "./png.mjs";
 
 const CARET = [0xae, 0xaf, 0xad];
 const STRING = [0xce, 0x91, 0x78];
-const LINE_TOP = 96;
+const LINE_TOP = 118;
 const LINE_HEIGHT = 20;
 const ROW_CLIP = { x: 300, y: LINE_TOP, width: 200, height: LINE_HEIGHT };
 const SHOTS = 8;

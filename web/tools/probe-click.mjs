@@ -16,7 +16,7 @@
 //
 // The layout, in CSS pixels at deviceScaleFactor 1: the editor's text begins at x = 290 (EDITOR_X
 // 238 plus the 52px line-number column), the character advance is 7.2px at 12px in Lilex, the
-// first line is y 56..76 and rows are 20px apart. The buffers are the spike's defaults, whose
+// first line is y 78..98, under the 22px breadcrumb band, and rows are 20px apart. The buffers are the spike's defaults, whose
 // first line is "fn main() {" - 11 characters - and whose third is
 // `    let greeting = "rscode on gpui_web";`.
 import fs from "node:fs";
@@ -33,7 +33,7 @@ const CARET_ROWS = 18;
 const CROP_WIDTH = 140;
 
 const cellLeft = (column) => CELL0_X + column * ADVANCE;
-const lineTop = (line) => 56 + LINE_HEIGHT * (line - 1);
+const lineTop = (line) => 78 + LINE_HEIGHT * (line - 1);
 
 // The cases, in the order the brief named them. `expect` is the bar's x when the click names a
 // column other than the one under the pointer (the clamps); the others are checked against the
