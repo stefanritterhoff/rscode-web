@@ -3,9 +3,9 @@
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when a crate's pass/fail changed, which is what a CI job runs; the blocker column is informational, because which dependency cargo reports first depends on build order, so it is regenerated but never compared.
 
 <!-- headline:begin -->
-- editor capabilities in a browser tab: **70%** (70 of 100 points)
+- editor capabilities in a browser tab: **74%** (74 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,296,842 bytes, 4,579,379 bytes gzipped
+- page weight after `wasm-bindgen`: 15,326,596 bytes, 4,583,386 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -28,11 +28,11 @@ The capability table is the one part a script cannot decide: the points are a ju
 | undo and redo | 4 | undo only | 2 |
 | settings | 4 | none | 0 |
 | keybindings | 4 | none: the keys are hard-coded | 0 |
-| menus and context menus | 4 | none | 0 |
+| menus and context menus | 4 | one popup in `menu.rs`, opened by a right click on a tab (Close, Close Others, Close All), an explorer row (Open, Close) and the editor body (Cut, Copy, Paste, Select All, Undo, Redo); Up/Down/Enter run a row, Escape or a click elsewhere closes it; Redo is greyed, the undo stack has no redo half | 4 |
 | diff editor | 2 | none | 0 |
 | status bar | 2 | file, position, length, language, store | 2 |
 | accessibility | 2 | none: a canvas has no tree to read | 0 |
-| **total** | **100** | | **70** |
+| **total** | **100** | | **74** |
 <!-- capabilities:end -->
 
 ## Crates for the browser
@@ -42,7 +42,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | build script: libghostty-vt-sys, zstd-sys |
+| `app` | fail | build script: libghostty-vt-sys, onig_sys, tree-sitter, zstd-sys |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
 | `exthost` | fail | target unsupported by a C dependency |
@@ -60,6 +60,6 @@ Five crates pass, three of them already useful: `config` is the settings model t
 
 ## What moves the number
 
-What is left is small and mostly chrome: find and replace (5), settings (4), keybindings (4), menus and context menus (4), accessibility (2) and the diff editor (2), plus the rest of the command palette (4), scrolling (3) and undo (2). The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
+What is left is small and mostly chrome: find and replace (5), settings (4), keybindings (4), accessibility (2) and the diff editor (2), plus the rest of the command palette (4), scrolling (3) and undo (2). The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
 
 Sizes, for the plan's budgets: 4.5 MB gzip today, against a 15 MB ceiling, on a page that reads 4.5 MB before the workbench exists at all.

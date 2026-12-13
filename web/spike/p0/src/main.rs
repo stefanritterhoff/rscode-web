@@ -9,6 +9,7 @@ mod editor;
 mod fs;
 mod icons;
 mod keys;
+mod menu;
 mod palette;
 mod selection;
 mod syntax;

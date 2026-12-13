@@ -340,6 +340,25 @@ impl Workbench {
         selection::paste(cx, |workbench, cx, text| workbench.replace(cx, &text));
     }
 
+    /// Ctrl/Cmd+Z and the editor menu's Undo: the last edit the buffer recorded is
+    /// restored. Nothing notifies when the stack is empty, so an undo with nothing to
+    /// undo leaves the editor alone.
+    pub(crate) fn undo(&mut self, cx: &mut Context<Self>) {
+        if self.buffer_mut().revert() {
+            self.saved = false;
+            cx.notify();
+        }
+    }
+
+    /// Ctrl/Cmd+A and the editor menu's Select All: the whole buffer is selected, with the
+    /// caret at its end, which is what makes the next key replace all of it.
+    pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {
+        let end = self.buffer().text.len();
+        self.selection = Some(Selection::new(0, end));
+        self.buffer_mut().cursor = end;
+        cx.notify();
+    }
+
     /// The line and column a point names. The x is measured from the text's own left edge, the
     /// line-number column's width, which is where the character grid starts and where the caret
     /// bar is placed: the two have to agree, or a click names a column the pointer is not in.
@@ -526,6 +545,17 @@ impl Workbench {
                     window.focus(&workbench.focus, cx);
                     let (line, column) = workbench.caret_from_point(event.position, window);
                     workbench.press(line, column, event.modifiers.shift, cx);
+                }),
+            )
+            // A right click opens the editor's own menu where the pointer is. It leaves the
+            // caret and the selection alone: the rows act on what is selected now, not on the
+            // character under the pointer.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    window.focus(&workbench.focus, cx);
+                    workbench.open_menu(crate::menu::Target::Editor, event.position, window, cx);
+                    cx.stop_propagation();
                 }),
             )
             .on_mouse_move(cx.listener(
