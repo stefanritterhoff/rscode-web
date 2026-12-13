@@ -9,7 +9,6 @@ pub(crate) const EDITOR_Y: f32 = 56.0;
 pub(crate) const GUTTER_NUMBER_WIDTH: f32 = 52.0;
 /// `editor.cursorWidth` 0: a 2px caret. `editor.cursorStyle` defaults to "line".
 pub(crate) const CARET_WIDTH: f32 = 2.0;
-pub(crate) const GUTTER_WIDTH: f32 = 64.0;
 pub(crate) const FONT_SIZE: f32 = 12.0;
 pub(crate) const BG: u32 = 0x1e1e1e;
 pub(crate) const BG_BAR: u32 = 0x323233;

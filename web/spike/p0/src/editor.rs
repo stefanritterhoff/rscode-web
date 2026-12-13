@@ -340,10 +340,13 @@ impl Workbench {
         selection::paste(cx, |workbench, cx, text| workbench.replace(cx, &text));
     }
 
+    /// The line and column a point names. The x is measured from the text's own left edge, the
+    /// line-number column's width, which is where the character grid starts and where the caret
+    /// bar is placed: the two have to agree, or a click names a column the pointer is not in.
     pub(crate) fn caret_from_point(&self, point: Point<gpui::Pixels>, window: &Window) -> (usize, usize) {
         let advance = advance(window);
         let y = point.y.as_f32() - EDITOR_Y;
-        let x = point.x.as_f32() - EDITOR_X - GUTTER_WIDTH;
+        let x = point.x.as_f32() - EDITOR_X - GUTTER_NUMBER_WIDTH;
         let visible_line = (y / LINE_HEIGHT).floor().max(0.0) as usize;
         let last_line = self.buffer().text.split('\n').count().saturating_sub(1);
         let line = (self.scroll_top + visible_line).min(last_line);
