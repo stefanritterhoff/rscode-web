@@ -1,12 +1,16 @@
 use std::borrow::Cow;
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Application, Bounds, Context, FocusHandle, KeyDownEvent, MouseButton, Point,
-    Render, Window, WindowBounds, WindowOptions, div, font, px, rgb, size,
+    AnyElement, App, Application, Bounds, Context, FocusHandle, HighlightStyle, KeyDownEvent,
+    MouseButton, Point, Render, StyledText, Window, WindowBounds, WindowOptions, div, font, px, rgb,
+    size,
 };
 use gpui_web::{WebBackendPreference, WebPlatform};
+
+mod syntax;
 
 const LINE_HEIGHT: f32 = 20.0;
 const CHROME_HEIGHT: f32 = 78.0;
@@ -49,6 +53,30 @@ fn save_index(names: &[String]) {
     if let Some(storage) = local_storage() {
         let _ = storage.set_item(INDEX_KEY, &names.join("\n"));
     }
+}
+
+/// Appends a syntax span to the line's text and, unless it is plain, its run: the span's
+/// characters in the colour of their kind, over `background` when the caret covers them.
+fn push_run(
+    text: &mut String,
+    highlights: &mut Vec<(Range<usize>, HighlightStyle)>,
+    span: &syntax::Span,
+    background: Option<u32>,
+) {
+    let start = text.len();
+    text.push_str(&span.text);
+    let end = text.len();
+    if span.kind == syntax::Kind::Plain && background.is_none() {
+        return;
+    }
+    highlights.push((
+        start..end,
+        HighlightStyle {
+            color: Some(rgb(span.kind.color(FG)).into()),
+            background_color: background.map(|hex| rgb(hex).into()),
+            ..Default::default()
+        },
+    ));
 }
 
 fn load_index() -> Option<Vec<String>> {
@@ -206,13 +234,12 @@ impl Buffer {
         self.cursor = self.line_start(line) + self.line_length(line);
     }
 
+    fn syntax(&self) -> syntax::Language {
+        syntax::Language::from_name(&self.name)
+    }
+
     fn language(&self) -> &'static str {
-        match self.name.rsplit('.').next().unwrap_or("") {
-            "rs" => "Rust",
-            "md" => "Markdown",
-            "toml" => "TOML",
-            _ => "Plain Text",
-        }
+        self.syntax().name()
     }
 }
 
@@ -242,7 +269,7 @@ impl Workbench {
         vec![
             Buffer::new(
                 "main.rs",
-                "fn main() {\n    let greeting = \"rscode on gpui_web\";\n    println!(\"{greeting}\");\n}\n",
+                "fn main() {\n    // one canvas, one text system\n    let greeting = \"rscode on gpui_web\";\n    let answer = 42;\n    println!(\"{greeting} {answer}\");\n}\n",
             ),
             Buffer::new(
                 "buffer.rs",
@@ -250,7 +277,11 @@ impl Workbench {
             ),
             Buffer::new(
                 "README.md",
-                "# rscode-web\n\nThe web target of RSCode.\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [x] edits survive a reload\n- [x] command palette\n- [ ] open a real folder\n",
+                "# rscode-web\n\nThe web target of RSCode, ported from `native/` to the browser.\n\n<!-- three buffers, one canvas, one set of colours -->\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [x] edits survive a reload\n- [x] command palette\n- [ ] open a real folder\n",
+            ),
+            Buffer::new(
+                "Cargo.toml",
+                "[package]\nname = \"rscode-web-p0\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n# one canvas through WebGL2\n[dependencies]\nwasm-bindgen = \"0.2\"\n\n[profile.release]\nopt-level = \"s\"\nlto = true\ncodegen-units = 1\n",
             ),
         ]
     }
@@ -556,7 +587,13 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn line_row(&self, line: usize, text: &str, cursor: (usize, usize)) -> AnyElement {
+    fn line_row(
+        &self,
+        line: usize,
+        text: &str,
+        cursor: (usize, usize),
+        language: syntax::Language,
+    ) -> AnyElement {
         let (cursor_line, cursor_column) = cursor;
         let is_caret_line = line == cursor_line;
         let number = div()
@@ -566,21 +603,29 @@ impl Workbench {
             .text_color(rgb(if is_caret_line { FG_DIM } else { FG_GUTTER }))
             .child(format!("{}", line + 1));
 
-        let content = if is_caret_line {
-            let at = cursor_column.min(text.chars().count());
-            let head: String = text.chars().take(at).collect();
-            let tail: String = text.chars().skip(at).collect();
-            let caret = tail.chars().next().unwrap_or(' ');
-            let rest: String = tail.chars().skip(1).collect();
-            div()
-                .flex()
-                .whitespace_nowrap()
-                .child(head)
-                .child(div().bg(rgb(CARET)).text_color(rgb(FG)).child(caret.to_string()))
-                .child(rest)
+        // Every line, and not only the caret's, is drawn as its syntax spans: the caret cuts the
+        // span it sits in, and both halves keep their colours.
+        let spans = syntax::line_spans(text, language);
+        let (before, caret, after) = if is_caret_line {
+            syntax::split_at(spans, cursor_column.min(text.chars().count()))
         } else {
-            div().whitespace_nowrap().child(text.to_string())
+            (spans, None, Vec::new())
         };
+        let mut line_text = String::new();
+        let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+        for span in &before {
+            push_run(&mut line_text, &mut highlights, span, None);
+        }
+        if is_caret_line {
+            let under = caret.unwrap_or(syntax::Span {
+                text: " ".to_string(),
+                kind: syntax::Kind::Plain,
+            });
+            push_run(&mut line_text, &mut highlights, &under, Some(CARET));
+        }
+        for span in &after {
+            push_run(&mut line_text, &mut highlights, span, None);
+        }
 
         div()
             .h(px(LINE_HEIGHT))
@@ -589,7 +634,11 @@ impl Workbench {
             .text_xs()
             .text_color(rgb(FG))
             .child(number)
-            .child(content)
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .child(StyledText::new(line_text).with_highlights(highlights)),
+            )
             .into_any_element()
     }
 
@@ -602,12 +651,18 @@ impl Workbench {
             self.scroll_top = cursor_line + 1 - visible;
         }
 
+        let language = self.buffer().syntax();
         let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
         let first = self.scroll_top.min(lines.len().saturating_sub(1));
         let last = (first + visible).min(lines.len());
         let mut rows: Vec<AnyElement> = Vec::new();
         for line in first..last {
-            rows.push(self.line_row(line, &lines[line], (cursor_line, cursor_column)));
+            rows.push(self.line_row(
+                line,
+                &lines[line],
+                (cursor_line, cursor_column),
+                language,
+            ));
         }
 
         div()
