@@ -40,22 +40,22 @@ The capability table is the one part a script cannot decide: the points are a ju
 Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the toolchain `native/rust-toolchain.toml` pins. The result depends on the machine as much as on the code — a checkout with no upstream VS Code tree reports four extra failures — so `web/env.md` records what a working environment contains. The wasm target has to be installed for that toolchain, not for the default one: `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, or every crate fails with "can't find crate for `core`".
 
 <!-- crates:begin -->
-| crate | wasm32-unknown-unknown | first blocker |
+| crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | error: The target OS is "unknown" or "none", so it's unsupported by the errno crate. |
+| `app` | fail | build script: libghostty-vt-sys, zstd-sys |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
-| `exthost` | fail | error: The wasm32-unknown-unknown targets are not supported by default; you may need to  |
+| `exthost` | fail | target unsupported by a C dependency |
 | `files` | **pass** | — |
-| `ghostty_vt` | fail | error: failed to run custom build command for `libghostty-vt-sys v0.2.1 (https://github. |
+| `ghostty_vt` | fail | build script: libghostty-vt-sys |
 | `pixeldiff` | **pass** | — |
 | `search` | **pass** | — |
-| `storage` | fail | error: The wasm32-unknown-unknown targets are not supported by default; you may need to  |
-| `textmate` | fail | error: failed to run custom build command for `onig_sys v69.9.3` |
-| `treesitter` | fail | error: The target OS is "unknown" or "none", so it's unsupported by the errno crate. |
+| `storage` | fail | target unsupported by a C dependency |
+| `textmate` | fail | build script: onig_sys |
+| `treesitter` | fail | build script: tree-sitter, zstd-sys |
 <!-- crates:end -->
 
-Every remaining blocker is a dependency that assumes an operating system. Three are C or Zig build scripts — `onig_sys`, `zstd-sys` and `libghostty-vt-sys` — and those crates cannot build for the browser at all, so they need a provider behind a trait, not a feature flag. `storage` fails in `rusqlite`; `app` and `treesitter` fail in `errno` and `zstd-sys`; `exthost` fails in `getrandom`, which wants its `wasm_js` backend selected. The port's own build scripts are not a blocker: they read the VS Code tree through `VSCODE_SRC` and that is a host-side build, so nothing has to be generated and checked in.
+Every remaining blocker is a dependency that will not cross into the browser. Four crates stop in a C or Zig build script — `onig_sys` in `textmate`, `zstd-sys` and `tree-sitter` in `treesitter`, `libghostty-vt-sys` and `zstd-sys` in `app`, and `libghostty-vt-sys` in `ghostty_vt` — and those cannot build for wasm at all, so they need a provider behind a trait, not a feature flag. `storage` stops in `rusqlite` and `exthost` in `getrandom`, which wants its `wasm_js` backend selected; the table calls both "target unsupported by a C dependency" from the message they share, which is exact for `rusqlite` and approximate for `getrandom`. The port's own build scripts are not a blocker: they read the VS Code tree through `VSCODE_SRC` while building on the host, so nothing has to be generated and checked in.
 Five crates pass, three of them already useful: `config` is the settings model the plan puts in S4, `pixeldiff` is the screenshot comparison the H3 parity check needs, and `diff` checks for the browser now that the upstream tree is present. `files` passes behind a `cfg` that drops `trash` for a target with no OS, and `search` passes with it, because its only blocker came through `files`.
 
 ## What moves the number
