@@ -4,20 +4,295 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0" />
         <title>rscode web p0</title>
-        <script type="module">
-            import init from "./rscode-web-p0.js";
-            init();
-        </script>
         <style>
             html,
             body {
                 margin: 0;
                 height: 100%;
+                background: #1e1e1e;
+                color: #d4d4d4;
+                font: 13px/1.5 system-ui, sans-serif;
             }
             canvas {
                 display: block;
             }
+            /* The start screen is an overlay, so the canvas keeps the whole viewport and a
+               probe's click coordinates do not move depending on whether it is shown. It is
+               removed from the document before the spike boots. */
+            #boot {
+                position: fixed;
+                inset: 0;
+                z-index: 10;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                background: #1e1e1e;
+            }
+            #boot[hidden] {
+                display: none;
+            }
+            #boot h1 {
+                margin: 0 0 6px;
+                font-size: 13px;
+                font-weight: 500;
+                letter-spacing: 0.04em;
+                color: #858585;
+                text-transform: uppercase;
+            }
+            #boot button {
+                min-width: 280px;
+                padding: 8px 14px;
+                font: inherit;
+                color: #d4d4d4;
+                background: #2d2d2d;
+                border: 1px solid #454545;
+                cursor: pointer;
+            }
+            #boot button:hover {
+                background: #37373d;
+            }
+            #boot button:first-of-type {
+                border-color: #007acc;
+            }
+            #boot button[hidden] {
+                display: none;
+            }
+            #note {
+                max-width: 420px;
+                margin: 6px 0 0;
+                text-align: center;
+                color: #858585;
+            }
         </style>
     </head>
-    <body></body>
+    <body>
+        <div id="boot" hidden>
+            <h1>RSCode web — P0 spike</h1>
+            <button id="pick" hidden>Open Folder…</button>
+            <button id="store" hidden>Use Browser Storage</button>
+            <p id="note"></p>
+        </div>
+        <script type="module">
+            import init from "./rscode-web-p0.js";
+
+            // File access for the spike. Everything asynchronous happens here, before init():
+            // the page opens a folder, reads every file in it, and publishes the result as
+            // globalThis.__rscodeFs. Rust reads that snapshot as strings and hands edits back
+            // through __rscodeFs.write, so no Rust code ever holds a future. The handles and
+            // the promises stay on this side of the boundary.
+            //
+            // A folder comes from showDirectoryPicker() where the browser has it (Chromium and
+            // Edge: a real directory on disk, remembered across reloads in IndexedDB) and from
+            // navigator.storage.getDirectory() everywhere else (the origin private file system,
+            // which is what a headless browser has).
+
+            const DATABASE = "rscode-web-p0:handles";
+            const STORE = "folders";
+            const HANDLE = "folder";
+
+            function byName(left, right) {
+                return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+            }
+
+            function database() {
+                return new Promise((resolve, reject) => {
+                    const request = indexedDB.open(DATABASE, 1);
+                    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+                    request.onsuccess = () => resolve(request.result);
+                    request.onerror = () => reject(request.error);
+                });
+            }
+
+            async function remembered() {
+                try {
+                    const db = await database();
+                    return await new Promise((resolve, reject) => {
+                        const request = db.transaction(STORE, "readonly").objectStore(STORE).get(HANDLE);
+                        request.onsuccess = () => resolve(request.result ?? null);
+                        request.onerror = () => reject(request.error);
+                    });
+                } catch (error) {
+                    console.warn("rscode: could not read the remembered folder", error);
+                    return null;
+                }
+            }
+
+            async function remember(handle) {
+                try {
+                    const db = await database();
+                    await new Promise((resolve, reject) => {
+                        const request = db
+                            .transaction(STORE, "readwrite")
+                            .objectStore(STORE)
+                            .put(handle, HANDLE);
+                        request.onsuccess = () => resolve();
+                        request.onerror = () => reject(request.error);
+                    });
+                } catch (error) {
+                    console.warn("rscode: could not remember the folder", error);
+                }
+            }
+
+            // A reload keeps the remembered handle and the permission that came with it when
+            // the origin still has it; requestPermission needs a user gesture, so a page with
+            // none asks through the start screen instead of failing.
+            async function allowed(handle) {
+                const options = { mode: "readwrite" };
+                try {
+                    if ((await handle.queryPermission(options)) === "granted") {
+                        return true;
+                    }
+                    return (await handle.requestPermission(options)) === "granted";
+                } catch (error) {
+                    console.warn("rscode: folder permission check failed", error);
+                    return false;
+                }
+            }
+
+            // Reads every file in the folder up front: the spike opens a handful of source
+            // files, so one pass at boot keeps the boundary synchronous and a click on the
+            // explorer a memory read rather than a promise.
+            async function listing(dir) {
+                const entries = [];
+                for await (const handle of dir.values()) {
+                    if (handle.kind !== "file") {
+                        continue;
+                    }
+                    try {
+                        const file = await handle.getFile();
+                        entries.push({ name: handle.name, text: await file.text(), handle });
+                    } catch (error) {
+                        console.warn(`rscode: skipping ${handle.name}`, error);
+                    }
+                }
+                entries.sort(byName);
+                return entries;
+            }
+
+            // showDirectoryPicker() runs on the click's own gesture, before the first await.
+            async function pick() {
+                const handle = await window.showDirectoryPicker({ id: "rscode-web", mode: "readwrite" });
+                await remember(handle);
+                return handle;
+            }
+
+            // The start screen, shown only when the browser has a picker and nothing is
+            // remembered: without a click, showDirectoryPicker() has no user gesture.
+            function choose() {
+                const boot = document.getElementById("boot");
+                const pickButton = document.getElementById("pick");
+                const storeButton = document.getElementById("store");
+                const note = document.getElementById("note");
+                return new Promise((resolve) => {
+                    boot.hidden = false;
+                    pickButton.hidden = false;
+                    storeButton.hidden = false;
+                    note.textContent =
+                        "Read a folder through the File System Access API, or use the browser's own storage.";
+                    pickButton.onclick = async () => {
+                        try {
+                            const dir = await pick();
+                            resolve({ dir, kind: "folder" });
+                        } catch (error) {
+                            if (error.name === "AbortError") {
+                                note.textContent = "No folder chosen yet.";
+                            } else {
+                                console.error("rscode: opening a folder failed", error);
+                                note.textContent = `${error.name}: ${error.message}`;
+                            }
+                        }
+                    };
+                    storeButton.onclick = async () => {
+                        try {
+                            resolve({ dir: await navigator.storage.getDirectory(), kind: "opfs" });
+                        } catch (error) {
+                            console.error("rscode: no browser storage", error);
+                            note.textContent = `${error.name}: ${error.message}`;
+                        }
+                    };
+                });
+            }
+
+            function attach(state) {
+                const pending = new Set();
+                const chains = new Map();
+
+                // Writes are asynchronous and fire-and-forget from Rust's side, so each name
+                // gets a chain: two Ctrl+S in a row must not open two writables on the same
+                // handle, which Chromium refuses. A caller that has to wait for the disk (the
+                // probe, a reload about to happen) awaits flush().
+                state.write = (name, text) => {
+                    const known = () => state.entries.find((entry) => entry.name === name);
+                    if (!known() && state.kind !== "opfs") {
+                        console.warn(
+                            `rscode: ${name} is not a file in ${state.folder}; the spike writes back the files it opened`,
+                        );
+                        return Promise.resolve(false);
+                    }
+                    const write = async () => {
+                        const entry = known();
+                        const handle = entry
+                            ? entry.handle
+                            : await state.dir.getFileHandle(name, { create: true });
+                        const writable = await handle.createWritable();
+                        await writable.write(text);
+                        await writable.close();
+                        const current = known();
+                        if (current) {
+                            current.text = text;
+                        } else {
+                            state.entries.push({ name, text, handle });
+                            state.entries.sort(byName);
+                        }
+                        return true;
+                    };
+                    const job = (chains.get(name) ?? Promise.resolve()).then(write, write);
+                    chains.set(
+                        name,
+                        job.catch(() => {}),
+                    );
+                    pending.add(job);
+                    job.catch((error) => console.error(`rscode: writing ${name} failed`, error)).finally(
+                        () => pending.delete(job),
+                    );
+                    return job;
+                };
+
+                state.flush = () => Promise.allSettled([...pending]);
+                return state;
+            }
+
+            async function boot() {
+                let dir = null;
+                let kind = "none";
+
+                if (typeof window.showDirectoryPicker === "function") {
+                    const recalled = await remembered();
+                    if (recalled && (await allowed(recalled))) {
+                        dir = recalled;
+                        kind = "folder";
+                    } else {
+                        ({ dir, kind } = await choose());
+                    }
+                } else if (window.isSecureContext && typeof navigator.storage?.getDirectory === "function") {
+                    dir = await navigator.storage.getDirectory();
+                    kind = "opfs";
+                }
+
+                const state = attach({
+                    kind,
+                    folder: dir ? (kind === "opfs" ? "browser storage" : dir.name) : "no folder",
+                    dir,
+                    entries: dir ? await listing(dir) : [],
+                });
+                globalThis.__rscodeFs = state;
+                document.getElementById("boot")?.remove();
+                await init();
+            }
+
+            boot();
+        </script>
+    </body>
 </html>

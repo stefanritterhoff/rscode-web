@@ -14,6 +14,16 @@ page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
 
 const started = Date.now();
 await page.goto(url, { waitUntil: "load", timeout: 120000 });
+// The spike asks where its files live when the browser has showDirectoryPicker(). A
+// headless Chromium has the function but no dialog to show, so pick browser storage when
+// the start screen appears; a page that carries no start screen is already booting.
+await Promise.race([
+  page
+    .waitForSelector("#store", { state: "visible", timeout: 8000 })
+    .then(() => page.click("#store"))
+    .catch(() => {}),
+  page.waitForSelector("canvas", { timeout: 8000 }).catch(() => {}),
+]);
 await page.waitForSelector("canvas", { timeout: 120000 });
 const canvasMs = Date.now() - started;
 await page.waitForTimeout(1200);
