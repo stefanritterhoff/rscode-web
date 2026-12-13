@@ -14,3 +14,4 @@ gpui = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4
 gpui_web = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd", default-features = false }
 wasm-bindgen = "0.2"
 web-time = "1"
+web-sys = { version = "0.3", features = ["Storage", "Window"] }

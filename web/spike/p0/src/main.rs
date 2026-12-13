@@ -20,11 +20,50 @@ const BG_SIDE: u32 = 0x252526;
 const BG_TAB_ACTIVE: u32 = 0x1e1e1e;
 const BG_TAB_IDLE: u32 = 0x2d2d2d;
 const BG_ACTIVE_ROW: u32 = 0x37373d;
+const BG_PALETTE: u32 = 0x252526;
+const BG_SELECTED: u32 = 0x094771;
+const BORDER: u32 = 0x454545;
 const FG: u32 = 0xd4d4d4;
 const FG_DIM: u32 = 0x858585;
 const FG_GUTTER: u32 = 0x6e7681;
 const ACCENT: u32 = 0x007acc;
 const CARET: u32 = 0x264f78;
+const INDEX_KEY: &str = "rscode-web-p0:index";
+const FILE_PREFIX: &str = "rscode-web-p0:file:";
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+fn save_text(name: &str, text: &str) {
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(&format!("{FILE_PREFIX}{name}"), text);
+    }
+}
+
+fn load_text(name: &str) -> Option<String> {
+    local_storage()?.get_item(&format!("{FILE_PREFIX}{name}")).ok().flatten()
+}
+
+fn save_index(names: &[String]) {
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(INDEX_KEY, &names.join("\n"));
+    }
+}
+
+fn load_index() -> Option<Vec<String>> {
+    let stored = local_storage()?.get_item(INDEX_KEY).ok().flatten()?;
+    let names: Vec<String> = stored
+        .split('\n')
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    if names.is_empty() {
+        None
+    } else {
+        Some(names)
+    }
+}
 
 struct Buffer {
     name: String,
@@ -43,10 +82,19 @@ impl Buffer {
         }
     }
 
+    fn persist(&self) {
+        save_text(&self.name, &self.text);
+    }
+
     fn line_column(&self) -> (usize, usize) {
         let before = &self.text[..self.cursor];
         let line = before.matches('\n').count();
-        let column = before.rsplit('\n').next().map(str::chars).map(Iterator::count).unwrap_or(0);
+        let column = before
+            .rsplit('\n')
+            .next()
+            .map(str::chars)
+            .map(Iterator::count)
+            .unwrap_or(0);
         (line, column)
     }
 
@@ -63,7 +111,9 @@ impl Buffer {
 
     fn line_length(&self, line: usize) -> usize {
         let start = self.line_start(line);
-        self.text[start..].find('\n').unwrap_or(self.text.len() - start)
+        self.text[start..]
+            .find('\n')
+            .unwrap_or(self.text.len() - start)
     }
 
     fn snapshot(&mut self) {
@@ -91,7 +141,11 @@ impl Buffer {
 
     fn backspace(&mut self) {
         if self.cursor > 0 {
-            let previous = self.text[..self.cursor].char_indices().last().map(|(at, _)| at).unwrap_or(0);
+            let previous = self.text[..self.cursor]
+                .char_indices()
+                .last()
+                .map(|(at, _)| at)
+                .unwrap_or(0);
             self.text.replace_range(previous..self.cursor, "");
             self.cursor = previous;
         }
@@ -110,7 +164,11 @@ impl Buffer {
                 self.cursor += offset + character.len_utf8();
             }
         } else {
-            self.cursor = self.text[..self.cursor].char_indices().last().map(|(at, _)| at).unwrap_or(0);
+            self.cursor = self.text[..self.cursor]
+                .char_indices()
+                .last()
+                .map(|(at, _)| at)
+                .unwrap_or(0);
         }
     }
 
@@ -158,35 +216,67 @@ impl Buffer {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Action {
+    Save,
+    Reset,
+    Open(usize),
+}
+
+struct Palette {
+    query: String,
+    index: usize,
+}
+
 struct Workbench {
     files: Vec<Buffer>,
     active: usize,
     focus: FocusHandle,
     scroll_top: usize,
     saved: bool,
+    palette: Option<Palette>,
 }
 
 impl Workbench {
+    fn defaults() -> Vec<Buffer> {
+        vec![
+            Buffer::new(
+                "main.rs",
+                "fn main() {\n    let greeting = \"rscode on gpui_web\";\n    println!(\"{greeting}\");\n}\n",
+            ),
+            Buffer::new(
+                "buffer.rs",
+                "pub struct Buffer {\n    text: String,\n    cursor: usize,\n}\n\nimpl Buffer {\n    pub fn len(&self) -> usize {\n        self.text.len()\n    }\n}\n",
+            ),
+            Buffer::new(
+                "README.md",
+                "# rscode-web\n\nThe web target of RSCode.\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [x] edits survive a reload\n- [x] command palette\n- [ ] open a real folder\n",
+            ),
+        ]
+    }
+
     fn new(cx: &mut Context<Self>) -> Self {
+        let files = match load_index() {
+            Some(names) => names
+                .iter()
+                .map(|name| Buffer::new(name, &load_text(name).unwrap_or_default()))
+                .collect::<Vec<_>>(),
+            None => {
+                let defaults = Self::defaults();
+                for file in &defaults {
+                    file.persist();
+                }
+                save_index(&defaults.iter().map(|file| file.name.clone()).collect::<Vec<_>>());
+                defaults
+            }
+        };
         Self {
-            files: vec![
-                Buffer::new(
-                    "main.rs",
-                    "fn main() {\n    let greeting = \"rscode on gpui_web\";\n    println!(\"{greeting}\");\n}\n",
-                ),
-                Buffer::new(
-                    "buffer.rs",
-                    "pub struct Buffer {\n    text: String,\n    cursor: usize,\n}\n\nimpl Buffer {\n    pub fn len(&self) -> usize {\n        self.text.len()\n    }\n}\n",
-                ),
-                Buffer::new(
-                    "README.md",
-                    "# rscode-web\n\nThe web target of RSCode.\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [ ] open, edit and save a real file\n- [ ] command palette\n",
-                ),
-            ],
+            files,
             active: 0,
             focus: cx.focus_handle(),
             scroll_top: 0,
             saved: true,
+            palette: None,
         }
     }
 
@@ -198,21 +288,136 @@ impl Workbench {
         &mut self.files[self.active]
     }
 
+    fn persist(&self) {
+        for file in &self.files {
+            file.persist();
+        }
+        save_index(&self.files.iter().map(|file| file.name.clone()).collect::<Vec<_>>());
+    }
+
     fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Buffer)) {
         self.buffer_mut().snapshot();
         change(self.buffer_mut());
         self.saved = false;
+        self.persist();
         cx.notify();
     }
 
     fn open(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.active = index;
+        self.active = index.min(self.files.len().saturating_sub(1));
         self.saved = true;
         self.scroll_top = 0;
         cx.notify();
     }
 
+    fn commands(&self) -> Vec<(String, Action)> {
+        let mut commands = vec![
+            ("File: Save".to_string(), Action::Save),
+            ("File: Reset Workspace".to_string(), Action::Reset),
+        ];
+        for (index, file) in self.files.iter().enumerate() {
+            commands.push((format!("Go to File: {}", file.name), Action::Open(index)));
+        }
+        commands
+    }
+
+    fn matches(&self) -> Vec<(String, Action)> {
+        let query = self
+            .palette
+            .as_ref()
+            .map(|palette| palette.query.to_lowercase())
+            .unwrap_or_default();
+        self.commands()
+            .into_iter()
+            .filter(|(label, _)| label.to_lowercase().contains(&query))
+            .collect()
+    }
+
+    fn run(&mut self, action: Action, cx: &mut Context<Self>) {
+        match action {
+            Action::Save => {
+                self.persist();
+                self.saved = true;
+            }
+            Action::Reset => {
+                self.files = Self::defaults();
+                self.active = 0;
+                self.scroll_top = 0;
+                self.saved = true;
+                self.persist();
+            }
+            Action::Open(index) => {
+                self.open(index, cx);
+            }
+        }
+        self.palette = None;
+        cx.notify();
+    }
+
+    fn on_palette_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        match keystroke.key.as_str() {
+            "escape" => {
+                self.palette = None;
+                cx.notify();
+            }
+            "enter" => {
+                let index = self.palette.as_ref().map(|palette| palette.index).unwrap_or(0);
+                let action = self.matches().get(index).map(|(_, action)| *action);
+                if let Some(action) = action {
+                    self.run(action, cx);
+                }
+            }
+            "up" => {
+                if let Some(palette) = self.palette.as_mut() {
+                    palette.index = palette.index.saturating_sub(1);
+                }
+                cx.notify();
+            }
+            "down" => {
+                let count = self.matches().len();
+                if let Some(palette) = self.palette.as_mut() {
+                    if palette.index + 1 < count {
+                        palette.index += 1;
+                    }
+                }
+                cx.notify();
+            }
+            "backspace" => {
+                if let Some(palette) = self.palette.as_mut() {
+                    palette.query.pop();
+                    palette.index = 0;
+                }
+                cx.notify();
+            }
+            "space" => {
+                if let Some(palette) = self.palette.as_mut() {
+                    palette.query.push(' ');
+                    palette.index = 0;
+                }
+                cx.notify();
+            }
+            _ => {
+                if let Some(text) = &keystroke.key_char {
+                    if !keystroke.modifiers.control && !keystroke.modifiers.platform {
+                        let text = text.clone();
+                        if let Some(palette) = self.palette.as_mut() {
+                            palette.query.push_str(&text);
+                            palette.index = 0;
+                        }
+                        cx.notify();
+                    }
+                }
+            }
+        }
+    }
+
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.on_palette_key(event, cx);
+            return;
+        }
+
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         match keystroke.key.as_str() {
@@ -228,12 +433,21 @@ impl Workbench {
             "tab" => self.edit(cx, |buffer| buffer.insert("    ")),
             "space" => self.edit(cx, |buffer| buffer.insert(" ")),
             "s" if modifiers.platform || modifiers.control => {
+                self.persist();
                 self.saved = true;
+                cx.notify();
+            }
+            "p" if (modifiers.platform || modifiers.control) && modifiers.shift => {
+                self.palette = Some(Palette {
+                    query: String::new(),
+                    index: 0,
+                });
                 cx.notify();
             }
             "z" if modifiers.platform || modifiers.control => {
                 if self.buffer_mut().revert() {
                     self.saved = false;
+                    self.persist();
                     cx.notify();
                 }
             }
@@ -278,7 +492,8 @@ impl Workbench {
     }
 
     fn visible_lines(&self, window: &Window) -> usize {
-        (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize).max(4)
+        (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize)
+            .max(4)
     }
 
     fn tab(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -411,6 +626,76 @@ impl Workbench {
             .children(rows)
             .into_any_element()
     }
+
+    fn palette_overlay(&self) -> Option<AnyElement> {
+        let palette = self.palette.as_ref()?;
+        let entries = self.matches();
+        let selected = palette.index.min(entries.len().saturating_sub(1));
+        let query = palette.query.clone();
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (position, (label, _)) in entries.iter().enumerate() {
+            let active = position == selected;
+            rows.push(
+                div()
+                    .h(px(24.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .text_xs()
+                    .when(active, |element| element.bg(rgb(BG_SELECTED)))
+                    .text_color(rgb(if active { FG } else { FG_DIM }))
+                    .child(label.clone())
+                    .into_any_element(),
+            );
+        }
+
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .bg(rgb(0x000000))
+                        .opacity(0.35),
+                )
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(div().h(px(48.)))
+                        .child(
+                            div()
+                                .w(px(560.))
+                                .bg(rgb(BG_PALETTE))
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .h(px(28.))
+                                        .px_3()
+                                        .flex()
+                                        .items_center()
+                                        .text_xs()
+                                        .text_color(rgb(FG))
+                                        .child(format!("> {query}")),
+                                )
+                                .children(rows),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 impl Render for Workbench {
@@ -434,6 +719,7 @@ impl Render for Workbench {
             tabs.push(self.tab(index, cx));
         }
         let editor = self.editor(window, cx);
+        let palette = self.palette_overlay();
 
         div()
             .id("workbench")
@@ -497,7 +783,7 @@ impl Render for Workbench {
                                     .items_center()
                                     .text_xs()
                                     .text_color(rgb(FG))
-                                    .child("RSCode-WEB"),
+                                    .child("RSCODE-WEB"),
                             )
                             .children(files),
                     )
@@ -524,15 +810,20 @@ impl Render for Workbench {
                     .child(format!("{} {}", if saved { "✓" } else { "●" }, name))
                     .child(format!("Ln {}, Col {}", line + 1, column + 1))
                     .child(format!("{} chars", characters))
-                    .child(language),
+                    .child(language)
+                    .child("saved in this browser"),
             )
+            .children(palette)
     }
 }
 
 fn main() {
     console_error_panic_hook::set_once();
     gpui_web::init_logging();
-    let platform = Rc::new(WebPlatform::new_with_backend(false, WebBackendPreference::Auto));
+    let platform = Rc::new(WebPlatform::new_with_backend(
+        false,
+        WebBackendPreference::Auto,
+    ));
     let handle = Application::with_platform(platform).run_embedded(|cx: &mut App| {
         cx.text_system()
             .add_fonts(vec![

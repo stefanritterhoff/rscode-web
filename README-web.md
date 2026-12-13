@@ -8,6 +8,7 @@ This repository is a fork of rscode that holds the web work: the browser build o
 
 `web/spike/p0` is the first spike, and it answers the question the rest of the plan waits behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it now has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
 The editing is real but narrow: typing, backspace and delete, arrows, up and down keep the column, Home and End, Enter, Tab, undo with Ctrl or Cmd Z, a dirty marker with Ctrl or Cmd S, and a click in the text that puts the caret where you clicked. Everything else a VS Code user types by reflex, selection and clipboard among them, is not there yet.
+An edit is written to the browser's local storage as it happens, so a reload keeps the text; the status bar says where it lives. `Ctrl` or `Cmd` with `Shift` and `P` opens a command palette over the buffers, filtered as you type, and Enter runs the highlighted entry: save, reset the workspace, or open one of the files. Local storage is the cheap store, not the right one: it holds strings only and caps near 5 MB, so the workspace should move to OPFS before the buffers hold anything real.
 
 The page served from `gh-pages` is that spike, built once and committed, so a visitor needs no toolchain.
 
@@ -23,10 +24,10 @@ Measured on the pinned toolchain with `gpui_web` built without its default `mult
 
 | Measurement | Value |
 |---|---|
-| cargo output, raw | 17,207,000 bytes |
-| cargo output, gzip | 4,788,518 bytes |
-| after `wasm-bindgen`, raw | 15,050,760 bytes |
-| after `wasm-bindgen`, gzip | 4,441,763 bytes |
+| cargo output, raw | 17,232,703 bytes |
+| cargo output, gzip | 4,794,995 bytes |
+| after `wasm-bindgen`, raw | 15,077,682 bytes |
+| after `wasm-bindgen`, gzip | 4,448,337 bytes |
 | canvas in the DOM | 233 to 643 ms after load |
 | canvas size | 1000x760 |
 | backend | WebGL2, because WebGPU has no adapter in the test container |
