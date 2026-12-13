@@ -4,7 +4,7 @@ The tracker for the web target, in one file so a number cannot drift away from t
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **31%** (31 of 100 points)
-- crates that check for `wasm32-unknown-unknown`: **3 of 11**
+- crates that check for `wasm32-unknown-unknown`: **5 of 11**
 - page weight after `wasm-bindgen`: 15,076,897 bytes, 4,485,778 bytes gzipped
 <!-- headline:end -->
 
@@ -45,11 +45,11 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 | `app` | fail | error: failed to run custom build command for `zstd-sys v2.2.0+zstd.1.6.0` |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
-| `exthost` | fail | error[E0433]: cannot find module or crate `platform` in this scope |
-| `files` | fail | error[E0433]: cannot find module or crate `platform` in this scope |
+| `exthost` | fail | error: The wasm32-unknown-unknown targets are not supported by default; you may need to  |
+| `files` | **pass** | — |
 | `ghostty_vt` | fail | error: failed to run custom build command for `libghostty-vt-sys v0.2.1 (https://github. |
 | `pixeldiff` | **pass** | — |
-| `search` | fail | error[E0433]: cannot find module or crate `platform` in this scope |
+| `search` | **pass** | — |
 | `storage` | fail | error: The wasm32-unknown-unknown targets are not supported by default; you may need to  |
 | `textmate` | fail | error: failed to run custom build command for `onig_sys v69.9.3` |
 | `treesitter` | fail | error: The target OS is "unknown" or "none", so it's unsupported by the errno crate. |
