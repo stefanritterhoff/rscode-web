@@ -1,2 +1,2 @@
 
-export function rscodePublishConfig(json) { globalThis.__rscodeConfig = JSON.parse(json); }
+export function rscodePublishKeymap(json) { globalThis.__rscodeKeymap = JSON.parse(json); }

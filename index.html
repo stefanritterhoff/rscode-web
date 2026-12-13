@@ -75,7 +75,10 @@
             <p id="note"></p>
         </div>
         <script type="module">
-            import init from "./rscode-web-p0.js";
+            // Two exports of the spike itself, not of `init()`: the drop seam (`drop.rs`) is
+            // named exports of the wasm-bindgen module, so they can be imported before the
+            // module is initialised and called once it is.
+            import init, { rscodeDragOver, rscodeOpenDropped } from "./rscode-web-p0.js";
 
             // File access for the spike. Everything asynchronous happens here, before init():
             // the page opens a folder, reads every file in it, and publishes the result as
@@ -225,7 +228,7 @@
                 // probe, a reload about to happen) awaits flush().
                 state.write = (name, text) => {
                     const known = () => state.entries.find((entry) => entry.name === name);
-                    if (!known() && state.kind !== "opfs") {
+                    if (!known() && state.kind === "folder") {
                         console.warn(
                             `rscode: ${name} is not a file in ${state.folder}; the spike writes back the files it opened`,
                         );
@@ -235,7 +238,15 @@
                         const entry = known();
                         const handle = entry
                             ? entry.handle
-                            : await state.dir.getFileHandle(name, { create: true });
+                            : state.dir
+                              ? await state.dir.getFileHandle(name, { create: true })
+                              : null;
+                        if (!handle) {
+                            // A drop of loose files in a browser without
+                            // `getAsFileSystemHandle()` has text but no handle to write through.
+                            console.warn(`rscode: ${name} has no handle to write through`);
+                            return false;
+                        }
                         const writable = await handle.createWritable();
                         await writable.write(text);
                         await writable.close();
@@ -264,6 +275,124 @@
                 return state;
             }
 
+            // A drop from the operating system. A browser never exposes a dropped file's path,
+            // which is why gpui_web cannot deliver GPUI's `ExternalPaths` (its `events.rs` says
+            // so), but `DataTransferItem.getAsFileSystemHandle()` hands over exactly the handle
+            // `showDirectoryPicker()` does. So a drop reuses the seam instead of adding one:
+            // the same `listing()`, the same `attach()`, and the same folder-open path.
+            //
+            // The call has to start inside the drop event, while its gesture is still live;
+            // the awaits after it do not need one.
+
+            async function droppedHandles(transfer) {
+                const handles = [];
+                for (const item of Array.from(transfer?.items ?? [])) {
+                    if (item.kind !== "file" || typeof item.getAsFileSystemHandle !== "function") {
+                        continue;
+                    }
+                    try {
+                        const handle = await item.getAsFileSystemHandle();
+                        if (handle) {
+                            handles.push(handle);
+                        }
+                    } catch (error) {
+                        console.warn("rscode: a dropped item had no file system handle", error);
+                    }
+                }
+                return handles;
+            }
+
+            // What a drop opens, as the state `attach()` wants: a directory the way the picker
+            // gives one, or the files of a drop with no directory among them. A browser without
+            // `getAsFileSystemHandle()` falls back to `dataTransfer.files`, whose text can be
+            // read but which cannot be written back.
+            async function droppedWorkspace(transfer) {
+                const handles = await droppedHandles(transfer);
+                const directory = handles.find((handle) => handle.kind === "directory");
+                if (directory) {
+                    // The permission asks for the drag's gesture, which is why this runs here and
+                    // not later: a folder that cannot be written is opened read-only by `listing`.
+                    await allowed(directory);
+                    await remember(directory);
+                    return {
+                        kind: "folder",
+                        folder: directory.name,
+                        dir: directory,
+                        entries: await listing(directory),
+                    };
+                }
+
+                const entries = [];
+                for (const handle of handles.filter((candidate) => candidate.kind === "file")) {
+                    try {
+                        entries.push({ name: handle.name, text: await (await handle.getFile()).text(), handle });
+                    } catch (error) {
+                        console.warn(`rscode: could not read the dropped ${handle.name}`, error);
+                    }
+                }
+                for (const file of Array.from(transfer?.files ?? [])) {
+                    if (entries.some((entry) => entry.name === file.name)) {
+                        continue;
+                    }
+                    // No handle: readable, not writable. The status bar says "dropped" either way.
+                    entries.push({ name: file.name, text: await file.text(), handle: null });
+                }
+                if (entries.length === 0) {
+                    return null;
+                }
+                entries.sort(byName);
+                return { kind: "files", folder: "dropped files", dir: null, entries };
+            }
+
+            // VS Code draws `editorGroup.dropBackground` over the editor group while a drag
+            // carrying files is over it, so the page tells the spike when one arrives and when
+            // it leaves; the spike paints the overlay from `drop_active` (`workbench.rs`).
+            function acceptDrops() {
+                let over = false;
+                const setOver = (value) => {
+                    if (value === over) {
+                        return;
+                    }
+                    over = value;
+                    rscodeDragOver(value);
+                };
+                const carriesFiles = (event) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+                window.addEventListener("dragover", (event) => {
+                    if (!carriesFiles(event)) {
+                        return;
+                    }
+                    // A drop is only allowed on a target that cancels the dragover, and this is
+                    // also what stops the browser from opening the file as a page.
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "copy";
+                    setOver(true);
+                });
+                // A leaving pointer reports no related target; a move between two elements of the
+                // page reports one, and the drag is still over.
+                window.addEventListener("dragleave", (event) => {
+                    if (!event.relatedTarget) {
+                        setOver(false);
+                    }
+                });
+                window.addEventListener("dragend", () => over_(false));
+                window.addEventListener("drop", async (event) => {
+                    if (!carriesFiles(event)) {
+                        return;
+                    }
+                    event.preventDefault();
+                    setOver(false);
+                    const workspace = await droppedWorkspace(event.dataTransfer);
+                    if (!workspace) {
+                        return;
+                    }
+                    globalThis.__rscodeFs = attach(workspace);
+                    // The spike re-reads the seam and rebuilds the workbench around what it finds
+                    // (`drop.rs`), the state a folder picked at the start screen produces.
+                    rscodeOpenDropped();
+                });
+            }
+
             async function boot() {
                 let dir = null;
                 let kind = "none";
@@ -290,6 +419,7 @@
                 globalThis.__rscodeFs = state;
                 document.getElementById("boot")?.remove();
                 await init();
+                acceptDrops();
             }
 
             boot();

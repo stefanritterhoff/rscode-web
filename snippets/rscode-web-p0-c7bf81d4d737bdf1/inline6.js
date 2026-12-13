@@ -1,2 +1,2 @@
 
-export function rscodePublishSearch(json) { globalThis.__rscodeSearch = JSON.parse(json); }
+export function rscodePublishPalette(json) { globalThis.__rscodePalette = JSON.parse(json); }
