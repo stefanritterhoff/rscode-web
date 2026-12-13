@@ -17,6 +17,7 @@ libc = "0.2"
 anyhow.workspace = true
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+color_theme = { path = "../color_theme" }
 config = { path = "../config" }
 diff = { path = "../diff" }
 exthost = { path = "../exthost" }

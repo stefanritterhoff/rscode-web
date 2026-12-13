@@ -218,6 +218,7 @@ dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
  "chrono",
+ "color_theme",
  "config",
  "core-foundation 0.10.1",
  "diff",
@@ -1179,6 +1180,15 @@ name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
+
+[[package]]
+name = "color_theme"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "textmate",
+]
 
 [[package]]
 name = "concurrent-queue"
