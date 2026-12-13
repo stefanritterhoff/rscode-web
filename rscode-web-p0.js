@@ -1,6 +1,8 @@
-import { rscodeFolder, rscodeHas, rscodeKind, rscodeName, rscodeText, rscodeWrite } from './snippets/rscode-web-p0-c7bf81d4d737bdf1/inline0.js';
-import * as import1 from "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline0.js"
-import * as import2 from "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline0.js"
+import { rscodeTabs } from './snippets/rscode-web-p0-c7bf81d4d737bdf1/inline0.js';
+import { rscodeFolder, rscodeHas, rscodeKind, rscodeName, rscodeText, rscodeWrite } from './snippets/rscode-web-p0-c7bf81d4d737bdf1/inline1.js';
+import { rscodePublishMenu } from './snippets/rscode-web-p0-c7bf81d4d737bdf1/inline2.js';
+import * as import1 from "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline1.js"
+import * as import2 from "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline1.js"
 
 function __wbg_get_imports() {
     const import0 = {
@@ -1664,6 +1666,24 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
             getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
         },
+        __wbg_rscodePublishMenu_69af46b02510aa7f: function(arg0, arg1) {
+            rscodePublishMenu(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_rscodeTabs_f454dc0a6da3fa82: function(arg0, arg1, arg2, arg3, arg4, arg5) {
+            let deferred2_0;
+            let deferred2_1;
+            try {
+                var v0 = getArrayJsValueFromWasm0(arg0, arg1);
+                wasm.__wbindgen_free_command_export(arg0, arg1 * 4, 4);
+                var v1 = getArrayJsValueFromWasm0(arg2, arg3);
+                wasm.__wbindgen_free_command_export(arg2, arg3 * 4, 4);
+                deferred2_0 = arg4;
+                deferred2_1 = arg5;
+                rscodeTabs(v0, v1, getStringFromWasm0(arg4, arg5));
+            } finally {
+                wasm.__wbindgen_free_command_export(deferred2_0, deferred2_1, 1);
+            }
+        },
         __wbg_rscodeText_6b203dd4c84904fa: function(arg0, arg1, arg2) {
             const ret = rscodeText(getStringFromWasm0(arg1, arg2));
             const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc_command_export, wasm.__wbindgen_realloc_command_export);
@@ -2719,52 +2739,52 @@ function __wbg_get_imports() {
             arg0.writeTexture(arg1, getArrayU8FromWasm0(arg2, arg3), arg4, arg5);
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 265, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 306, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___JsValue______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 5297, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 5337, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___JsValue__core_d941ad8722425d2e___result__Result_____wasm_bindgen_ebcd27114a093e9c___JsError___true_);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Array<any>")], shim_idx: 265, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Array<any>")], shim_idx: 306, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___JsValue______true__2);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 976, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 1017, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___sys__JsNullable_wgpu_d33160b820ee3b84___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ebcd27114a093e9c___JsError___true_);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 1083, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 1124, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wgpu_d33160b820ee3b84___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 1083, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 1124, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wgpu_d33160b820ee3b84___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__5);
             return ret;
         },
         __wbindgen_generic_0000000000000007: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("IdleDeadline")], shim_idx: 265, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("IdleDeadline")], shim_idx: 306, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___JsValue______true__6);
             return ret;
         },
         __wbindgen_generic_0000000000000008: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 976, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 1017, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___sys__JsNullable_wgpu_d33160b820ee3b84___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ebcd27114a093e9c___JsError___true__7);
             return ret;
         },
         __wbindgen_generic_0000000000000009: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 976, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 1017, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke___wasm_bindgen_ebcd27114a093e9c___sys__JsNullable_wgpu_d33160b820ee3b84___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_d941ad8722425d2e___result__Result_____wasm_bindgen_ebcd27114a093e9c___JsError___true__8);
             return ret;
         },
         __wbindgen_generic_000000000000000a: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 269, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 310, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebcd27114a093e9c___convert__closures_____invoke_______true_);
             return ret;
         },
@@ -2825,8 +2845,8 @@ function __wbg_get_imports() {
     return {
         __proto__: null,
         "./rscode-web-p0_bg.js": import0,
-        "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline0.js": import1,
-        "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline0.js": import2,
+        "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline1.js": import1,
+        "./snippets/rscode-web-p0-c7bf81d4d737bdf1/inline1.js": import2,
     };
 }
 
@@ -3055,6 +3075,17 @@ function getArrayI32FromWasm0(ptr, len) {
 function getArrayI8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getInt8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
+function getArrayJsValueFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    const mem = getDataViewMemory0();
+    const result = [];
+    for (let i = ptr; i < ptr + 4 * len; i += 4) {
+        result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
+    }
+    wasm.__externref_drop_slice_command_export(ptr, len);
+    return result;
 }
 
 function getArrayJsValueViewFromWasm0(ptr, len) {
