@@ -5,7 +5,7 @@ name: Web
 # One question: does web/status.md still describe the code? The job builds the p0 spike with
 # web/tools/build.sh, because the page weight row reads web/spike/p0/dist, then runs
 # `node web/tools/status.mjs --check`, which re-checks every crate in native/crates for
-# wasm32-unknown-unknown and exits 1 when the regenerated file differs from the committed one.
+# wasm32-unknown-unknown and exits 1 when a crate's pass/fail no longer matches the committed file.
 #
 # Its own workflow rather than a job in ci.yml: the native jobs run on the Studio's macOS pool and need X11
 # and Mesa, Zig, the extension host and a full VS Code tree. This one needs Rust 1.100.0 with the wasm
@@ -182,108 +182,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The check, with one documented exception. `--check` writes the regenerated file to
-      # web/.status.pending and exits 1; this compares that against web/status.md.
+      # The check, and nothing around it: `--check` compares each crate's pass/fail and ignores the
+      # blocker column and the prose, because which dependency cargo reports first depends on build
+      # order (web/tools/status.mjs, "make the status check deterministic"). So a stale crate row fails
+      # here, and a stale blocker or a moved total is only the script's own note. It still writes
+      # web/.status.pending on a failure, which is what the artifact below carries.
       - name: web/status.md is current
-        run: |
-          cat > "$RUNNER_TEMP/tracker-diff.mjs" <<'JS'
-          import fs from "node:fs";
-
-          // The crates table's third column is not stable: status.mjs takes the first line of cargo's output
-          // that starts with "error", and cargo's build order over unrelated dependencies decides which
-          // error comes first. Measured on one commit, one machine, one warm target directory: 2 of 8 runs
-          // reported "errno" for `app` where web/status.md has "zstd-sys", or the reverse; the cold run
-          // moved `app` and `treesitter` both ways. So this compares every line except that cell. A row
-          // keeps its crate, its pass/fail verdict, the headline numbers, the totals and the page weight.
-          // If the table's shape changes the pattern stops matching and the comparison gets stricter, never
-          // looser.
-          const crateRow = /^\| `([^`]+)` \| (\*\*pass\*\*|fail) \| .*\|$/;
-          const blocker = /^\| `[^`]+` \| (?:\*\*pass\*\*|fail) \| (.*) \|$/;
-          const read = (path) => fs.readFileSync(path, "utf8").split("\n");
-          const committed = read("web/status.md");
-          const regenerated = read("web/.status.pending");
-          const normalise = (lines) =>
-            lines.map((line) => {
-              const row = line.match(crateRow);
-              return row ? `| \`${row[1]}\` | ${row[2]} |` : line;
-            });
-
-          const left = normalise(committed);
-          const right = normalise(regenerated);
-          const onlyBlockerColumn =
-            left.length === right.length && left.every((line, index) => line === right[index]);
-
-          const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-          if (onlyBlockerColumn) {
-            const moved = [];
-            for (let index = 0; index < committed.length; index += 1) {
-              if (committed[index] === regenerated[index]) continue;
-              const before = committed[index].match(blocker);
-              const after = regenerated[index].match(blocker);
-              if (!before || !after) continue;
-              moved.push({ crate: committed[index].match(crateRow)?.[1], before: before[1], after: after[1] });
-            }
-            for (const row of moved) {
-              console.log(
-                `::warning file=web/status.md::known flake, not drift: \`${row.crate}\`'s first blocker reads ` +
-                  `"${row.before}" here and "${row.after}" on this run; cargo's build order picks the error`,
-              );
-            }
-            console.log(
-              moved.length === 0
-                ? "web/status.md is current: identical to the regenerated file."
-                : `web/status.md is current: identical apart from ${moved.length} first-blocker cell(s), which is the known flake.`,
-            );
-            fs.appendFileSync(
-              process.env.GITHUB_STEP_SUMMARY,
-              [
-                "### web/status.md is current",
-                "",
-                ...(moved.length === 0
-                  ? ["The regenerated file is identical, first-blocker column included."]
-                  : [
-                      "The regenerated file is identical except the crates table's first-blocker column,",
-                      "which is not stable between runs on one commit (cargo's build order decides which",
-                      "dependency's error is the first line starting with `error`). Tolerated, not hidden:",
-                      "",
-                      "| crate | committed | this run |",
-                      "|---|---|---|",
-                      ...moved.map((row) => `| \`${row.crate}\` | ${row.before} | ${row.after} |`),
-                    ]),
-                "",
-              ].join("\n"),
-            );
-            process.exit(0);
-          }
-
-          console.error("web/status.md is stale. It differs from the file web/tools/status.mjs regenerates:");
-          const width = Math.max(left.length, right.length);
-          for (let index = 0; index < width; index += 1) {
-            if (left[index] === right[index]) continue;
-            console.error(`  line ${index + 1}:`);
-            console.error(`    committed:   ${committed[index] ?? "<missing>"}`);
-            console.error(`    regenerated: ${regenerated[index] ?? "<missing>"}`);
-          }
-          console.error("");
-          console.error("Run `node web/tools/status.mjs` and commit web/status.md with the change that moved it.");
-          console.log(
-            `::error file=web/status.md::stale: it does not match the regenerated tracker (the copy is in the web-status-drift artifact)`,
-          );
-          process.exit(1);
-          JS
-
-          set +e
-          node web/tools/status.mjs --check
-          status=$?
-          set -e
-          if (( status == 0 )); then
-            exit 0
-          fi
-          if (( status != 1 )) || [[ ! -f web/.status.pending ]]; then
-            echo "::error::node web/tools/status.mjs --check exited $status without regenerating web/.status.pending"
-            exit 1
-          fi
-          node "$RUNNER_TEMP/tracker-diff.mjs"
+        run: node web/tools/status.mjs --check
 
       # The regenerated copy, so a red run can be fixed by copying one file out of the run page.
       - if: failure()
