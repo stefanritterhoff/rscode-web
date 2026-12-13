@@ -13,6 +13,10 @@
 //! It depends on `serde_json` for the theme files, on `anyhow` for the errors the caller reports, and on `textmate`
 //! with its `grammar` feature off, for the plist reader a `.tmTheme` token colors file needs. It reads no path and
 //! touches no UI: `wasm32-unknown-unknown` builds it.
+//!
+//! `registry.tsv` beside this crate lists every key [`registry::keys`] knows with what Dark Modern and Light Modern
+//! resolve it to, so a UI can be compared against the workbench without reading the registry. `tests/registry_list.rs`
+//! generates it (`UPDATE_REGISTRY=1 cargo test -p color_theme registry.tsv`) and fails when it is stale.
 
 #![forbid(unsafe_code)]
 
