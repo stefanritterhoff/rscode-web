@@ -14,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -23,6 +24,7 @@ use gpui::{
 };
 use wasm_bindgen::prelude::*;
 
+use crate::icons;
 use crate::save_text;
 use crate::selection;
 use crate::selection::Selection;
@@ -74,6 +76,85 @@ fn find_background(paint: FindPaint, offset: usize) -> Option<u32> {
         .map(|_| FIND_MATCH)
 }
 
+/// What every row draws besides its text: the decorations that make a line read as VS Code's. Built
+/// once a frame in `Workbench::editor` and handed to each row, so a row asks what belongs to it
+/// instead of walking the document.
+///
+/// Each field is one of upstream's decorations, and each is drawn by the view part named beside it:
+/// `currentLineHighlight.ts` for the box around the caret's line, `indentGuides.ts` for the guides,
+/// `colorizedBracketPairsDecorationProvider.ts` for the bracket colours,
+/// `bracketMatching.ts` for the match box, and `folding.css` for the chevron.
+#[derive(Clone, Copy)]
+pub(crate) struct LinePaint<'a> {
+    /// The caret's byte offset: `bracketMatching.ts` boxes the pair the caret sits on.
+    pub(crate) caret: usize,
+    /// Whether the selection is empty. The line box and the bracket-match box are drawn only then:
+    /// `_shouldRenderInContent` requires it, and so does `_recomputeBrackets`.
+    pub(crate) selection_empty: bool,
+    /// Whether this row is on the line the caret is on, which is where the line box and the folding
+    /// chevron go - on every visual row of that line, as `currentLineHighlight.ts` draws a wrapped
+    /// line.
+    pub(crate) caret_line: bool,
+    /// `editor.tabSize`: the columns one indentation step spans, and so how far apart the guides
+    /// sit and how many a line has.
+    pub(crate) tab_size: usize,
+    /// The advance of one character cell, which is the step between two guides.
+    pub(crate) advance: f32,
+    /// The guide drawn in `editorIndentGuide.activeBackground1`: its level and the lines of the
+    /// block it spans, as `indentGuides.ts` reads them from `getActiveIndentGuide`.
+    pub(crate) active_guide: Option<(usize, usize, usize)>,
+    /// The document's brackets: their colours, and the pair the caret is on.
+    pub(crate) brackets: &'a syntax::Brackets,
+    /// The width the blocks behind a row's text span: from the gutter to the scrollbar's left edge,
+    /// which is `layoutInfo.contentWidth` - the editor's width less the gutter and the scrollbar.
+    pub(crate) text_width: f32,
+}
+
+/// How many columns a line is indented by, a tab counting to the next tab stop: the model's
+/// `_computeIndentLevel` (`guidesTextModelPart.ts`) over the options' tab size.
+fn indent_columns(text: &str, tab_size: usize) -> usize {
+    let tab_size = tab_size.max(1);
+    let mut columns = 0;
+    for character in text.chars() {
+        match character {
+            ' ' => columns += 1,
+            '\t' => columns = (columns / tab_size + 1) * tab_size,
+            _ => break,
+        }
+    }
+    columns
+}
+
+/// The guide `editorIndentGuide.activeBackground1` paints brighter: the caret line's own
+/// indentation level, and the lines it spans - the lines above it while they are indented at least
+/// as far, and the lines below it likewise, a blank line belonging to the block rather than ending
+/// it. `guidesTextModelPart.ts` `getActiveIndentGuide` is the same rule with blanks resolved from
+/// their neighbours and the language's `offSide` folding taken into account.
+fn active_indent_guide(lines: &[String], caret_line: usize, tab_size: usize) -> Option<(usize, usize, usize)> {
+    let level = indent_columns(lines.get(caret_line)?, tab_size).div_ceil(tab_size.max(1));
+    if level == 0 {
+        return None;
+    }
+    let level_of = |line: &String| indent_columns(line, tab_size).div_ceil(tab_size.max(1));
+    let mut first = caret_line;
+    while first > 0 {
+        let above = &lines[first - 1];
+        if !above.trim().is_empty() && level_of(above) < level {
+            break;
+        }
+        first -= 1;
+    }
+    let mut last = caret_line;
+    while last + 1 < lines.len() {
+        let below = &lines[last + 1];
+        if !below.trim().is_empty() && level_of(below) < level {
+            break;
+        }
+        last += 1;
+    }
+    Some((level, first, last))
+}
+
 /// The blink's state: viewCursors.ts `_updateBlinking` restarts it, shown, whenever the cursors
 /// change, so the key is the caret the current interval was started for.
 #[derive(Default)]
@@ -94,6 +175,12 @@ const WHEEL_NOTCH: f32 = 120.0;
 /// scrollbarState.ts `MINIMUM_SLIDER_SIZE`: a thumb shorter than this cannot be grabbed, so the
 /// drawn thumb is enlarged to it. It is scrollbarState.ts's own tuning, not the theme's.
 const MINIMUM_THUMB: f32 = 20.0;
+
+/// The folding control's cell in the gutter: the 12px of right padding the line number already
+/// carries (`pr_3` on the number), because the spike's gutter is one fixed width and a chevron of
+/// its own column would move the text's left edge. `folding.css` puts the chevron in the margin's
+/// decoration column, which upstream sizes with `editor.lineDecorationsWidth`.
+const FOLD_CONTROL_WIDTH: f32 = 12.0;
 
 /// The vertical scrollbar for one frame: scrollbarState.ts `_computeValues` with no arrows, in
 /// pixels - the track is the rows the viewport draws, the content every line of the buffer - plus
@@ -312,6 +399,13 @@ pub(crate) struct Buffer {
     /// `undo` keeps them. A fresh step empties it (see [`Buffer::snapshot`]), so it holds only what
     /// the last run of undos removed, which is what `redo` gives back.
     pub(crate) redo: Vec<(String, usize)>,
+    /// Bumped by every change to `text`, so a pass over the whole document can be cached on it. Go
+    /// through [`Buffer::text_mut`] when writing the text from outside this type.
+    generation: u64,
+    /// The document's brackets and the generation they were built from: `brackets()` walks the text
+    /// once per edit, never once a frame. `Rc` so a frame can hold the pass while it draws from
+    /// `&self`.
+    brackets: Option<(u64, Rc<syntax::Brackets>)>,
 }
 
 impl Buffer {
@@ -322,7 +416,31 @@ impl Buffer {
             cursor: 0,
             undo: Vec::new(),
             redo: Vec::new(),
+            generation: 0,
+            brackets: None,
         }
+    }
+
+    /// The text, for a caller outside this type that is about to replace it: the write is a change
+    /// like any other, so the passes cached over the document are dropped.
+    pub(crate) fn text_mut(&mut self) -> &mut String {
+        self.generation += 1;
+        &mut self.text
+    }
+
+    /// The document's brackets - `syntax::Brackets::of` over the whole text - rebuilt only when the
+    /// text changed since the last look.
+    pub(crate) fn brackets(&mut self) -> Rc<syntax::Brackets> {
+        let stale = self
+            .brackets
+            .as_ref()
+            .is_none_or(|(generation, _)| *generation != self.generation);
+        if stale {
+            let language = self.syntax();
+            self.brackets = Some((self.generation, Rc::new(syntax::Brackets::of(&self.text, language))));
+        }
+        let (_, brackets) = self.brackets.as_ref().expect("just built");
+        Rc::clone(brackets)
     }
 
     pub(crate) fn persist(&self) {
@@ -377,6 +495,7 @@ impl Buffer {
             return false;
         };
         let replaced = std::mem::replace(&mut self.text, text);
+        self.generation += 1;
         self.redo.push((replaced, self.cursor));
         self.cursor = cursor.min(self.text.len());
         true
@@ -390,6 +509,7 @@ impl Buffer {
             return false;
         };
         let replaced = std::mem::replace(&mut self.text, text);
+        self.generation += 1;
         self.undo.push((replaced, self.cursor));
         if self.undo.len() > 200 {
             self.undo.remove(0);
@@ -401,6 +521,7 @@ impl Buffer {
     pub(crate) fn insert(&mut self, text: &str) {
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
+        self.generation += 1;
     }
 
     /// Replaces several ranges with `text`, in one pass, leaving the caret at the end of the
@@ -428,6 +549,7 @@ impl Buffer {
         out.push_str(&self.text[at..]);
         self.text = out;
         self.cursor = caret;
+        self.generation += 1;
     }
 
     pub(crate) fn backspace(&mut self) {
@@ -439,6 +561,7 @@ impl Buffer {
                 .unwrap_or(0);
             self.text.replace_range(previous..self.cursor, "");
             self.cursor = previous;
+            self.generation += 1;
         }
     }
 
@@ -446,6 +569,7 @@ impl Buffer {
         if let Some((offset, character)) = self.text[self.cursor..].char_indices().next() {
             let from = self.cursor + offset;
             self.text.replace_range(from..from + character.len_utf8(), "");
+            self.generation += 1;
         }
     }
 
@@ -536,7 +660,7 @@ impl Workbench {
         let text = text.to_string();
         self.edit(cx, move |buffer| match range {
             Some((start, end)) => {
-                buffer.text.replace_range(start..end, &text);
+                buffer.text_mut().replace_range(start..end, &text);
                 buffer.cursor = start + text.len();
             }
             None => buffer.insert(&text),
@@ -916,6 +1040,7 @@ impl Workbench {
         language: syntax::Language,
         metrics: Metrics,
         numbered: bool,
+        paint: LinePaint,
     ) -> AnyElement {
         // The number is drawn once per logical line, on its first visual row - VS Code leaves the
         // gutter blank beside a wrapped continuation.
@@ -926,13 +1051,100 @@ impl Workbench {
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(if numbered { format!("{}", line + 1) } else { String::new() });
 
+        // The box around the caret's line, from `editor.lineHighlightBorder`: Dark Modern sets no
+        // `editor.lineHighlightBackground`, so the registry's border is the only thing painted, and
+        // currentLineHighlight.ts draws it as `border: 2px solid` over a box the width of the
+        // editor's content - from the text's left edge to the scrollbar, the gutter excluded, which
+        // is `_shouldRenderInContent` with `editor.renderLineHighlight: "line"`.
+        let line_highlight = (paint.caret_line && paint.selection_empty).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left(px(GUTTER_NUMBER_WIDTH))
+                .w(px(paint.text_width))
+                .h(px(metrics.line_height))
+                .border(px(LINE_HIGHLIGHT_BORDER_WIDTH))
+                .border_color(rgb(LINE_HIGHLIGHT_BORDER))
+                .into_any_element()
+        });
+
+        // The indent guides, `editorIndentGuide.background1` and `.activeBackground1`: one 1px line
+        // at every tab stop the line is indented by, `(level - 1) * editor.tabSize` character cells
+        // from the text's left edge, as `indentGuides.ts` places them - `left = (visibleColumn - 1) *
+        // spaceWidth` for `visibleColumn = (level - 1) * indentSize + 1` - and as tall as the row,
+        // because its rule is a 1px inset box-shadow. A wrapped continuation is not guided, which is
+        // `IndentGuideRepeatOption.BlockSubsequent` in `viewModelLines.ts`.
+        let guides: Vec<AnyElement> = if numbered {
+            let level_of = indent_columns(text, paint.tab_size).div_ceil(paint.tab_size.max(1));
+            (1..=level_of)
+                .map(|level| {
+                    let active = paint.active_guide.is_some_and(|(active, first, last)| {
+                        level == active && (first..=last).contains(&line)
+                    });
+                    let left = GUTTER_NUMBER_WIDTH
+                        + (level - 1) as f32 * paint.tab_size as f32 * paint.advance;
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(left))
+                        .w(px(INDENT_GUIDE_WIDTH))
+                        .h(px(metrics.line_height))
+                        .bg(rgb(if active {
+                            INDENT_GUIDE_ACTIVE_BACKGROUND
+                        } else {
+                            INDENT_GUIDE_BACKGROUND
+                        }))
+                        .into_any_element()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        // The bracket-match box: `editorBracketMatch.background` behind the character and
+        // `.border` around it, on both ends of the pair the caret sits on. bracketMatching.ts
+        // decorates those two one-character ranges, and only while the selection is empty
+        // (`_recomputeBrackets` skips a caret inside a selection).
+        let pair = paint
+            .selection_empty
+            .then(|| paint.brackets.pair_at(paint.caret))
+            .flatten();
+
+        // The folding control: `folding-expanded`'s chevron in
+        // `editorGutter.foldingControlForeground`, on the lines that open a range the document can
+        // fold. `editor.showFoldingControls` defaults to "mouseover", so VS Code reveals it when the
+        // pointer is over the gutter and keeps a collapsed range's chevron always drawn; this row
+        // also draws it on the caret's line, which is what this round asks for.
+        let fold = (numbered && paint.brackets.opens_fold(line)).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left(px(GUTTER_NUMBER_WIDTH - FOLD_CONTROL_WIDTH))
+                .w(px(FOLD_CONTROL_WIDTH))
+                .h(px(metrics.line_height))
+                .flex()
+                .items_center()
+                .justify_center()
+                // folding.css draws the chevron at 140% of the editor's own text, which is wider than
+                // the cell this gutter gives it: clipped, so its ink stays in the margin.
+                .overflow_hidden()
+                .opacity(if paint.caret_line { 1. } else { 0. })
+                .hover(|element| element.opacity(1.))
+                .child(icons::codicon(
+                    icons::CHEVRON_DOWN,
+                    metrics.font_size * FOLDING_CONTROL_SCALE,
+                    FOLDING_CONTROL_FOREGROUND,
+                ))
+                .into_any_element()
+        });
+
         // The line is drawn as its syntax spans, with the selection and the find widget's matches
         // behind the characters they cover. A span is cut wherever the background starts or stops,
         // so a selected keyword keeps its own colour. A find match wins over the selection it sits
         // in: the match the search landed on is drawn in the find colours, not the selection's
         // blue, which is how the widget's block stays visible while it is selected. The caret is
         // not painted into these runs: it is the bar below.
-        let spans = syntax::line_spans(text, language);
+        let spans = syntax::line_spans_with_brackets(text, start, language, paint.brackets);
         let kinds: Vec<syntax::Kind> = spans
             .iter()
             .flat_map(|span| span.text.chars().map(move |_| span.kind))
@@ -943,8 +1155,12 @@ impl Workbench {
         let mut run_kind = syntax::Kind::Plain;
         let mut run_background: Option<u32> = None;
 
+        let mut match_columns: Vec<usize> = Vec::new();
         for (index, (offset_in_line, character)) in text.char_indices().enumerate() {
             let offset = start + offset_in_line;
+            if pair.is_some_and(|(left, right)| offset == left || offset == right) {
+                match_columns.push(index);
+            }
             let selected = selection.is_some_and(|selection| selection.covers(offset));
             let background = find_background(find, offset).or_else(|| selected.then_some(BG_SELECTED));
             let kind = kinds.get(index).copied().unwrap_or(syntax::Kind::Plain);
@@ -991,6 +1207,26 @@ impl Workbench {
                 .into_any_element()
         });
 
+        // The decorations are the row's first children and the text comes after them, so a guide or
+        // a box is behind the characters the way upstream's `.view-overlays` and `.lines-content`
+        // layers are; the caret bar is drawn last, over everything, as `.cursors-layer` is.
+        let boxes: Vec<AnyElement> = match_columns
+            .iter()
+            .map(|column| {
+                let left = GUTTER_NUMBER_WIDTH + *column as f32 * paint.advance;
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(left))
+                    .w(px(paint.advance))
+                    .h(px(metrics.line_height))
+                    .bg(rgb(BRACKET_MATCH_BACKGROUND))
+                    .border(px(BRACKET_MATCH_BORDER_WIDTH))
+                    .border_color(rgb(BRACKET_MATCH_BORDER))
+                    .into_any_element()
+            })
+            .collect();
+
         div()
             .relative()
             .h(px(metrics.line_height))
@@ -998,7 +1234,11 @@ impl Workbench {
             .items_center()
             .text_size(px(metrics.font_size))
             .text_color(rgb(FG))
+            .children(line_highlight)
+            .children(guides)
+            .children(boxes)
             .child(number)
+            .children(fold)
             .child(
                 div()
                     .whitespace_nowrap()
@@ -1033,6 +1273,27 @@ impl Workbench {
             current: self.find.open.then(|| self.find.index(ranges.len())),
             ranges: &ranges,
         };
+        // The document's brackets, from the pass `Buffer::brackets` cached for this text: the token
+        // pass colours the brackets with it and the match box looks its pair up in it.
+        let brackets = self.buffer_mut().brackets();
+        // The decorations every row shares, read once for the frame: `editor.tabSize` for the
+        // guides, the caret's own line for the box and the folding control, and the width a row's
+        // text occupies - `layoutInfo.contentWidth`, the editor less the gutter and the scrollbar
+        // (`editor.scrollbar.verticalScrollbarSize`, which upstream reserves whether or not the
+        // buffer is taller than the viewport).
+        let text_width = (window.bounds().size.width.as_f32() - EDITOR_X - GUTTER_NUMBER_WIDTH
+            - SCROLLBAR_WIDTH)
+            .max(1.);
+        let paint = LinePaint {
+            caret: self.buffer().cursor,
+            selection_empty: selection.is_none_or(|selection| selection.is_empty()),
+            caret_line: false,
+            tab_size: self.config.tab_size(),
+            advance,
+            active_guide: active_indent_guide(&lines, cursor_line, self.config.tab_size()),
+            brackets: brackets.as_ref(),
+            text_width,
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut counts: Vec<usize> = Vec::new();
         let mut start = self.buffer().line_start(first);
@@ -1065,15 +1326,24 @@ impl Workbench {
                     language,
                     metrics,
                     index == 0,
+                    LinePaint {
+                        caret_line: line == cursor_line,
+                        ..paint
+                    },
                 ));
             }
             used += wrapped.len();
             start += lines[line].len() + 1;
         }
+        // The advance rides along with the other metrics: it is the character grid the caret, a click
+        // and the indent guides all share, and a probe that has to place a guide needs the number the
+        // layout used rather than one read off a glyph.
         publish(format!(
-            "{{\"lineHeight\":{},\"fontSize\":{},\"wrap\":{},\"first\":{first},\"rows\":[{}]}}",
+            "{{\"lineHeight\":{},\"fontSize\":{},\"advance\":{},\"tabSize\":{},\"wrap\":{},\"first\":{first},\"rows\":[{}]}}",
             metrics.line_height,
             metrics.font_size,
+            advance,
+            self.config.tab_size(),
             self.config.word_wrap(),
             counts
                 .iter()
@@ -1137,53 +1407,37 @@ impl Workbench {
                 cx.listener(|workbench, _event, _window, cx| workbench.end_scrollbar_drag(cx)),
             )
             .children(rows)
-            .children(self.scrollbar_row(visible, cx))
+            .child(self.scrollbar_row(visible, cx))
             .into_any_element()
     }
 
-    /// The vertical scrollbar, scrollableElement.ts's node: a track as tall as the rows the viewport
-    /// draws and `SCROLLBAR_WIDTH` wide, at the editor's right edge, with a thumb scrollbarState.ts
-    /// sizes and places. A press on the thumb drags it, a press on the track jumps to the pointer and
-    /// drags on from there. The press stops here so it cannot also put the caret under the pointer.
-    pub(crate) fn scrollbar_row(&self, visible: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The editor's right column: the vertical scrollbar, scrollableElement.ts's node, and the
+    /// overview ruler, which shares the same `editor.scrollbar.verticalScrollbarSize` pixels -
+    /// `layoutInfo.overviewRuler` is `{ top: 0, right: 0, width: verticalScrollbarWidth }`.
+    ///
+    /// The track is as tall as the rows the viewport draws, with a thumb scrollbarState.ts sizes and
+    /// places. A press on the thumb drags it, a press on the track jumps to the pointer and drags on
+    /// from there. The press stops here so it cannot also put the caret under the pointer - but only
+    /// while there is something to scroll, which is `editor.scrollbar.vertical: "auto"`: a buffer
+    /// shorter than the viewport draws no slider, and then a press belongs to the editor.
+    pub(crate) fn scrollbar_row(&self, visible: usize, cx: &mut Context<Self>) -> AnyElement {
         let bar = self.scrollbar(visible);
-        if !bar.needed {
-            return None;
-        }
         let dragging = self.scrolling.drag.is_some();
-        let thumb = div()
-            .id("scrollbar-thumb")
-            .absolute()
-            .left_0()
-            .top(px(bar.top))
-            .w_full()
-            .h(px(bar.thumb))
-            .rounded(px(SCROLLBAR_THUMB_RADIUS))
-            .bg(rgb(if dragging { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB }))
-            // scrollbars.css `.slider:hover`: the hover colour, which is the one thing hovering
-            // changes - VS Code does not widen the bar.
-            .when(!dragging, |element| {
-                element.hover(|element| element.bg(rgb(SCROLLBAR_THUMB_HOVER)))
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
-                }),
-            )
-            .into_any_element();
-        Some(
+        let thumb = bar.needed.then(|| {
             div()
-                .id("scrollbar")
+                .id("scrollbar-thumb")
                 .absolute()
-                .right_0()
-                .top_0()
-                .w(px(SCROLLBAR_WIDTH))
-                .h(px(bar.track))
-                .cursor_pointer()
-                // A press on the track: jump to the pointer and drag on from there. The thumb's own
-                // handler below runs first when the press lands on it, and stops the press there.
+                .left_0()
+                .top(px(bar.top))
+                .w_full()
+                .h(px(bar.thumb))
+                .rounded(px(SCROLLBAR_THUMB_RADIUS))
+                .bg(rgb(if dragging { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB }))
+                // scrollbars.css `.slider:hover`: the hover colour, which is the one thing hovering
+                // changes - VS Code does not widen the bar.
+                .when(!dragging, |element| {
+                    element.hover(|element| element.bg(rgb(SCROLLBAR_THUMB_HOVER)))
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
@@ -1191,9 +1445,104 @@ impl Workbench {
                         workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
                     }),
                 )
-                .child(thumb)
-                .into_any_element(),
-        )
+                .into_any_element()
+        });
+        div()
+            .id("scrollbar")
+            .absolute()
+            .right_0()
+            .top_0()
+            .w(px(SCROLLBAR_WIDTH))
+            .h(px(bar.track))
+            .when(bar.needed, |element| {
+                // A press on the track: jump to the pointer and drag on from there. The thumb's own
+                // handler runs first when the press lands on it, and stops the press there.
+                element.cursor_pointer().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
+                    }),
+                )
+            })
+            // The ruler is painted first and the slider over it, the order upstream's canvas and its
+            // slider are in. Upstream's slider is 40% opaque, so a mark behind it still shows; this
+            // spike's slider is a solid colour, so a mark under it is hidden - the one thing the
+            // opaque rows of a canvas cannot reproduce, and the reason the ruler is drawn here and
+            // not over the bar, where it would also stop the bar's own column being the bar's.
+            .child(self.overview_ruler(visible))
+            .children(thumb)
+            .into_any_element()
+    }
+
+    /// decorationsOverviewRuler.ts's canvas, over the scrollbar's own column: `editorOverviewRuler.border`
+    /// down the left edge, the caret's line as a two-pixel band the width of the ruler in
+    /// `editorCursor.foreground` at 0.7, and the selection's lines as a band in
+    /// `editorOverviewRuler.selectionHighlightForeground`. Its height is the editor's, and a mark is
+    /// placed by the ratio between the document's height and it - `scrollHeight` is
+    /// `Math.max(height, contentHeight)`, so a buffer that fits the viewport has a ratio of 1 and its
+    /// marks sit where their lines do.
+    ///
+    /// Upstream paints the caret's mark from the cursor state and everything else from model
+    /// decorations; the editor's own selection is not one of them, so the second band is the call
+    /// this round asks for, drawn with the key upstream registers for selection highlights.
+    fn overview_ruler(&self, visible: usize) -> AnyElement {
+        let height = self.scrollbar(visible).track;
+        let content = (self.line_count() as f32 * LINE_HEIGHT).max(height).max(1.);
+        let ratio = height / content;
+        let half = OVERVIEW_RULER_CURSOR_HEIGHT / 2.;
+        let (caret_line, _) = self.buffer().line_column();
+        // `yCenter` is clamped so the mark cannot hang off either end of the canvas.
+        let center = (caret_line as f32 * LINE_HEIGHT * ratio)
+            .trunc()
+            .clamp(half, (height - half).max(half));
+        let lane = ((SCROLLBAR_WIDTH - OVERVIEW_RULER_BORDER_WIDTH) / 3.).floor().max(1.);
+        let marks = self.selection.map(|selection| {
+            let text = &self.buffer().text;
+            let (start, end) = selection.clamped(text);
+            let line_of = |offset: usize| text[..offset.min(text.len())].matches('\n').count();
+            let first = (line_of(start) as f32 * LINE_HEIGHT * ratio).trunc();
+            let last = ((line_of(end) + 1) as f32 * LINE_HEIGHT * ratio).trunc();
+            let top = first.min((height - OVERVIEW_RULER_MIN_MARK).max(0.));
+            let span = (last - top).max(OVERVIEW_RULER_MIN_MARK).min(height - top);
+            div()
+                .absolute()
+                .top(px(top))
+                .left(px(OVERVIEW_RULER_BORDER_WIDTH))
+                .w(px(lane))
+                .h(px(span))
+                .bg(rgb(OVERVIEW_RULER_SELECTION))
+                .into_any_element()
+        });
+        div()
+            .id("overview-ruler")
+            .absolute()
+            .top_0()
+            .left_0()
+            .w(px(SCROLLBAR_WIDTH))
+            .h(px(height))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(px(OVERVIEW_RULER_BORDER_WIDTH))
+                    .h_full()
+                    .bg(rgb(OVERVIEW_RULER_BORDER))
+                    .into_any_element(),
+            )
+            .children(marks)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(center - half))
+                    .left(px(OVERVIEW_RULER_BORDER_WIDTH))
+                    .w(px(SCROLLBAR_WIDTH - OVERVIEW_RULER_BORDER_WIDTH))
+                    .h(px(OVERVIEW_RULER_CURSOR_HEIGHT))
+                    .bg(rgb(OVERVIEW_RULER_CURSOR))
+                    .into_any_element(),
+            )
+            .into_any_element()
     }
 
     /// scrollTopToRevealRange for the caret's own line, minimal (`cursorSurroundingLines` 0): the

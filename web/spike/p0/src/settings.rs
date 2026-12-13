@@ -648,7 +648,9 @@ impl Workbench {
     fn save_config(&mut self, name: &str, text: String) {
         crate::save_text(name, &text);
         if let Some(buffer) = self.files.iter_mut().find(|buffer| buffer.name == name) {
-            buffer.text = text;
+            // Through `text_mut`, so the passes cached over the document (`editor.rs`'s bracket
+            // pass) see the write as the change it is.
+            *buffer.text_mut() = text;
         }
     }
 
