@@ -7,6 +7,7 @@ use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod editor;
 mod fs;
+mod icons;
 mod keys;
 mod palette;
 mod selection;
@@ -51,6 +52,9 @@ fn main() {
                 Cow::Borrowed(include_bytes!(
                     "../../../../native/vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf"
                 )),
+                // VS Code's own icon font, copied out of VSCODE_SRC by build.rs: the pane
+                // icons and the explorer's rows draw with it.
+                Cow::Borrowed(include_bytes!(concat!(env!("OUT_DIR"), "/codicon.ttf"))),
             ])
             .expect("add fonts");
         let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);

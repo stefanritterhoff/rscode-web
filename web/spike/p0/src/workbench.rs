@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, FocusHandle, MouseButton, Render, Window, div, p
 
 use crate::editor::Buffer;
 use crate::fs;
+use crate::icons;
 use crate::load_index;
 use crate::load_text;
 use crate::palette::Palette;
@@ -132,11 +133,13 @@ impl Workbench {
             .px_3()
             .flex()
             .items_center()
+            .gap_2()
             .text_xs()
             .text_color(rgb(if active { FG } else { FG_DIM }))
             .when(active, |element| element.bg(rgb(BG_ACTIVE_ROW)))
             .cursor_pointer()
             .hover(|element| element.bg(rgb(0x2a2d2e)))
+            .child(icons::codicon(icons::FILE, 14., if active { FG } else { FG_DIM }))
             .child(name)
             .on_click(cx.listener(move |workbench, _event, window, cx| {
                 window.focus(&workbench.focus, cx);
@@ -145,18 +148,19 @@ impl Workbench {
             .into_any_element()
     }
 
-    pub(crate) fn icon(&self, glyph: &str, active: bool) -> AnyElement {
+    /// One cell of the activity bar: a codicon in the icon font, the way VS Code draws its
+    /// own bar - the text fonts here have no glyph for these codepoints, so a character drew
+    /// a .notdef box instead.
+    pub(crate) fn icon(&self, glyph: char, active: bool) -> AnyElement {
         div()
             .w(px(48.))
             .h(px(44.))
             .flex()
             .items_center()
             .justify_center()
-            .text_lg()
-            .text_color(rgb(if active { FG } else { FG_DIM }))
             .when(active, |element| element.border_l_2())
             .when(active, |element| element.border_color(rgb(FG)))
-            .child(glyph.to_string())
+            .child(icons::codicon(glyph, 24., if active { FG } else { FG_DIM }))
             .into_any_element()
     }
 }
@@ -220,10 +224,10 @@ impl Render for Workbench {
                             .flex()
                             .flex_col()
                             .bg(rgb(BG_BAR))
-                            .child(self.icon("▤", true))
-                            .child(self.icon("⌕", false))
-                            .child(self.icon("⑂", false))
-                            .child(self.icon("▷", false)),
+                            .child(self.icon(icons::FILES, true))
+                            .child(self.icon(icons::SEARCH, false))
+                            .child(self.icon(icons::SOURCE_CONTROL, false))
+                            .child(self.icon(icons::DEBUG, false)),
                     )
                     .child(
                         div()
@@ -248,8 +252,10 @@ impl Render for Workbench {
                                     .px_3()
                                     .flex()
                                     .items_center()
+                                    .gap_2()
                                     .text_xs()
                                     .text_color(rgb(FG))
+                                    .child(icons::codicon(icons::FOLDER, 14., FG))
                                     .child(fs::folder().to_uppercase()),
                             )
                             .children(files),
