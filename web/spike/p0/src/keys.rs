@@ -137,7 +137,7 @@ impl Workbench {
         }
     }
 
-    pub(crate) fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The workbench owns the keyboard, so the press stops here and the browser is told
         // not to act on it too. gpui_web only calls `prevent_default` for a keystroke whose
         // dispatch it is allowed to keep, and an Enter it does not keep goes on to the
@@ -188,6 +188,17 @@ impl Workbench {
             "delete" => self.erase(cx, |buffer| buffer.delete()),
             "left" => self.move_caret(cx, extend, |buffer| buffer.step(false)),
             "right" => self.move_caret(cx, extend, |buffer| buffer.step(true)),
+            // VS Code's scrolling keys (editor/browser/coreCommands.ts): PageUp and PageDown move
+            // the caret a page and the view reveals it, Ctrl or Cmd with Up or Down scrolls a line
+            // without moving the caret (`scrollLineUp`/`scrollLineDown`, `revealCursor: false`), and
+            // Ctrl or Cmd with Home or End puts the caret on the first or last line (`cursorTop`,
+            // `cursorBottom`). Shift extends, the way Shift does for the arrows.
+            "pageup" => self.move_page(true, extend, window, cx),
+            "pagedown" => self.move_page(false, extend, window, cx),
+            "up" if modifiers.platform || modifiers.control => self.scroll_line(false, window, cx),
+            "down" if modifiers.platform || modifiers.control => self.scroll_line(true, window, cx),
+            "home" if modifiers.platform || modifiers.control => self.buffer_end(true, extend, cx),
+            "end" if modifiers.platform || modifiers.control => self.buffer_end(false, extend, cx),
             "up" => self.move_caret(cx, extend, |buffer| buffer.move_line(false)),
             "down" => self.move_caret(cx, extend, |buffer| buffer.move_line(true)),
             "home" => self.move_caret(cx, extend, |buffer| buffer.home()),
@@ -227,6 +238,10 @@ impl Workbench {
                 self.open_find(false, cx);
             }
             "h" if modifiers.platform || modifiers.control => self.open_find(true, cx),
+            // Redo is VS Code's `redo`: Ctrl or Cmd with Shift and Z, and Ctrl or Cmd with Y,
+            // both the same entry point the editor menu's Redo row runs.
+            "z" if (modifiers.platform || modifiers.control) && modifiers.shift => self.redo(cx),
+            "y" if modifiers.platform || modifiers.control => self.redo(cx),
             "z" if modifiers.platform || modifiers.control => self.undo(cx),
             _ => {
                 if let Some(text) = &keystroke.key_char {

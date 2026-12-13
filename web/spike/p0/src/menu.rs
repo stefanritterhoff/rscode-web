@@ -68,9 +68,9 @@ impl Target {
     }
 }
 
-/// What running a row does. Every variant except `Redo` is also a key the editor handles, and
-/// both call one function, so the menu is a second way to reach a command rather than a second
-/// implementation of it.
+/// What running a row does. Every variant is also a key the editor handles - `Redo` is Ctrl or Cmd
+/// with Y, and Shift+Z with either - and both call one function, so the menu is a second way to
+/// reach a command rather than a second implementation of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     Open(usize),
@@ -335,6 +335,9 @@ impl Workbench {
         // editor, so a close row is available wherever a tab is open.
         let tabs = self.tabs().len();
         let undoable = !self.buffer().undo.is_empty();
+        // The redo side of the same stack, so the row is available exactly while an undo can be
+        // given back - the way VS Code greys Redo when there is nothing redoable.
+        let redoable = !self.buffer().redo.is_empty();
         let empty = self.buffer().text.is_empty();
         match target {
             Target::Tab(index) => vec![
@@ -356,10 +359,7 @@ impl Workbench {
                 Row::item("Select All", Some("Ctrl+A"), !empty, Command::SelectAll),
                 Row::separator(),
                 Row::item("Undo", Some("Ctrl+Z"), undoable, Command::Undo),
-                // The spike's undo stack has no redo side yet - it belongs to the undo and
-                // redo row, not this one - so Redo is listed the way VS Code lists an
-                // unavailable command: drawn, dim, and skipped by Up/Down.
-                Row::item("Redo", None, false, Command::Redo),
+                Row::item("Redo", Some("Ctrl+Y"), redoable, Command::Redo),
             ],
         }
     }
@@ -377,9 +377,7 @@ impl Workbench {
             Command::Paste => self.paste(cx),
             Command::SelectAll => self.select_all(cx),
             Command::Undo => self.undo(cx),
-            // Unreachable while the row is disabled; kept exhaustive on purpose, so adding
-            // the redo half is one arm here and one enabled flag above.
-            Command::Redo => {}
+            Command::Redo => self.redo(cx),
         }
         cx.notify();
     }

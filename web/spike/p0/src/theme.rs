@@ -42,3 +42,21 @@ pub(crate) const FIND_MATCH: u32 = 0x613214;
 /// `editor.findMatchBackground`, the block the search landed on: Dark Modern's #9E6A03. The
 /// brighter of the two oranges, which is how VS Code tells the current match from the rest.
 pub(crate) const FIND_MATCH_CURRENT: u32 = 0x9e6a03;
+
+/// The vertical scrollbar's three states, `scrollbarSlider.background`, `.hoverBackground` and
+/// `.activeBackground` (platform/theme/common/colors/miscColors.ts: #797979 at 0.4, #646464 at
+/// 0.7 and #BFBFBF at 0.4) composited onto `BG`, because this spike paints opaque colours: 0.4*#79
+/// + 0.6*#1e, 0.7*#64 + 0.3*#1e and 0.4*#bf + 0.6*#1e. Hovering the thumb takes the hover colour
+/// and dragging it the active one, which is what `.slider:hover` and `.slider.active` do
+/// (base/browser/ui/scrollbar/media/scrollbars.css); the width does not change.
+pub(crate) const SCROLLBAR_THUMB: u32 = 0x424242;
+pub(crate) const SCROLLBAR_THUMB_HOVER: u32 = 0x4f4f4f;
+pub(crate) const SCROLLBAR_THUMB_ACTIVE: u32 = 0x5e5e5e;
+/// `editor.scrollbar.verticalScrollbarSize` and `verticalSliderSize`: the bar's width, and the
+/// thumb's - the two defaults are the same 14px (editor/common/config/editorOptions.ts), so the
+/// thumb spans the whole bar.
+pub(crate) const SCROLLBAR_WIDTH: f32 = 14.0;
+/// roundedCorners.css `cornerRadius.small`: every `.scrollbar > .slider` under the modern UI is
+/// rounded 4px, which is how the thumb is drawn here (see `native/crates/app/src/workbench/`
+/// `list_scroll.rs` `SLIDER_RADIUS`).
+pub(crate) const SCROLLBAR_THUMB_RADIUS: f32 = 4.0;

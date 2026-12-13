@@ -20,6 +20,7 @@ use gpui::{
     AnyElement, Context, HighlightStyle, MouseButton, Point, StyledText, Task, Window, div, font,
     px, rgb,
 };
+use wasm_bindgen::prelude::*;
 
 use crate::save_text;
 use crate::selection;
@@ -75,6 +76,94 @@ pub(crate) struct CaretBlink {
     pub(crate) task: Option<Task<()>>,
 }
 
+/// scrollableElement.ts `SCROLL_WHEEL_SENSITIVITY`: one wheel notch scrolls 50px, and
+/// `StandardWheelEvent` divides a browser's `wheelDeltaY` by `WHEEL_NOTCH` - the 120 one notch is
+/// reported as - before that. So a wheel's pixel delta is scaled by 50/120, the way VS Code scales
+/// it, and then spent on whole lines, because this view scrolls by lines.
+const SCROLL_WHEEL_SENSITIVITY: f32 = 50.0;
+const WHEEL_NOTCH: f32 = 120.0;
+/// scrollbarState.ts `MINIMUM_SLIDER_SIZE`: a thumb shorter than this cannot be grabbed, so the
+/// drawn thumb is enlarged to it. It is scrollbarState.ts's own tuning, not the theme's.
+const MINIMUM_THUMB: f32 = 20.0;
+
+/// The vertical scrollbar for one frame: scrollbarState.ts `_computeValues` with no arrows, in
+/// pixels - the track is the rows the viewport draws, the content every line of the buffer - plus
+/// the two maps a press needs, `position_at` for a press on the track and `position_dragged` for a
+/// drag of the thumb. The native port keeps the same struct in
+/// `native/crates/app/src/editor/view.rs` (`Scrollbar`); this is its browser shape.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Scrollbar {
+    /// The track's length: the rows the viewport draws.
+    pub(crate) track: f32,
+    /// The thumb's length, enlarged to `MINIMUM_THUMB` when the viewport's share of the content
+    /// would be shorter.
+    pub(crate) thumb: f32,
+    /// Whether the content is taller than the viewport at all, which is what draws a bar.
+    pub(crate) needed: bool,
+    /// The thumb's top edge, from the track's top.
+    pub(crate) top: f32,
+    /// Scroll pixels per thumb pixel, `_computedSliderRatio`: the factor between the two, which is
+    /// what turns a press into a scroll position and a drag into a scroll delta.
+    ratio: f32,
+}
+
+impl Scrollbar {
+    fn new(track: f32, content: f32, position: f32) -> Self {
+        if track <= 0. || content <= track {
+            return Self {
+                track: track.round(),
+                thumb: track.round(),
+                needed: false,
+                top: 0.,
+                ratio: 0.,
+            };
+        }
+        let thumb = (track * track / content).floor().max(MINIMUM_THUMB).round();
+        let ratio = (track - thumb) / (content - track);
+        Self {
+            track: track.round(),
+            thumb,
+            needed: true,
+            top: (position * ratio).round(),
+            ratio,
+        }
+    }
+
+    /// scrollbarState.ts `getDesiredScrollPositionFromOffset`: the scroll position that puts the
+    /// thumb's middle where the track was pressed, which is where a click on the track jumps to.
+    fn position_at(&self, offset: f32) -> f32 {
+        if !self.needed {
+            return 0.;
+        }
+        ((offset - self.thumb / 2.) / self.ratio).round()
+    }
+
+    /// `getDesiredScrollPositionFromDelta`: the scroll position a thumb dragged `delta` pixels from
+    /// where this state had it ends at.
+    fn position_dragged(&self, delta: f32) -> f32 {
+        if !self.needed {
+            return 0.;
+        }
+        ((self.top + delta) / self.ratio).round()
+    }
+}
+
+/// The viewport's own state, beside the position `Workbench::scroll_top` keeps: the caret the
+/// viewport was last scrolled to, the wheel distance not yet spent on a line, and the thumb drag.
+#[derive(Default)]
+pub(crate) struct Scrolling {
+    /// The caret offset the view was last scrolled to show. A wheel or a scrollbar scroll leaves it
+    /// where it is, so the viewport stays where it was put even with the caret off screen - as VS
+    /// Code's does - and an edit asks for a reveal by clearing it.
+    revealed: Option<usize>,
+    /// Wheel distance in scroll pixels that has not become a line yet, so a trackpad's small
+    /// deltas add up to one instead of being rounded away.
+    wheel: f32,
+    /// A drag of the thumb in progress: the pointer's y where it started, and the scrollbar the
+    /// drag began from, which every later position is measured against.
+    drag: Option<(f32, Scrollbar)>,
+}
+
 /// The width of one character cell: the advance of the editor font at the editor's size. A click
 /// divides by this and the caret multiplies by it, so the bar lands on the cell the click named.
 fn advance(window: &Window) -> f32 {
@@ -115,6 +204,10 @@ pub(crate) struct Buffer {
     pub(crate) text: String,
     pub(crate) cursor: usize,
     pub(crate) undo: Vec<(String, usize)>,
+    /// The other side of `undo`: the states an undo took away, newest last, text and caret the way
+    /// `undo` keeps them. A fresh step empties it (see [`Buffer::snapshot`]), so it holds only what
+    /// the last run of undos removed, which is what `redo` gives back.
+    pub(crate) redo: Vec<(String, usize)>,
 }
 
 impl Buffer {
@@ -124,6 +217,7 @@ impl Buffer {
             text: text.to_string(),
             cursor: 0,
             undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -166,17 +260,38 @@ impl Buffer {
         if self.undo.len() > 200 {
             self.undo.remove(0);
         }
+        // A new step drops the redo side - undoRedoService.ts `pushElement` removes the future -
+        // because the run of undos it belonged to is no longer the branch being edited.
+        self.redo.clear();
     }
 
+    /// One step back: the text and caret from before the last edit are restored and what they
+    /// replace is kept for [`Buffer::reapply`], so undo and redo are the two ends of one stack
+    /// instead of two ways to edit. False, and the buffer untouched, when there is nothing to undo.
     pub(crate) fn revert(&mut self) -> bool {
-        match self.undo.pop() {
-            Some((text, cursor)) => {
-                self.text = text;
-                self.cursor = cursor.min(self.text.len());
-                true
-            }
-            None => false,
+        let Some((text, cursor)) = self.undo.pop() else {
+            return false;
+        };
+        let replaced = std::mem::replace(&mut self.text, text);
+        self.redo.push((replaced, self.cursor));
+        self.cursor = cursor.min(self.text.len());
+        true
+    }
+
+    /// One step forward again: exactly the state [`Buffer::revert`] put away, text and caret, with
+    /// no second edit path - a Replace All comes back whole because its one undo step is one redo
+    /// step too. The redo side is left alone, so the rest of the run stays available.
+    pub(crate) fn reapply(&mut self) -> bool {
+        let Some((text, cursor)) = self.redo.pop() else {
+            return false;
+        };
+        let replaced = std::mem::replace(&mut self.text, text);
+        self.undo.push((replaced, self.cursor));
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
         }
+        self.cursor = cursor.min(self.text.len());
+        true
     }
 
     pub(crate) fn insert(&mut self, text: &str) {
@@ -245,19 +360,16 @@ impl Buffer {
     }
 
     pub(crate) fn move_line(&mut self, forward: bool) {
+        self.move_lines(if forward { 1 } else { -1 });
+    }
+
+    /// The caret `delta` lines on, keeping its column the way `cursorUp`/`cursorDown` do, clamped
+    /// to the buffer: a step past either end stays where it is. `cursorPageUp`/`cursorPageDown`
+    /// move by a page of these (`editor/browser/coreCommands.ts`).
+    pub(crate) fn move_lines(&mut self, delta: i32) {
         let (line, column) = self.line_column();
         let lines = self.text.split('\n').count();
-        let target = if forward {
-            if line + 1 >= lines {
-                return;
-            }
-            line + 1
-        } else {
-            if line == 0 {
-                return;
-            }
-            line - 1
-        };
+        let target = (line as i64 + i64::from(delta)).clamp(0, lines as i64 - 1) as usize;
         let start = self.line_start(target);
         let length = self.line_length(target);
         self.cursor = start
@@ -266,6 +378,17 @@ impl Buffer {
                 .nth(column)
                 .map(|(at, _)| at)
                 .unwrap_or(length);
+    }
+
+    /// The first or the last line, column 0: `moveToBeginningOfBuffer` and `moveToEndOfBuffer`,
+    /// what `cursorTop` and `cursorBottom` run.
+    pub(crate) fn buffer_end(&mut self, top: bool) {
+        self.cursor = if top {
+            0
+        } else {
+            let last = self.text.split('\n').count().saturating_sub(1);
+            self.line_start(last)
+        };
     }
 
     pub(crate) fn home(&mut self) {
@@ -293,6 +416,9 @@ impl Workbench {
         self.buffer_mut().snapshot();
         change(self.buffer_mut());
         self.saved = false;
+        // Every edit and every caret motion asks for the next frame to scroll the caret into
+        // view, which is what keeps the viewport following the caret while typing.
+        self.scrolling.revealed = None;
         cx.notify();
     }
 
@@ -391,12 +517,24 @@ impl Workbench {
         selection::paste(cx, |workbench, cx, text| workbench.replace(cx, &text));
     }
 
-    /// Ctrl/Cmd+Z and the editor menu's Undo: the last edit the buffer recorded is
-    /// restored. Nothing notifies when the stack is empty, so an undo with nothing to
-    /// undo leaves the editor alone.
+    /// Ctrl/Cmd+Z and the editor menu's Undo: the last edit the buffer recorded is restored.
+    /// Nothing notifies when the stack is empty, so an undo with nothing to undo leaves the editor
+    /// alone.
     pub(crate) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.buffer_mut().revert() {
             self.saved = false;
+            self.scrolling.revealed = None;
+            cx.notify();
+        }
+    }
+
+    /// Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y and the editor menu's Redo: the state the last undo took away
+    /// comes back, text and caret both, so a Replace All redoes as one step the way it undid as
+    /// one. Nothing notifies when there is nothing to redo, like `undo`.
+    pub(crate) fn redo(&mut self, cx: &mut Context<Self>) {
+        if self.buffer_mut().reapply() {
+            self.saved = false;
+            self.scrolling.revealed = None;
             cx.notify();
         }
     }
@@ -460,6 +598,140 @@ impl Workbench {
     pub(crate) fn visible_lines(&self, window: &Window) -> usize {
         (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize)
             .max(4)
+    }
+
+    /// cursorCommon.ts `CursorConfiguration.pageSize`: `max(1, floor(height / lineHeight) - 2)` -
+    /// how many lines `cursorPageUp` and `cursorPageDown` move the caret by, two rows short of the
+    /// viewport so the line the caret leaves stays in sight.
+    pub(crate) fn page_size(&self, window: &Window) -> usize {
+        self.visible_lines(window).saturating_sub(2).max(1)
+    }
+
+    /// Every line of the active buffer, counted the way the rows are: `'\n'` separators, so a file
+    /// ending in a newline has an empty last line, exactly as VS Code counts it.
+    pub(crate) fn line_count(&self) -> usize {
+        self.buffer().text.split('\n').count()
+    }
+
+    /// The furthest the viewport scrolls: the last line ends at the bottom of the view rather than
+    /// scrolling past it. `editor.scrollBeyondLastLine` defaults to true upstream, so VS Code's
+    /// editor does scroll into empty space below the last line; this view draws whole rows and has
+    /// nothing to put there, so it stops at the last line.
+    pub(crate) fn max_scroll_top(&self, visible: usize) -> usize {
+        self.line_count().saturating_sub(visible)
+    }
+
+    /// The scrollbar as this frame draws it: the track is the rows the viewport draws, the content
+    /// is every line, and the thumb's length and position follow from the two ratios.
+    pub(crate) fn scrollbar(&self, visible: usize) -> Scrollbar {
+        Scrollbar::new(
+            visible as f32 * LINE_HEIGHT,
+            self.line_count() as f32 * LINE_HEIGHT,
+            self.scroll_top as f32 * LINE_HEIGHT,
+        )
+    }
+
+    /// Puts the viewport's first visible line at `top`, clamped to the buffer, and pins the reveal
+    /// so the frame after it does not drag the view back to the caret: a wheel or a scrollbar
+    /// scroll moves the view and leaves the caret where it is, which is how VS Code's behaves.
+    pub(crate) fn scroll_to(&mut self, top: i64, visible: usize, cx: &mut Context<Self>) {
+        let top = top.clamp(0, self.max_scroll_top(visible) as i64) as usize;
+        self.scrolling.revealed = Some(self.buffer().cursor);
+        if top == self.scroll_top {
+            return;
+        }
+        self.scroll_top = top;
+        cx.notify();
+    }
+
+    /// The same, from a scroll position in pixels: what a scrollbar press and drag produce.
+    pub(crate) fn scroll_to_px(&mut self, position: f32, visible: usize, cx: &mut Context<Self>) {
+        self.scroll_to((position / LINE_HEIGHT).round() as i64, visible, cx);
+    }
+
+    /// The wheel over the editor: scrollableElement.ts `_onMouseWheel`, reduced to whole lines. The
+    /// delta is scaled the way VS Code scales it and spent a line at a time, the remainder carried
+    /// in `Scrolling::wheel` so a slow trackpad still scrolls. Ctrl or Cmd does not zoom - VS Code
+    /// zooms on that wheel only when `editor.mouseWheelZoom` is on, and this spike has no font zoom.
+    pub(crate) fn wheel(&mut self, event: &gpui::ScrollEvent, visible: usize, cx: &mut Context<Self>) {
+        let delta = match event.delta {
+            gpui::ScrollDelta::Pixels(delta) => delta.y.as_f32(),
+            gpui::ScrollDelta::Lines(delta) => delta.y * LINE_HEIGHT,
+        };
+        if delta == 0. {
+            return;
+        }
+        // gpui_web negates the browser's delta (`platform_input`'s wheel listener), so the wheel
+        // turned towards the end of the buffer arrives here negative: flip it back, and a positive
+        // `scroll` is a scroll towards the end.
+        let scroll = self.scrolling.wheel - delta * SCROLL_WHEEL_SENSITIVITY / WHEEL_NOTCH;
+        let lines = (scroll / LINE_HEIGHT).trunc();
+        self.scrolling.wheel = scroll - lines * LINE_HEIGHT;
+        if lines == 0. {
+            return;
+        }
+        self.scroll_to(self.scroll_top as i64 + lines as i64, visible, cx);
+    }
+
+    /// `scrollLineUp` and `scrollLineDown`: Ctrl or Cmd with Up or Down moves the view by a line
+    /// and leaves the caret alone (`revealCursor: false`, coreCommands.ts).
+    pub(crate) fn scroll_line(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
+        let visible = self.visible_lines(window);
+        self.scroll_to(
+            self.scroll_top as i64 + if down { 1 } else { -1 },
+            visible,
+            cx,
+        );
+    }
+
+    /// `cursorPageUp` and `cursorPageDown`: the caret a page, keeping its column, with the view
+    /// revealing it - which is what scrolls the page, since the caret lands on the last row.
+    pub(crate) fn move_page(&mut self, up: bool, extend: bool, window: &Window, cx: &mut Context<Self>) {
+        let page = self.page_size(window) as i32;
+        self.move_caret(cx, extend, |buffer| {
+            buffer.move_lines(if up { -page } else { page })
+        });
+    }
+
+    /// `cursorTop` and `cursorBottom`: Ctrl or Cmd with Home or End puts the caret on the first or
+    /// the last line and the view follows it there.
+    pub(crate) fn buffer_end(&mut self, top: bool, extend: bool, cx: &mut Context<Self>) {
+        self.move_caret(cx, extend, |buffer| buffer.buffer_end(top));
+    }
+
+    /// A press on the scrollbar: on the thumb it only starts the drag, on the track it jumps first
+    /// - `_onPointerDown` then `_sliderPointerDown` in abstractScrollbar.ts - and either way the
+    /// drag is measured from the state the press left, so the thumb does not snap to the pointer.
+    pub(crate) fn press_scrollbar(&mut self, y: f32, window: &Window, cx: &mut Context<Self>) {
+        let visible = self.visible_lines(window);
+        let bar = self.scrollbar(visible);
+        let offset = y - EDITOR_Y;
+        let on_thumb = offset >= bar.top && offset <= bar.top + bar.thumb;
+        if !on_thumb {
+            // `editor.scrollbar.scrollByPage` defaults to false, so a press on the track jumps to
+            // the pointer - the thumb centred on it - rather than paging.
+            self.scroll_to_px(bar.position_at(offset), visible, cx);
+        }
+        self.scrolling.drag = Some((y, self.scrollbar(visible)));
+        cx.notify();
+    }
+
+    /// A pointer move with the thumb held: the scrollbar the drag began from maps the distance
+    /// travelled onto a scroll position, so the thumb follows the pointer exactly.
+    pub(crate) fn drag_scrollbar(&mut self, y: f32, window: &Window, cx: &mut Context<Self>) {
+        let Some((start, bar)) = self.scrolling.drag else {
+            return;
+        };
+        let visible = self.visible_lines(window);
+        self.scroll_to_px(bar.position_dragged(y - start), visible, cx);
+    }
+
+    /// The button came up, or a pointer move found it was no longer held: the thumb stops following
+    /// the pointer and goes back to its idle colour.
+    pub(crate) fn end_scrollbar_drag(&mut self, cx: &mut Context<Self>) {
+        if self.scrolling.drag.take().is_some() {
+            cx.notify();
+        }
     }
 
     pub(crate) fn line_row(
@@ -565,11 +837,9 @@ impl Workbench {
         let visible = self.visible_lines(window);
         let (cursor_line, cursor_column) = self.buffer().line_column();
         self.blink_caret(self.buffer().cursor, cx);
-        if cursor_line < self.scroll_top {
-            self.scroll_top = cursor_line;
-        } else if cursor_line >= self.scroll_top + visible {
-            self.scroll_top = cursor_line + 1 - visible;
-        }
+        self.reveal_caret(cursor_line, visible);
+        self.scroll_top = self.scroll_top.min(self.max_scroll_top(visible));
+        publish_scroll(&self.scroll_state(visible), &self.buffer().text);
 
         let language = self.buffer().syntax();
         let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
@@ -598,9 +868,16 @@ impl Workbench {
 
         div()
             .id("editor")
+            .relative()
             .flex_1()
             .overflow_hidden()
             .bg(rgb(BG))
+            // The wheel scrolls the view by lines and leaves the caret where it is; Ctrl or Cmd
+            // with the wheel is the same handler, so it zooms nothing.
+            .on_scroll(cx.listener(|workbench, event: &gpui::ScrollEvent, window, cx| {
+                let visible = workbench.visible_lines(window);
+                workbench.wheel(event, visible, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
@@ -622,13 +899,167 @@ impl Workbench {
             )
             .on_mouse_move(cx.listener(
                 |workbench, event: &gpui::MouseMoveEvent, window, cx| {
+                    // A drag of the scrollbar's thumb comes first: it is started on the bar, and
+                    // it survives the pointer leaving the track. A pointer that reaches here with
+                    // no button held means the release happened elsewhere, which ends the drag.
+                    if workbench.scrolling.drag.is_some() {
+                        if event.pressed_button.is_some() {
+                            workbench.drag_scrollbar(event.position.y.as_f32(), window, cx);
+                        } else {
+                            workbench.end_scrollbar_drag(cx);
+                        }
+                        return;
+                    }
                     if workbench.dragging {
                         let (line, column) = workbench.caret_from_point(event.position, window);
                         workbench.extend_to(line, column, cx);
                     }
                 },
             ))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|workbench, _event, _window, cx| workbench.end_scrollbar_drag(cx)),
+            )
             .children(rows)
+            .children(self.scrollbar_row(visible, cx))
             .into_any_element()
+    }
+
+    /// The vertical scrollbar, scrollableElement.ts's node: a track as tall as the rows the viewport
+    /// draws and `SCROLLBAR_WIDTH` wide, at the editor's right edge, with a thumb scrollbarState.ts
+    /// sizes and places. A press on the thumb drags it, a press on the track jumps to the pointer and
+    /// drags on from there. The press stops here so it cannot also put the caret under the pointer.
+    pub(crate) fn scrollbar_row(&self, visible: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let bar = self.scrollbar(visible);
+        if !bar.needed {
+            return None;
+        }
+        let dragging = self.scrolling.drag.is_some();
+        let thumb = div()
+            .id("scrollbar-thumb")
+            .absolute()
+            .left_0()
+            .top(px(bar.top))
+            .w_full()
+            .h(px(bar.thumb))
+            .rounded(px(SCROLLBAR_THUMB_RADIUS))
+            .bg(rgb(if dragging { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB }))
+            // scrollbars.css `.slider:hover`: the hover colour, which is the one thing hovering
+            // changes - VS Code does not widen the bar.
+            .when(!dragging, |element| {
+                element.hover(|element| element.bg(rgb(SCROLLBAR_THUMB_HOVER)))
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
+                }),
+            )
+            .into_any_element();
+        Some(
+            div()
+                .id("scrollbar")
+                .absolute()
+                .right_0()
+                .top_0()
+                .w(px(SCROLLBAR_WIDTH))
+                .h(px(bar.track))
+                .cursor_pointer()
+                // A press on the track: jump to the pointer and drag on from there. The thumb's own
+                // handler below runs first when the press lands on it, and stops the press there.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
+                    }),
+                )
+                .child(thumb)
+                .into_any_element(),
+        )
+    }
+
+    /// scrollTopToRevealRange for the caret's own line, minimal (`cursorSurroundingLines` 0): the
+    /// line is drawn at the top when it is above the viewport and at the bottom when it is below,
+    /// and nothing moves otherwise. It runs only when the caret changed or an edit asked for it,
+    /// which is what lets a wheel scroll leave the caret off screen instead of pulling it back.
+    fn reveal_caret(&mut self, cursor_line: usize, visible: usize) {
+        if self.scrolling.revealed == Some(self.buffer().cursor) {
+            return;
+        }
+        self.scrolling.revealed = Some(self.buffer().cursor);
+        if cursor_line < self.scroll_top {
+            self.scroll_top = cursor_line;
+        } else if cursor_line >= self.scroll_top + visible {
+            self.scroll_top = cursor_line + 1 - visible;
+        }
+    }
+
+    /// What the page reads as `globalThis.__rscodeScroll`: the numbers the rows, the thumb and the
+    /// status bar are drawn from, so a probe can pair the state with the pixels instead of guessing
+    /// them. A canvas has no DOM to inspect, and this is the same bridge `menu.rs` uses.
+    fn scroll_state(&self, visible: usize) -> String {
+        let bar = self.scrollbar(visible);
+        let (line, column) = self.buffer().line_column();
+        format!(
+            "{{\"scrollTop\":{},\"visibleLines\":{},\"lines\":{},\"caretLine\":{},\"caretColumn\":{},\"undo\":{},\"redo\":{},\"scrollbar\":{{\"needed\":{},\"width\":{},\"track\":{},\"thumb\":{},\"thumbTop\":{}}}}}",
+            self.scroll_top,
+            visible,
+            self.line_count(),
+            line,
+            column,
+            self.buffer().undo.len(),
+            self.buffer().redo.len(),
+            bar.needed,
+            SCROLLBAR_WIDTH,
+            bar.track,
+            bar.thumb,
+            bar.top,
+        )
+    }
+}
+
+// The page side of the viewport seam. `rscodeScroll` hands the numbers and the buffer's text to a
+// sink the page installs as `globalThis.__rscodeScrollSink`, and does nothing when there is none -
+// the same shape `fs.rs` and `workbench.rs`'s `publish_tabs` use, so a page without a probe pays
+// one property read per published frame. The text travels as its own argument rather than inside
+// the JSON, so no string has to be escaped on this side of the boundary.
+#[wasm_bindgen(inline_js = r#"
+const sink = () => (typeof globalThis.__rscodeScrollSink === "function" ? globalThis.__rscodeScrollSink : null);
+export function rscodeScroll(state, text) {
+  const target = sink();
+  if (target) target({ ...JSON.parse(state), text });
+}
+"#)]
+unsafe extern "C" {
+    #[wasm_bindgen(js_name = rscodeScroll)]
+    fn rscode_scroll(state: &str, text: &str);
+}
+
+thread_local! {
+    /// The last state handed to the page. Every frame runs a render and the caret's blink redraws
+    /// twice a second, so crossing into JavaScript is only worth it when what is on screen changed.
+    static PUBLISHED: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Mirrors the viewport into `globalThis.__rscodeScrollSink`, when the page installed one.
+fn publish_scroll(state: &str, text: &str) {
+    let changed = PUBLISHED.with(|last| {
+        let mut last = last.borrow_mut();
+        match last.as_ref() {
+            Some((published_state, published_text))
+                if published_state == state && published_text == text =>
+            {
+                false
+            }
+            _ => {
+                *last = Some((state.to_string(), text.to_string()));
+                true
+            }
+        }
+    });
+    if changed {
+        rscode_scroll(state, text);
     }
 }
