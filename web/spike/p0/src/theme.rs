@@ -60,3 +60,18 @@ pub(crate) const SCROLLBAR_WIDTH: f32 = 14.0;
 /// rounded 4px, which is how the thumb is drawn here (see `native/crates/app/src/workbench/`
 /// `list_scroll.rs` `SLIDER_RADIUS`).
 pub(crate) const SCROLLBAR_THUMB_RADIUS: f32 = 4.0;
+
+/// `input.background` in Dark+, which is the search view's query box.
+pub(crate) const BG_INPUT: u32 = 0x3c3c3c;
+/// `search.resultsInfoForeground`: `foreground` - Dark+'s #CCCCCC, not the editor's #D4D4D4 - at 65%
+/// transparency, composited over the sidebar because this spike paints opaque colours: 0.65*#cc +
+/// 0.35*#25.
+pub(crate) const RESULTS_INFO: u32 = 0x929292;
+/// `badge.background` and `badge.foreground`, the count badge a file row carries at its right edge.
+pub(crate) const BADGE_BG: u32 = 0x4d4d4d;
+pub(crate) const BADGE_FG: u32 = 0xffffff;
+/// The matched run of a search result: `editor.findMatchHighlightBackground` - Dark+'s #EA5C00 at
+/// 33% - is what `.search-view .findInFileMatch` paints, composited over `BG_SIDE` here rather than
+/// over the editor's `BG`, so 0.8*#25 + 0.2*(234,92,0). Orange for the same reason `FIND_MATCH` is:
+/// it cannot be mistaken for the selection's blue.
+pub(crate) const SEARCH_MATCH: u32 = 0x4c301e;

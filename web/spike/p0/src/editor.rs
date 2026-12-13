@@ -575,6 +575,9 @@ impl Workbench {
     /// A press sets the caret; with shift held it extends the selection from
     /// the caret it finds instead, and either way it starts a drag.
     pub(crate) fn press(&mut self, line: usize, column: usize, shift: bool, cx: &mut Context<Self>) {
+        // A press in the buffer hands the keyboard back from the search view's query box: the caret
+        // went where the pointer is, so the next keystroke is the editor's.
+        self.search.focused = false;
         if shift {
             self.extend_to(line, column, cx);
         } else {

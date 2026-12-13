@@ -16,6 +16,7 @@ mod keybindings;
 mod keys;
 mod menu;
 mod palette;
+mod search_view;
 mod selection;
 mod settings;
 mod syntax;
