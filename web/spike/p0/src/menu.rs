@@ -456,6 +456,9 @@ impl Workbench {
                             element.hover(|element| element.bg(rgb(BG_ACTIVE_ROW)))
                         })
                         .text_color(rgb(if enabled { FG } else { FG_GUTTER }))
+                        // actionWidget.css `.monaco-list-row { cursor: pointer }`: an enabled
+                        // row runs its command, a disabled one does nothing and keeps the arrow.
+                        .when(enabled, |element| element.cursor_pointer())
                         .child(label)
                         .child(match accelerator {
                             Some(text) => div()

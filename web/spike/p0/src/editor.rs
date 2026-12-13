@@ -923,6 +923,9 @@ impl Workbench {
             .w(px(GUTTER_NUMBER_WIDTH))
             .flex_shrink_0()
             .pr_3()
+            // lineNumbers.css `cursor: default`: the gutter is not text, so the IBeam of the
+            // editor body starts at the character grid rather than at the number.
+            .cursor_default()
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(if numbered { format!("{}", line + 1) } else { String::new() });
 
@@ -1088,6 +1091,9 @@ impl Workbench {
             .flex_1()
             .overflow_hidden()
             .bg(rgb(BG))
+            // viewLines.css: `.view-lines` carries `monaco-mouse-cursor-text`, so the pointer is
+            // an IBeam over the text and nothing else in the editor inherits it.
+            .cursor_text()
             // The wheel scrolls the view by lines and leaves the caret where it is; Ctrl or Cmd
             // with the wheel is the same handler, so it zooms nothing.
             .on_scroll(cx.listener(|workbench, event: &gpui::ScrollEvent, window, cx| {
@@ -1160,6 +1166,10 @@ impl Workbench {
             .h(px(bar.thumb))
             .rounded(px(SCROLLBAR_THUMB_RADIUS))
             .bg(rgb(if dragging { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB }))
+            // OpenHand over the thumb, ClosedHand while it is dragged: `CursorStyle::OpenHand`
+            // and `ClosedHand`, which gpui_web maps to `grab` and `grabbing`.
+            .cursor_grab()
+            .when(dragging, |element| element.cursor_grabbing())
             // scrollbars.css `.slider:hover`: the hover colour, which is the one thing hovering
             // changes - VS Code does not widen the bar.
             .when(!dragging, |element| {
@@ -1181,7 +1191,11 @@ impl Workbench {
                 .top_0()
                 .w(px(SCROLLBAR_WIDTH))
                 .h(px(bar.track))
-                .cursor_pointer()
+                // scrollbars.css sets no cursor on the track or the slider, so VS Code's drag is
+                // an arrow; the thumb is the one part a pointer can grab here (`.cursor_grab`,
+                // `.cursor_grabbing` while it is dragged), which is what a draggable thing looks
+                // like in a browser.
+                .cursor_default()
                 // A press on the track: jump to the pointer and drag on from there. The thumb's own
                 // handler below runs first when the press lands on it, and stops the press there.
                 .on_mouse_down(

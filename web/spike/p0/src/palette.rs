@@ -779,6 +779,9 @@ impl Workbench {
                     .text_size(px(TEXT))
                     .when(active, |element| element.bg(rgb(BG_SELECTED)))
                     .text_color(rgb(if active { FG } else { FG_DIM }))
+                    // list.css: a row of a list with mouse support is `cursor: pointer`, which
+                    // the quick pick's rows are - a click accepts the row.
+                    .cursor_pointer()
                     .child(row.label.clone())
                     .child(match keybinding {
                         Some(text) => div()
@@ -848,6 +851,8 @@ impl Workbench {
                                         .px(px(PAD_X))
                                         .flex()
                                         .items_center()
+                                        // The quick input's own field, an `<input>` upstream.
+                                        .cursor_text()
                                         .text_size(px(TEXT))
                                         .text_color(rgb(if dim { FG_DIM } else { FG }))
                                         .child(shown),

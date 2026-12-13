@@ -46,6 +46,10 @@ pub(crate) struct Workbench {
     /// this flag; it never touches the file on disk and never removes it from the folder,
     /// so the explorer still lists a closed file and a click on it opens the tab again.
     pub(crate) open: Vec<bool>,
+    /// The tab strip's own order, as indices into `files` - every file once, open or not, the
+    /// way `EditorGroupModel` keeps its editors apart from the folder that lists them. A drag
+    /// on the strip moves one entry here and the explorer does not move with it.
+    pub(crate) tab_order: Vec<usize>,
     /// The index into `files` of the tab that is drawn and edited. It can name a closed
     /// file, which is what the workbench holds once the last tab is closed: nothing is
     /// open, so `has_tab` is false and the editor draws empty instead of that buffer's row.
@@ -92,6 +96,38 @@ pub(crate) struct Workbench {
     /// the folder's files hold. It keeps its results while the explorer is shown, so switching back
     /// is one click and not a search.
     pub(crate) search: SearchView,
+    /// Whether a drag from the operating system is over the page, so the editor column draws
+    /// VS Code's drop overlay under it (`index.html`'s `dragover` and `dragleave`).
+    pub(crate) drop_active: bool,
+}
+
+/// What a tab carries while it is dragged: the index of the file it shows. `on_drag` hands this
+/// to whichever tab the pointer comes up over (`move_tab`), which is the whole of the strip's
+/// drag and drop - no payload leaves the tab strip.
+struct DraggedTab {
+    index: usize,
+    name: String,
+}
+
+/// The tab a drag draws under the pointer: VS Code's tab being carried, as a copy of the label.
+struct DragTab {
+    name: String,
+}
+
+impl Render for DragTab {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .h(px(30.))
+            .px_3()
+            .flex()
+            .items_center()
+            .bg(rgb(BG_TAB_ACTIVE))
+            .text_color(rgb(FG))
+            .text_xs()
+            .font_family("Lilex")
+            .opacity(0.85)
+            .child(self.name.clone())
+    }
 }
 
 // The probe's seam, and the only reason it exists: the workbench draws on one canvas, so a
@@ -133,8 +169,10 @@ impl Workbench {
         ]
     }
 
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
-        let files = match load_index() {
+    /// Every file of the open folder, in listing order, as loaded at boot: reused when a drop
+    /// replaces the folder (`reload_folder`), so the two behave the same.
+    fn load() -> Vec<Buffer> {
+        match load_index() {
             Some(names) => names
                 .iter()
                 .map(|name| Buffer::new(name, &load_text(name).unwrap_or_default()))
@@ -147,13 +185,18 @@ impl Workbench {
                 save_index(&defaults.iter().map(|file| file.name.clone()).collect::<Vec<_>>());
                 defaults
             }
-        };
+        }
+    }
+
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        let files = Self::load();
         // The two configuration files live in the open folder, so a reload reads them through the
         // same `fs` seam every other file comes through.
         let config = Settings::load(load_text(crate::settings::FILE).as_deref());
         let keymap = Keymap::load(load_text(crate::keybindings::FILE).as_deref());
         let workbench = Self {
             open: vec![true; files.len()],
+            tab_order: (0..files.len()).collect(),
             files,
             active: 0,
             focus: cx.focus_handle(),
@@ -174,9 +217,52 @@ impl Workbench {
             keyboard_view: None,
             sidebar: Sidebar::Explorer,
             search: SearchView::new(),
+            drop_active: false,
         };
         workbench.publish_tabs();
+        // The drop's way back in: a browser event is not a GPUI event, so the page's handler
+        // needs the app and this view to run one update (`drop.rs`).
+        crate::drop::remember(cx);
         workbench
+    }
+
+    /// Takes the folder the page has just opened, replacing everything the last one held: the
+    /// files, the tab strip and the order it was dragged into, the views that take the editor's
+    /// column, the selection and the scroll position. What a drop from the operating system does
+    /// once `index.html` has the new listing in place, so a dropped folder opens on the same
+    /// state a folder opened at the start screen does.
+    pub(crate) fn reload_folder(&mut self, cx: &mut Context<Self>) {
+        fs::refresh();
+        let files = Self::load();
+        self.open = vec![true; files.len()];
+        self.tab_order = (0..files.len()).collect();
+        self.files = files;
+        self.active = 0;
+        self.scroll_top = 0;
+        self.saved = true;
+        self.selection = None;
+        self.palette = None;
+        self.menu = None;
+        self.find = Find::closed();
+        self.diff = None;
+        self.settings_view = None;
+        self.keyboard_view = None;
+        self.sidebar = Sidebar::Explorer;
+        self.search = SearchView::new();
+        self.config = Settings::load(load_text(crate::settings::FILE).as_deref());
+        self.keymap = Keymap::load(load_text(crate::keybindings::FILE).as_deref());
+        self.publish_tabs();
+        cx.notify();
+    }
+
+    /// Whether a drag carrying files is over the page: the editor column draws VS Code's
+    /// `editorGroup.dropBackground` while it is (`index.html` calls `rscodeDragOver`).
+    pub(crate) fn set_drop_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if self.drop_active == active {
+            return;
+        }
+        self.drop_active = active;
+        cx.notify();
     }
 
     /// The buffer the workbench edits. Every file stays loaded, so this is the folder entry
@@ -196,9 +282,43 @@ impl Workbench {
         self.open.get(index).copied().unwrap_or(false)
     }
 
-    /// The open files in folder order: the tab strip, left to right.
+    /// The open files in tab order: the tab strip, left to right. That is the folder's order
+    /// until a tab is dragged, and then it is whatever the last drag left (`move_tab`).
     pub(crate) fn tabs(&self) -> Vec<usize> {
-        (0..self.files.len()).filter(|index| self.is_open(*index)).collect()
+        self
+            .tab_order
+            .iter()
+            .copied()
+            .filter(|index| *index < self.files.len() && self.is_open(*index))
+            .collect()
+    }
+
+    /// Moves the tab of file `from` to where the tab of file `to` is drawn, which is what a
+    /// drag on the strip does when it is dropped on another tab: `EditorTabsControl`'s
+    /// `moveEditor` in VS Code, with the drop taking the target's slot rather than its
+    /// neighbour's. A drag to the right lands after the tab it was dropped on, a drag to the
+    /// left before it, so the dragged tab ends up where the pointer left it.
+    pub(crate) fn move_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from == to || from >= self.files.len() || to >= self.files.len() {
+            return;
+        }
+        let strip = self.tabs();
+        let (Some(source), Some(target)) = (
+            strip.iter().position(|index| *index == from),
+            strip.iter().position(|index| *index == to),
+        ) else {
+            // Both ends of the drag have to be open tabs: a drop on a closed file's slot, which
+            // the strip never draws, moves nothing.
+            return;
+        };
+        self.tab_order.retain(|index| *index != from);
+        let Some(anchor) = self.tab_order.iter().position(|index| *index == to) else {
+            return;
+        };
+        let at = if target > source { anchor + 1 } else { anchor };
+        self.tab_order.insert(at, from);
+        self.publish_tabs();
+        cx.notify();
     }
 
     /// Whether any tab is open at all. False is the defined empty state: no tab, an empty
@@ -289,6 +409,37 @@ impl Workbench {
             .when(!active, |element| element.border_color(rgb(BG_TAB_IDLE)))
             .child(name)
             .child(self.tab_close(index, cx))
+            // A tab is dragged along the strip and dropped on another tab, which moves it there
+            // (`move_tab`). `on_drag` is gpui's own gesture - a press plus a pointer move past
+            // its threshold - so the browser is not involved, and the drop is the button coming
+            // up over another tab. The dragged value carries the file index the drop needs, and
+            // the tab being carried is drawn under the pointer by `DragTab`.
+            .on_drag(
+                DraggedTab {
+                    index,
+                    name: self.files[index].name.clone(),
+                },
+                |drag, _offset, _window, cx| {
+                    cx.new(|_| DragTab {
+                        name: drag.name.clone(),
+                    })
+                },
+            )
+            .on_drop::<DraggedTab>(cx.listener(
+                move |workbench, drag: &DraggedTab, _window, cx| {
+                    workbench.move_tab(drag.index, index, cx);
+                },
+            ))
+            // VS Code activates a tab on the press, not on the release
+            // (`multiEditorTabsControl.ts`, `EventType.MOUSE_DOWN`), so a drag of an inactive
+            // tab carries the buffer the click would have opened. The `on_click` below stays:
+            // a click is still what reopens a closed file's tab.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |workbench, _event: &gpui::MouseDownEvent, _window, cx| {
+                    workbench.open(index, cx);
+                }),
+            )
             .on_click(cx.listener(move |workbench, _event, _window, cx| {
                 workbench.open(index, cx);
             }))
@@ -476,8 +627,10 @@ impl Render for Workbench {
         for index in 0..self.files.len() {
             files.push(self.file_row(index, cx));
         }
+        // The strip is drawn in the order a drag left it, which is `tabs()` - not the folder's
+        // order, which is only what the strip starts as.
         let mut tabs: Vec<AnyElement> = Vec::new();
-        for index in (0..self.files.len()).filter(|index| self.is_open(*index)) {
+        for index in self.tabs() {
             tabs.push(self.tab(index, cx));
         }
         // The status bar and the editor describe a buffer only while one has a tab. Closing
@@ -597,12 +750,38 @@ impl Render for Workbench {
                     )
                     .child(
                         div()
+                            .id("editor-column")
+                            .relative()
                             .flex_1()
                             .h_full()
                             .flex()
                             .flex_col()
-                            .child(div().h(px(30.)).flex().bg(rgb(BG_SIDE)).children(tabs))
-                            .child(editor),
+                            // `editortabscontrol.css` gives the whole title - the strip's empty
+                            // area as well as its tabs - `cursor: pointer`.
+                            .child(
+                                div()
+                                    .h(px(30.))
+                                    .flex()
+                                    .bg(rgb(BG_SIDE))
+                                    .cursor_pointer()
+                                    .children(tabs),
+                            )
+                            .child(editor)
+                            // VS Code's overlay under a drag carrying files
+                            // (`editorGroup.dropBackground`, over everything below the title
+                            // bar of the group): shown while the page says a drag is over.
+                            .children(self.drop_active.then(|| {
+                                div()
+                                    .id("drop-overlay")
+                                    .absolute()
+                                    .top(px(30.))
+                                    .left_0()
+                                    .right_0()
+                                    .bottom_0()
+                                    .bg(rgb(DROP_OVERLAY))
+                                    .opacity(0.5)
+                                    .into_any_element()
+                            })),
                     ),
             )
             .child(

@@ -75,3 +75,9 @@ pub(crate) const BADGE_FG: u32 = 0xffffff;
 /// over the editor's `BG`, so 0.8*#25 + 0.2*(234,92,0). Orange for the same reason `FIND_MATCH` is:
 /// it cannot be mistaken for the selection's blue.
 pub(crate) const SEARCH_MATCH: u32 = 0x4c301e;
+/// `editorGroup.dropBackground`: what a drag carrying files from the operating system lays over
+/// the editor group (`editorDropTarget.ts`'s overlay; workbench/common/theme.ts). Dark's is
+/// #53595D at 50%, painted here as a filled rectangle at `opacity 0.5` so GPUI blends it over the
+/// rows the way the browser blends a translucent background.
+pub(crate) const DROP_OVERLAY: u32 = 0x53595d;
+
