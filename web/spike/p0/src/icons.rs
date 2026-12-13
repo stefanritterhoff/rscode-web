@@ -36,6 +36,8 @@ pub(crate) const CHEVRON_DOWN: char = '\u{eab4}';
 pub(crate) const CHECK: char = '\u{eab2}';
 /// `chevronRight: register('chevron-right', 0xeab6)` - the arrow of a submenu row
 /// (`.submenu-indicator`).
+/// `chevronRight: register('chevron-right', 0xeab6)` - the breadcrumb band's separator, which
+/// `breadcrumbsControl.ts` registers as `registerIcon('breadcrumb-separator', Codicon.chevronRight)`.
 pub(crate) const CHEVRON_RIGHT: char = '\u{eab6}';
 
 /// One glyph of the icon font, `size` pixels square and in `color`.

@@ -27,7 +27,8 @@ const out = process.argv[3] ?? "/tmp/find.png";
 
 const VIEWPORT = { width: 1000, height: 760 };
 const EDITOR_X = 238;
-const EDITOR_Y = 56;
+/// The editor's first row, under the 22px breadcrumb band (`BreadcrumbsControl.HEIGHT`).
+const EDITOR_Y = 78;
 const LINE_HEIGHT = 20;
 const STATUS_TOP = 738;
 const WIDGET = { left: VIEWPORT.width - 12 - 320, top: EDITOR_Y + 6, width: 320, row: 22, pad: 6 };

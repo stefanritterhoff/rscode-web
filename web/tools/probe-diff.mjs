@@ -16,9 +16,10 @@
 //   - Escape goes back to the single editor, and the buffer kept the edits.
 //
 // The layout, in CSS pixels at deviceScaleFactor 1: the editor's column starts at x=238 where
-// the 48px activity bar and the 190px sidebar end, and its rows start at y=56 under the 26px
-// title bar and the 30px tab strip. The diff view puts a 22px header band above its panes, so
-// its first row is at y=78 - the geometry the seam reports, not a copy of that arithmetic.
+// the 48px activity bar and the 190px sidebar end, and its rows start at y=78 under the 26px
+// title bar, the 30px tab strip and the 22px breadcrumb band. The diff view puts a 22px header
+// band above its panes, so its first row is at y=100 - the geometry the seam reports, not a copy
+// of that arithmetic.
 import { chromium } from "playwright";
 import { readPng } from "./png.mjs";
 
@@ -39,7 +40,7 @@ const ADDED = [0x37, 0x3d, 0x29];
 const INSERTED = 'let added = "right\\\\side";';
 const EDITED = " // edited";
 
-const EDITOR_LINE_1 = { x: 500, y: 66 };
+const EDITOR_LINE_1 = { x: 500, y: 88 };
 
 const failures = [];
 function check(what, ok, detail) {
@@ -251,8 +252,8 @@ const textRight = Math.round(layout.right.x + layout.gutter) + 2;
 
 check(
   "the diff view's header band is drawn over the file's column",
-  near(shot.at(500, 66), BG_SIDE, 6),
-  shot.at(500, 66).join(","),
+  near(shot.at(500, 88), BG_SIDE, 6),
+  shot.at(500, 88).join(","),
 );
 check(
   "the split between the panes is drawn",

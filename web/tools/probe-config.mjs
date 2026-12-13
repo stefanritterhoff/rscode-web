@@ -33,15 +33,15 @@ const BG = [0x1e, 0x1e, 0x1e];
 const SELECTED = [0x09, 0x47, 0x71];
 const CARET = [0xae, 0xaf, 0xad];
 /// The editor's own column, left of the status bar and below the tab strip.
-const COLUMN = { x: 240, y: 56, width: 750, height: 500 };
+const COLUMN = { x: 240, y: 78, width: 750, height: 500 };
 /// The line-number gutter of the first rows: one number, no caret, nothing else. Its ink is how
 /// tall a row's text is.
-const GUTTER = { x: 240, y: 56, width: 46, height: 100 };
+const GUTTER = { x: 240, y: 78, width: 46, height: 100 };
 /// Where the first line of the buffer is: the text's left edge, and the middle of row 0.
-const LINE_0 = { x: 292, y: 66 };
+const LINE_0 = { x: 292, y: 88 };
 /// The first row, as tall as `editor.fontSize` 24 makes it, from just left of the text's edge so
 /// the caret's own bar is inside whatever column it sits in.
-const CARET_CLIP = { x: 286, y: 56, width: 200, height: 40 };
+const CARET_CLIP = { x: 286, y: 78, width: 200, height: 40 };
 
 const failures = [];
 const results = {};

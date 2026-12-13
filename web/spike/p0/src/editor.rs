@@ -262,8 +262,9 @@ pub(crate) struct Scrolling {
 
 /// The width of one character cell: the advance of the editor font at `editor.fontSize`. A click
 /// divides by this and the caret multiplies by it, so the bar lands on the cell the click named -
-/// and both read the size the settings name, so a bigger font moves neither of them off.
-fn advance(window: &Window, font_size: f32) -> f32 {
+/// and both read the size the settings name, so a bigger font moves neither of them off. The minimap
+/// and the breadcrumb band measure their own columns with it too, so one font decides all three.
+pub(crate) fn advance(window: &Window, font_size: f32) -> f32 {
     let text_system = window.text_system();
     text_system
         .em_width(text_system.resolve_font(&font("Lilex")), px(font_size))
@@ -823,13 +824,18 @@ impl Workbench {
     }
 
     /// How many character cells a wrapped line may take: the editor's own width less the
-    /// line-number column, in advances. `None` while `editor.wordWrap` is off, which draws every
-    /// line as one row however long it is.
+    /// line-number column, the minimap and the scrollbar, in advances - `EditorLayoutInfoComputer`
+    /// takes both off `contentWidth`, so wrapped text never runs under either. `usize::MAX` while
+    /// `editor.wordWrap` is off, which draws every line as one row however long it is.
     pub(crate) fn wrap_width(&self, window: &Window, advance: f32) -> usize {
         if !self.config.word_wrap() {
             return usize::MAX;
         }
-        let pixels = window.bounds().size.width.as_f32() - EDITOR_X - GUTTER_NUMBER_WIDTH;
+        let pixels = window.bounds().size.width.as_f32()
+            - EDITOR_X
+            - GUTTER_NUMBER_WIDTH
+            - self.minimap_layout(window).width
+            - SCROLLBAR_WIDTH;
         ((pixels / advance).floor() as usize).max(1)
     }
 
@@ -1391,7 +1397,18 @@ impl Workbench {
             )
             .on_mouse_move(cx.listener(
                 |workbench, event: &gpui::MouseMoveEvent, window, cx| {
-                    // A drag of the scrollbar's thumb comes first: it is started on the bar, and
+                    // A drag of the minimap's slider comes first, for the reason the scrollbar's
+                    // does: it is started on the minimap and survives the pointer leaving it.
+                    if workbench.minimap.drag.is_some() {
+                        if event.pressed_button.is_some() {
+                            let visible = workbench.visible_rows(window, workbench.config.line_height());
+                            workbench.drag_minimap(event.position.y.as_f32(), visible, cx);
+                        } else {
+                            workbench.end_minimap_drag(cx);
+                        }
+                        return;
+                    }
+                    // A drag of the scrollbar's thumb next: it is started on the bar, and
                     // it survives the pointer leaving the track. A pointer that reaches here with
                     // no button held means the release happened elsewhere, which ends the drag.
                     if workbench.scrolling.drag.is_some() {
@@ -1413,6 +1430,7 @@ impl Workbench {
                 cx.listener(|workbench, _event, _window, cx| workbench.end_scrollbar_drag(cx)),
             )
             .children(rows)
+            .children(self.minimap(window, cx))
             .children(self.scrollbar_row(visible, cx))
             .into_any_element()
     }

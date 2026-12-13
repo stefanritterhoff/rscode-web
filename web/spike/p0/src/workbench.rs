@@ -16,6 +16,7 @@ use crate::load_text;
 use crate::menu::{Menu, Target};
 use crate::menubar::Menubar;
 use crate::menus::MenuItem;
+use crate::minimap;
 use crate::palette::Palette;
 use crate::save_index;
 use crate::search_view::SearchView;
@@ -86,6 +87,10 @@ pub(crate) struct Workbench {
     /// The viewport's own state: the caret the view was last scrolled to, the wheel distance not
     /// yet spent on a line, and the scrollbar thumb's drag (`editor.rs`'s `Scrolling`).
     pub(crate) scrolling: Scrolling,
+    /// The minimap's own: whether the pointer is over it (which is when `editor.minimap.showSlider`'s
+    /// "mouseover" draws the slider), whether it is over the slider, a drag of it, and the last
+    /// frame's slider (`minimap.rs`).
+    pub(crate) minimap: minimap::State,
     /// The diff view, while "Compare Active File with Saved" is open: the comparison it drew
     /// and the rows both panes are aligned to. Escape closes it (`diff_view.rs`).
     pub(crate) diff: Option<DiffView>,
@@ -221,6 +226,7 @@ impl Workbench {
             dragging: false,
             caret_blink: CaretBlink::default(),
             scrolling: Scrolling::default(),
+            minimap: minimap::State::default(),
             diff: None,
             config,
             keymap,
@@ -703,7 +709,12 @@ impl Render for Workbench {
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|workbench, _event, _window, _cx| workbench.dragging = false),
+                cx.listener(|workbench, _event, _window, cx| {
+                    workbench.dragging = false;
+                    // The minimap's slider stops following the pointer here when the release happened
+                    // outside the minimap, which the minimap's own handler cannot see.
+                    workbench.end_minimap_drag(cx);
+                }),
             )
             // A right click on the chrome - the tab strip's background, the activity bar, the
             // status bar - opens nothing; it only dismisses a menu. The three surfaces that
@@ -721,9 +732,17 @@ impl Render for Workbench {
             .bg(rgb(BG))
             .text_color(rgb(FG))
             .font_family("Lilex")
-            // The menu bar, in the band the spike's title row used to fill: the top row is the bar's,
-            // as it is on VS Code's Windows and Linux windows (`menubar.rs`).
-            .child(self.menu_bar(cx))
+            .child(
+                div()
+                    .h(px(TITLE_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgb(0x3c3c3c))
+                    .text_xs()
+                    .text_color(rgb(FG_DIM))
+                    .child("rscode-web — P0 spike"),
+            )
             .child(
                 div()
                     .flex_1()
@@ -763,21 +782,24 @@ impl Render for Workbench {
                             // area as well as its tabs - `cursor: pointer`.
                             .child(
                                 div()
-                                    .h(px(30.))
+                                    .h(px(TAB_STRIP_HEIGHT))
                                     .flex()
                                     .bg(rgb(BG_SIDE))
                                     .cursor_pointer()
                                     .children(tabs),
                             )
+                            // The breadcrumb band sits between the strip and the first line, where
+                            // `breadcrumbsControl.ts` puts it: 22px, the editor's column.
+                            .child(self.breadcrumbs(window, cx))
                             .child(editor)
                             // VS Code's overlay under a drag carrying files
-                            // (`editorGroup.dropBackground`, over everything below the title
-                            // bar of the group): shown while the page says a drag is over.
+                            // (`editorGroup.dropBackground`, over everything below the title bar of
+                            // the group): shown while the page says a drag is over.
                             .children(self.drop_active.then(|| {
                                 div()
                                     .id("drop-overlay")
                                     .absolute()
-                                    .top(px(30.))
+                                    .top(px(TAB_STRIP_HEIGHT + BREADCRUMBS_HEIGHT))
                                     .left_0()
                                     .right_0()
                                     .bottom_0()
@@ -789,7 +811,7 @@ impl Render for Workbench {
             )
             .child(
                 div()
-                    .h(px(22.))
+                    .h(px(STATUS_HEIGHT))
                     .px_3()
                     .flex()
                     .items_center()

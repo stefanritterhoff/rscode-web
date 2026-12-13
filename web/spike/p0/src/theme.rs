@@ -2,9 +2,19 @@
 //! widths the layout and the hit test share.
 
 pub(crate) const LINE_HEIGHT: f32 = 20.0;
-pub(crate) const CHROME_HEIGHT: f32 = 78.0;
+/// The four bands the editor's rows are not: the title bar, the tab strip, the breadcrumb band and
+/// the status bar. Every measurement below is derived from them, so the metrics live in one place.
+/// `web/spike/p0/src/chrome.rs` is to own all of them; when it lands, [`TITLE_HEIGHT`],
+/// [`TAB_STRIP_HEIGHT`], [`BREADCRUMBS_HEIGHT`] and [`STATUS_HEIGHT`] are its rows to take over and
+/// [`EDITOR_Y`], [`CHROME_HEIGHT`] and [`LINE_HEIGHT`] are the ones they derive.
+pub(crate) const TITLE_HEIGHT: f32 = 26.0;
+pub(crate) const TAB_STRIP_HEIGHT: f32 = 30.0;
+pub(crate) const STATUS_HEIGHT: f32 = 22.0;
+/// Every band that is not the editor's own rows.
+pub(crate) const CHROME_HEIGHT: f32 = TITLE_HEIGHT + TAB_STRIP_HEIGHT + BREADCRUMBS_HEIGHT + STATUS_HEIGHT;
 pub(crate) const EDITOR_X: f32 = 238.0;
-pub(crate) const EDITOR_Y: f32 = 56.0;
+/// Where the editor's first row starts: under the title bar, the tab strip and the breadcrumbs.
+pub(crate) const EDITOR_Y: f32 = TITLE_HEIGHT + TAB_STRIP_HEIGHT + BREADCRUMBS_HEIGHT;
 /// The line-number column's width, and where the text's character grid starts in a row.
 pub(crate) const GUTTER_NUMBER_WIDTH: f32 = 52.0;
 /// `editor.cursorWidth` 0: a 2px caret. `editor.cursorStyle` defaults to "line".
@@ -190,3 +200,47 @@ pub(crate) const MENU_BORDER: u32 = BORDER;
 /// popup, but the dim grey the spike has always drawn is what `probe-menu.mjs` measures, and it is
 /// what the palette's own rows draw too.
 pub(crate) const MENU_ACCELERATOR: u32 = FG_DIM;
+
+/// The minimap's slider: `minimapSlider.background`, `.hoverBackground` and `.activeBackground`
+/// (platform/theme/common/colors/minimapColors.ts), each its `scrollbarSlider` colour at half its
+/// alpha - `transparent(scrollbarSliderBackground, 0.5)` - which is the scrollbar's 0.4, 0.7 and 0.4
+/// halved to 0.2, 0.35 and 0.2. Composited onto `BG`, because this spike paints opaque colours:
+/// 0.2*#79 + 0.8*#1e, 0.35*#64 + 0.65*#1e and 0.2*#bf + 0.8*#1e.
+pub(crate) const MINIMAP_SLIDER: u32 = 0x303030;
+pub(crate) const MINIMAP_SLIDER_HOVER: u32 = 0x373737;
+pub(crate) const MINIMAP_SLIDER_ACTIVE: u32 = 0x3e3e3e;
+/// The three alphas above, which a line run *under* the slider needs: the same tint over that run
+/// instead of over `BG`, so the run reads `slider + (1 - alpha) * (run - BG)` - the composite
+/// upstream's translucent slider produces over the minimap's canvas.
+pub(crate) const MINIMAP_SLIDER_ALPHA: f32 = 0.2;
+pub(crate) const MINIMAP_SLIDER_HOVER_ALPHA: f32 = 0.35;
+
+/// `BreadcrumbsControl.HEIGHT` (workbench/browser/parts/editor/breadcrumbsControl.ts): the band
+/// `breadcrumbs-below-tabs` takes above the editor's first row.
+pub(crate) const BREADCRUMBS_HEIGHT: f32 = 22.0;
+/// `breadcrumb.background` is `editorBackground` (platform/theme/common/colors/editorColors.ts), so
+/// the band is `BG` and needs no constant of its own.
+/// `breadcrumb.foreground`: `transparent(foreground, 0.8)`, composited onto `BG` because this spike
+/// paints opaque colours - 0.8*#d4 + 0.2*#1e. It is the ink of every segment's label.
+pub(crate) const BREADCRUMB_FG: u32 = 0xb0b0b0;
+/// The separator between two segments. Upstream has no colour of its own for it: the chevron is
+/// `color: inherit` (base/browser/ui/breadcrumbs/breadcrumbsWidget.css), so it is the item's own
+/// `breadcrumb.foreground`. This surface is asked for separators that read dimmer than the labels,
+/// so they are drawn in `descriptionForeground` - `transparent(foreground, 0.7)`
+/// (platform/theme/common/colors/baseColors.ts) - composited the same way: 0.7*#d4 + 0.3*#1e.
+pub(crate) const BREADCRUMB_SEPARATOR: u32 = 0x9d9d9d;
+/// `breadcrumb.focusForeground`: `lighten(foreground, 0.1)` for the dark theme. `Color.lighten` works
+/// in HSL (`base/common/color.ts`), so a grey's lightness is the only channel that moves: #d4 is
+/// 212/255 and 10% lighter is 0.9145, i.e. #e9. Opaque, so nothing is composited onto it. It is the
+/// current file's segment - the item `BreadcrumbsWidget.domFocus` focuses, which is the last one.
+pub(crate) const BREADCRUMB_FG_CURRENT: u32 = 0xe9e9e9;
+/// The hovered segment's background: `list.hoverBackground` (listColors.ts, #2A2D2E in the dark
+/// theme), the theme's hover ink for a row of items and the colour the explorer's rows already
+/// hover in. An addition to upstream rather than a quotation of it: `breadcrumbsWidget.ts` `_style`
+/// writes no background for `:hover`, only `breadcrumb.focusForeground` as its colour. The brief for
+/// this surface asks for a hover background, so it takes the theme's own.
+pub(crate) const BREADCRUMB_HOVER: u32 = 0x2a2d2e;
+/// The separator's slot and glyph: `editortitlecontrol.css` gives the `breadcrumbs-below-tabs`
+/// separator a 16px wide, 22px high box, and `codicon.css` sets the icon font at `16px/1`.
+pub(crate) const BREADCRUMB_SEPARATOR_WIDTH: f32 = 16.0;
+pub(crate) const BREADCRUMB_SEPARATOR_SIZE: f32 = 16.0;

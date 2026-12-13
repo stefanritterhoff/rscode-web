@@ -7,6 +7,7 @@ use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod a11y;
 mod contextkey;
+mod breadcrumbs;
 mod diff_view;
 // The page's drop seam: a browser drop cannot become a GPUI event, so the page calls in
 // (`drop.rs`).
@@ -21,6 +22,7 @@ mod keys;
 mod menu;
 mod menubar;
 mod menus;
+mod minimap;
 mod palette;
 mod search_view;
 mod selection;

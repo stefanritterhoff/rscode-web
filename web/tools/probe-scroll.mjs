@@ -33,7 +33,8 @@ import { readPng } from "./png.mjs";
 
 const url = process.argv[2] ?? "http://127.0.0.1:8083/";
 const EDITOR_X = 238;
-const EDITOR_Y = 56;
+/// The editor's first row, under the 22px breadcrumb band (`BreadcrumbsControl.HEIGHT`).
+const EDITOR_Y = 78;
 const LINE_HEIGHT = 20;
 const WIDTH = 1000;
 const HEIGHT = 760;
