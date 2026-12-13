@@ -7,3 +7,7 @@
 /node_modules
 /port/results/raw
 /result
+
+# The p0 spike builds into dist/ (web/tools/build.sh) and is served from the gh-pages branch.
+/web/spike/p0/dist
+/web/spike/p0/Cargo.lock
