@@ -5,6 +5,7 @@ use gpui::prelude::*;
 use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_web::{WebBackendPreference, WebPlatform};
 
+mod diff_view;
 mod editor;
 mod fs;
 mod icons;

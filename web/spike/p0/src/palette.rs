@@ -12,6 +12,8 @@ pub(crate) enum Action {
     Save,
     Reset,
     Open(usize),
+    /// "Compare Active File with Saved": the diff view (`diff_view.rs`).
+    Compare,
 }
 
 pub(crate) struct Palette {
@@ -25,6 +27,11 @@ impl Workbench {
             ("File: Save".to_string(), Action::Save),
             ("File: Reset Workspace".to_string(), Action::Reset),
         ];
+        // fileActions.contribution.ts lists "Compare Active File with Saved" in the File
+        // category; with no tab open there is no file to compare.
+        if self.has_tab() {
+            commands.push(("File: Compare Active File with Saved".to_string(), Action::Compare));
+        }
         for (index, file) in self.files.iter().enumerate() {
             commands.push((format!("Go to File: {}", file.name), Action::Open(index)));
         }
@@ -58,6 +65,9 @@ impl Workbench {
             }
             Action::Open(index) => {
                 self.open(index, cx);
+            }
+            Action::Compare => {
+                self.open_diff(cx);
             }
         }
         self.palette = None;

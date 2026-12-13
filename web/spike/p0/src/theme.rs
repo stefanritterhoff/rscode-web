@@ -26,3 +26,12 @@ pub(crate) const ACCENT: u32 = 0x007acc;
 /// `editorCursor.foreground`: the caret's own colour, Dark+'s #AEAFAD
 /// (src/vs/editor/common/core/editorColorRegistry.ts).
 pub(crate) const CARET: u32 = 0xaeafad;
+/// The diff view's two tints, from the dark theme's `diffEditor.removedLineBackground` and
+/// `diffEditor.insertedLineBackground` (src/vs/platform/theme/common/colors/editorColors.ts:
+/// RGBA(255,0,0,.2) and RGBA(155,185,85,.2)). Upstream draws them translucent over whatever is
+/// behind; the canvas paints opaque rows, so each is composited over `BG` here: a removed row
+/// is 0.8*#1e1e1e + 0.2*(255,0,0) and an added one 0.8*#1e1e1e + 0.2*(155,185,85).
+pub(crate) const DIFF_REMOVED: u32 = 0x4b1818;
+pub(crate) const DIFF_ADDED: u32 = 0x373d29;
+/// The diff view's header band: the file's two sides, above the panes.
+pub(crate) const DIFF_HEADER: f32 = 22.0;

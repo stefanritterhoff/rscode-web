@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 console_error_panic_hook = "0.1"
+# The port's own diff engine (native/crates/diff): a port of editor/common/diff's
+# DefaultLinesDiffComputer, used by the diff view rather than a second differ.
+diff = { path = "../../../native/crates/diff" }
 gpui = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd" }
 gpui_web = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd", default-features = false }
 wasm-bindgen = "0.2"
