@@ -1,8 +1,9 @@
-//! The key handling: every keystroke the workbench acts on, in two sets - the palette's,
-//! while it is open, and the editor's.
+//! The key handling: every keystroke the workbench acts on, in three sets - the palette's and the
+//! find widget's, while they are open, and the editor's.
 
 use gpui::{Context, KeyDownEvent, Window};
 
+use crate::find::Field;
 use crate::palette::Palette;
 use crate::workbench::Workbench;
 
@@ -65,6 +66,77 @@ impl Workbench {
         }
     }
 
+    /// The keys an open find widget owns, the same shape as the palette's: the widget takes every
+    /// keystroke it is given, and one it does not use goes nowhere rather than into the buffer, so
+    /// typing a query cannot type into the file.
+    ///
+    /// The two replace accelerators are VS Code's own: `replaceAll` on Ctrl/Cmd Alt Enter and
+    /// `replaceOne` on Ctrl/Cmd Shift 1, which arrives here as Ctrl/Cmd 1 (see the arm below). Alt+C
+    /// is its `toggleFindCaseSensitive`, Tab moves between the query and the replace input, and the
+    /// widget has no text undo or selection of its own yet, so Ctrl+Z and Ctrl+A reach nothing while
+    /// it is open - Escape first, the way a user leaves the widget.
+    pub(crate) fn on_find_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        let command = modifiers.platform || modifiers.control;
+        match keystroke.key.as_str() {
+            "escape" => self.close_find(cx),
+            "enter" if command && modifiers.alt => self.replace_all(cx),
+            "enter" => self.find_step(!modifiers.shift, cx),
+            // VS Code's `replaceOne` is Ctrl+Shift+1, but gpui_web drops Shift from a symbol
+            // keystroke (`keystroke_modifiers`: a browser reports the shifted character as the key,
+            // and `shift-!` matches no `!` binding), so the keystroke that arrives here is Ctrl+1
+            // and the arm has no Shift to require.
+            "1" if command => self.replace_current(cx),
+            // Ctrl/Cmd F while the widget is open asks for the query input again rather than
+            // opening a second widget.
+            "f" if command => {
+                self.find.field = Field::Query;
+                cx.notify();
+            }
+            "h" if command => self.open_find(true, cx),
+            "c" if modifiers.alt && !command => self.toggle_case(cx),
+            "tab" => {
+                self.find.field = match self.find.field {
+                    Field::Query => Field::Replace,
+                    Field::Replace => Field::Query,
+                };
+                cx.notify();
+            }
+            "backspace" => {
+                self.find.field_mut().pop();
+                self.find_land_origin(cx);
+            }
+            "space" => self.find_type(" ", cx),
+            _ => {
+                // A modified key that no arm above claimed - Ctrl+Z, Ctrl+A, Ctrl+S - is a
+                // shortcut this widget does not have, not a character to type.
+                if command || modifiers.alt {
+                    return;
+                }
+                if let Some(text) = &keystroke.key_char {
+                    let text = text.clone();
+                    self.find_type(&text, cx);
+                }
+            }
+        }
+    }
+
+    /// One typed character into the widget's active input. A query that changed lands on the first
+    /// match at or after where the search started; the replace input edits nothing else.
+    fn find_type(&mut self, text: &str, cx: &mut Context<Self>) {
+        if !self.find.open {
+            return;
+        }
+        let query = self.find.field == Field::Query;
+        self.find.field_mut().push_str(text);
+        if query {
+            self.find_land_origin(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // The workbench owns the keyboard, so the press stops here and the browser is told
         // not to act on it too. gpui_web only calls `prevent_default` for a keystroke whose
@@ -90,6 +162,15 @@ impl Workbench {
         // editing the buffer its own picture was taken from.
         if self.diff.is_some() {
             self.on_diff_key(event, cx);
+            return;
+        }
+
+        // The find widget is the fourth owner of the keyboard, and it comes before the buffer:
+        // typing a query must never type into the file. Only one overlay is ever open -
+        // `open_find`, `open_menu` and `open_diff` close the others - so the order of these
+        // does not decide anything a user can reach.
+        if self.find.open {
+            self.on_find_key(event, cx);
             return;
         }
 
@@ -139,6 +220,13 @@ impl Workbench {
                 });
                 cx.notify();
             }
+            // Ctrl or Cmd F opens the find widget, Ctrl or Cmd H the same widget with its replace
+            // row. Shift is held off F because Ctrl+Shift+F is Find in Files upstream, which this
+            // spike has no surface for.
+            "f" if (modifiers.platform || modifiers.control) && !modifiers.shift => {
+                self.open_find(false, cx);
+            }
+            "h" if modifiers.platform || modifiers.control => self.open_find(true, cx),
             "z" if modifiers.platform || modifiers.control => self.undo(cx),
             _ => {
                 if let Some(text) = &keystroke.key_char {

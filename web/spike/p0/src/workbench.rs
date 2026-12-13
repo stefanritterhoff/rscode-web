@@ -7,6 +7,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::diff_view::DiffView;
 use crate::editor::{Buffer, CaretBlink};
+use crate::find::Find;
 use crate::fs;
 use crate::icons;
 use crate::load_index;
@@ -32,6 +33,9 @@ pub(crate) struct Workbench {
     pub(crate) scroll_top: usize,
     pub(crate) saved: bool,
     pub(crate) palette: Option<Palette>,
+    /// The find widget: the query, its matches and the replace input. It holds the last search
+    /// even while it is off screen, so a closed search is one you can reopen.
+    pub(crate) find: Find,
     /// The one context menu that can be open, and the surface it was opened on.
     pub(crate) menu: Option<Menu>,
     /// Where the last shift-click or shift-arrow left the anchor, if one is
@@ -109,6 +113,7 @@ impl Workbench {
             scroll_top: 0,
             saved: true,
             palette: None,
+            find: Find::closed(),
             menu: None,
             selection: None,
             dragging: false,
@@ -384,6 +389,7 @@ impl Render for Workbench {
             div().id("editor").flex_1().overflow_hidden().bg(rgb(BG)).into_any_element()
         };
         let palette = self.palette_overlay();
+        let find = self.find_overlay(window, cx);
         let menu = self.menu_overlay(cx);
 
         div()
@@ -492,6 +498,7 @@ impl Render for Workbench {
                     .child(fs::describe()),
             )
             .children(palette)
+            .children(find)
             // The context menu is the last child, so it draws over the palette's scrim and
             // over the chrome; only one of the two is ever open.
             .children(menu)

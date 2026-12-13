@@ -7,6 +7,7 @@ use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod diff_view;
 mod editor;
+mod find;
 mod fs;
 mod icons;
 mod keys;

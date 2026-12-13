@@ -35,3 +35,10 @@ pub(crate) const DIFF_REMOVED: u32 = 0x4b1818;
 pub(crate) const DIFF_ADDED: u32 = 0x373d29;
 /// The diff view's header band: the file's two sides, above the panes.
 pub(crate) const DIFF_HEADER: f32 = 22.0;
+/// `editor.findMatchHighlightBackground` - Dark+'s #EA5C00 at 33% - composited onto `BG`, because
+/// this spike paints opaque colours: every match of the find widget that is not the current one.
+/// Orange, so it cannot be mistaken for the selection's blue.
+pub(crate) const FIND_MATCH: u32 = 0x613214;
+/// `editor.findMatchBackground`, the block the search landed on: Dark Modern's #9E6A03. The
+/// brighter of the two oranges, which is how VS Code tells the current match from the rest.
+pub(crate) const FIND_MATCH_CURRENT: u32 = 0x9e6a03;

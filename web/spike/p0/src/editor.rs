@@ -40,6 +40,30 @@ pub(crate) struct Caret {
     pub(crate) hidden: bool,
 }
 
+/// The find widget's paint, as a row needs it: every match in the buffer, and which of them the
+/// search is on. Empty while the widget is closed, which is what draws no highlight at all.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FindPaint<'a> {
+    pub(crate) ranges: &'a [Range<usize>],
+    pub(crate) current: Option<usize>,
+}
+
+/// The find highlight behind one byte of the buffer: the current match first - it is the block
+/// the search landed on - then any other match. Matches are in buffer order, so the second look
+/// is a binary search rather than a walk over every match for every character.
+fn find_background(paint: FindPaint, offset: usize) -> Option<u32> {
+    let current = paint.current.and_then(|index| paint.ranges.get(index));
+    if current.is_some_and(|range| range.contains(&offset)) {
+        return Some(FIND_MATCH_CURRENT);
+    }
+    let at = paint.ranges.partition_point(|range| range.end <= offset);
+    paint
+        .ranges
+        .get(at)
+        .filter(|range| range.contains(&offset))
+        .map(|_| FIND_MATCH)
+}
+
 /// The blink's state: viewCursors.ts `_updateBlinking` restarts it, shown, whenever the cursors
 /// change, so the key is the caret the current interval was started for.
 #[derive(Default)]
@@ -158,6 +182,33 @@ impl Buffer {
     pub(crate) fn insert(&mut self, text: &str) {
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
+    }
+
+    /// Replaces several ranges with `text`, in one pass, leaving the caret at the end of the
+    /// last replacement. The caller's `Workbench::edit` is the undo step, so a Replace All is
+    /// undone by one `revert`. The ranges come from the find widget's own matcher and are in
+    /// buffer order; any that is out of order or not on a character boundary is skipped rather
+    /// than allowed to panic a slice.
+    pub(crate) fn replace_ranges(&mut self, ranges: &[Range<usize>], text: &str) {
+        let mut out = String::with_capacity(self.text.len());
+        let mut at = 0;
+        let mut caret = 0;
+        for range in ranges {
+            if range.start < at
+                || range.end > self.text.len()
+                || !self.text.is_char_boundary(range.start)
+                || !self.text.is_char_boundary(range.end)
+            {
+                continue;
+            }
+            out.push_str(&self.text[at..range.start]);
+            out.push_str(text);
+            at = range.end;
+            caret = out.len();
+        }
+        out.push_str(&self.text[at..]);
+        self.text = out;
+        self.cursor = caret;
     }
 
     pub(crate) fn backspace(&mut self) {
@@ -418,6 +469,7 @@ impl Workbench {
         start: usize,
         caret: Option<Caret>,
         selection: Option<Selection>,
+        find: FindPaint,
         language: syntax::Language,
     ) -> AnyElement {
         let number = div()
@@ -427,9 +479,12 @@ impl Workbench {
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(format!("{}", line + 1));
 
-        // The line is drawn as its syntax spans, with the selection behind the characters it
-        // covers. A span is cut wherever the background starts or stops, so a selected keyword
-        // keeps its own colour. The caret is not painted into these runs: it is the bar below.
+        // The line is drawn as its syntax spans, with the selection and the find widget's matches
+        // behind the characters they cover. A span is cut wherever the background starts or stops,
+        // so a selected keyword keeps its own colour. A find match wins over the selection it sits
+        // in: the match the search landed on is drawn in the find colours, not the selection's
+        // blue, which is how the widget's block stays visible while it is selected. The caret is
+        // not painted into these runs: it is the bar below.
         let spans = syntax::line_spans(text, language);
         let kinds: Vec<syntax::Kind> = spans
             .iter()
@@ -444,7 +499,7 @@ impl Workbench {
         for (index, (offset_in_line, character)) in text.char_indices().enumerate() {
             let offset = start + offset_in_line;
             let selected = selection.is_some_and(|selection| selection.covers(offset));
-            let background = selected.then_some(BG_SELECTED);
+            let background = find_background(find, offset).or_else(|| selected.then_some(BG_SELECTED));
             let kind = kinds.get(index).copied().unwrap_or(syntax::Kind::Plain);
             if !run.is_empty() && (kind != run_kind || background != run_background) {
                 push_run(
@@ -526,11 +581,18 @@ impl Workbench {
             advance: advance(window),
             hidden: self.caret_blink.hidden,
         };
+        // The find widget's matches, read once for the whole frame: a row asks for its own bytes'
+        // background and nothing recomputes the search per row.
+        let ranges = self.find_ranges();
+        let find = FindPaint {
+            current: self.find.open.then(|| self.find.index(ranges.len())),
+            ranges: &ranges,
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut start = self.buffer().line_start(first);
         for line in first..last {
             let on_line = (line == cursor_line).then_some(grid);
-            rows.push(self.line_row(line, &lines[line], start, on_line, selection, language));
+            rows.push(self.line_row(line, &lines[line], start, on_line, selection, find, language));
             start += lines[line].len() + 1;
         }
 
