@@ -12,6 +12,7 @@
 //! which is what `blink` uses; the 20 alternating iterations in viewCursors.css belong to the
 //! smooth, phase and expand animations, which this port does not draw).
 
+use std::cell::RefCell;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -20,6 +21,7 @@ use gpui::{
     AnyElement, Context, HighlightStyle, MouseButton, Point, StyledText, Task, Window, div, font,
     px, rgb,
 };
+use wasm_bindgen::prelude::*;
 
 use crate::save_text;
 use crate::selection;
@@ -30,6 +32,14 @@ use crate::workbench::Workbench;
 
 /// viewCursors.ts `BLINK_INTERVAL`: the flat blink toggles the caret every 500ms.
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
+
+/// The two measurements `editor.fontSize` moves: the size of the text, and the height of the row
+/// it sits in, which `editor.lineHeight: 0` derives from the size.
+#[derive(Clone, Copy)]
+pub(crate) struct Metrics {
+    pub(crate) font_size: f32,
+    pub(crate) line_height: f32,
+}
 
 /// The caret as one row draws it: which column of the character grid, how wide a cell is, and
 /// whether the blink has it hidden this frame.
@@ -75,15 +85,110 @@ pub(crate) struct CaretBlink {
     pub(crate) task: Option<Task<()>>,
 }
 
-/// The width of one character cell: the advance of the editor font at the editor's size. A click
-/// divides by this and the caret multiplies by it, so the bar lands on the cell the click named.
-fn advance(window: &Window) -> f32 {
+/// The width of one character cell: the advance of the editor font at `editor.fontSize`. A click
+/// divides by this and the caret multiplies by it, so the bar lands on the cell the click named -
+/// and both read the size the settings name, so a bigger font moves neither of them off.
+fn advance(window: &Window, font_size: f32) -> f32 {
     let text_system = window.text_system();
     text_system
-        .em_width(text_system.resolve_font(&font("Lilex")), px(FONT_SIZE))
+        .em_width(text_system.resolve_font(&font("Lilex")), px(font_size))
         .map(|width| width.as_f32())
-        .unwrap_or(FONT_SIZE * 0.6)
+        .unwrap_or(font_size * 0.6)
         .max(1.0)
+}
+
+/// One visual row of a logical line, and its text: `editor.wordWrap` turns one line into several
+/// rows, and every offset here is a byte offset into the line so the caret, the selection and the
+/// find widget's matches address the same bytes whether a line is wrapped or not.
+///
+/// The wrap is greedy at a space, with a hard break for a run that has none, which is what
+/// `editor.wordWrap: "on"` does at the editor's width. The width is in character cells rather
+/// than pixels because the editor font is monospace: one cell is one advance, which is the same
+/// measurement the caret uses.
+fn wrap_line(text: &str, width: usize) -> Vec<(usize, &str)> {
+    let characters: Vec<(usize, char)> = text.char_indices().collect();
+    if characters.len() <= width {
+        return vec![(0, text)];
+    }
+    let mut rows = Vec::new();
+    let mut start = 0;
+    let mut space: Option<usize> = None;
+    let mut at = 0;
+    while at < characters.len() {
+        if at - start == width {
+            let end = match space {
+                Some(end) if end > start => end,
+                _ => at,
+            };
+            let from = characters[start].0;
+            let to = characters.get(end).map(|(offset, _)| *offset).unwrap_or(text.len());
+            rows.push((from, &text[from..to]));
+            start = end;
+            space = None;
+            continue;
+        }
+        if characters[at].1 == ' ' {
+            space = Some(at + 1);
+        }
+        at += 1;
+    }
+    if start < characters.len() {
+        let from = characters[start].0;
+        rows.push((from, &text[from..]));
+    }
+    rows
+}
+
+/// Which of a line's visual rows a column lands on, and the column within it. The caret is at the
+/// end of the row it starts in, which is where VS Code leaves it at a wrap point.
+fn row_of(rows: &[(usize, &str)], column: usize) -> (usize, usize) {
+    let mut before = 0;
+    for (index, (_, text)) in rows.iter().enumerate() {
+        let count = text.chars().count();
+        if column <= before + count || index + 1 == rows.len() {
+            return (index, column.saturating_sub(before));
+        }
+        before += count;
+    }
+    (0, column)
+}
+
+// The editor's own seam: the rows it laid out this frame, so a probe can see what word wrap did
+// to a long line without guessing from pixels. `inline_js` for the reason `fs.rs` gives.
+#[wasm_bindgen(inline_js = r#"
+export function rscodePublishRows(json) { globalThis.__rscodeRows = JSON.parse(json); }
+"#)]
+unsafe extern "C" {
+    #[wasm_bindgen(js_name = rscodePublishRows)]
+    fn rscode_publish_rows(json: &str);
+}
+
+thread_local! {
+    /// The last payload handed to the page, so a frame that changed nothing does not cross into
+    /// JavaScript.
+    static PUBLISHED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Mirrors the editor's row layout into `globalThis.__rscodeRows`: the height of a row, whether
+/// the lines wrap, and how many visual rows each visible line took. `first` is the logical line
+/// the layout starts at, so row `n` of the list is line `first + n`.
+fn publish(payload: String) {
+    let changed = PUBLISHED.with(|last| {
+        let mut last = last.borrow_mut();
+        if last.as_deref() == Some(payload.as_str()) {
+            return false;
+        }
+        *last = Some(payload.clone());
+        true
+    });
+    if changed {
+        rscode_publish_rows(&payload);
+    }
+}
+
+/// No editor on screen - a preferences editor, the diff view or no tab at all took its place.
+pub(crate) fn publish_hidden() {
+    publish("null".to_string());
 }
 
 /// Appends a syntax span to the line's text and, unless it is plain, its run: the span's
@@ -422,15 +527,56 @@ impl Workbench {
     /// The line and column a point names. The x is measured from the text's own left edge, the
     /// line-number column's width, which is where the character grid starts and where the caret
     /// bar is placed: the two have to agree, or a click names a column the pointer is not in.
+    ///
+    /// The y is a visual row, so with `editor.wordWrap` on one row is a part of a line rather than
+    /// a whole one: the rows are walked line by line until the one the pointer is in is found.
     pub(crate) fn caret_from_point(&self, point: Point<gpui::Pixels>, window: &Window) -> (usize, usize) {
-        let advance = advance(window);
+        let advance = advance(window, self.config.font_size());
+        let line_height = self.config.line_height();
+        let width = self.wrap_width(window, advance);
         let y = point.y.as_f32() - EDITOR_Y;
         let x = point.x.as_f32() - EDITOR_X - GUTTER_NUMBER_WIDTH;
-        let visible_line = (y / LINE_HEIGHT).floor().max(0.0) as usize;
-        let last_line = self.buffer().text.split('\n').count().saturating_sub(1);
-        let line = (self.scroll_top + visible_line).min(last_line);
-        let column = (x / advance).round().max(0.0) as usize;
-        (line, column)
+        let row = (y / line_height).floor().max(0.0) as usize;
+        let cells = (x / advance).round().max(0.0) as usize;
+        let lines: Vec<&str> = self.buffer().text.split('\n').collect();
+        let last = lines.len().saturating_sub(1);
+        let mut at = 0;
+        for line in self.scroll_top.min(last)..=last {
+            let rows = wrap_line(lines[line], width);
+            if at + rows.len() > row {
+                let (start, text) = rows[row - at];
+                let before = lines[line][..start].chars().count();
+                return (line, before + cells.min(text.chars().count()));
+            }
+            at += rows.len();
+        }
+        // Past the last row on screen: the end of the last line, which the caret's own `set_caret`
+        // clamps to the line's length anyway.
+        (last, lines[last].chars().count())
+    }
+
+    /// How many character cells a wrapped line may take: the editor's own width less the
+    /// line-number column, in advances. `None` while `editor.wordWrap` is off, which draws every
+    /// line as one row however long it is.
+    pub(crate) fn wrap_width(&self, window: &Window, advance: f32) -> usize {
+        if !self.config.word_wrap() {
+            return usize::MAX;
+        }
+        let pixels = window.bounds().size.width.as_f32() - EDITOR_X - GUTTER_NUMBER_WIDTH;
+        ((pixels / advance).floor() as usize).max(1)
+    }
+
+    /// The visual rows the lines of `from..to` take, which is how the editor knows whether the
+    /// caret's line is inside the window when a line can be several rows tall.
+    fn row_offset(&self, window: &Window, from: usize, to: usize) -> usize {
+        if to <= from {
+            return 0;
+        }
+        let width = self.wrap_width(window, advance(window, self.config.font_size()));
+        let lines: Vec<&str> = self.buffer().text.split('\n').collect();
+        (from..to.min(lines.len()))
+            .map(|line| wrap_line(lines[line], width).len())
+            .sum()
     }
 
     pub(crate) fn set_caret(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
@@ -449,6 +595,12 @@ impl Workbench {
     /// viewCursors.ts `_updateBlinking` for the flat blink: a cursor that changed is shown again
     /// and its 500ms interval started over. The task toggles `hidden` and asks for a frame.
     fn blink_caret(&mut self, caret: usize, cx: &mut Context<Self>) {
+        // `editor.cursorBlinking: "solid"` draws the bar and never hides it, so the task that
+        // toggled it is dropped - and a dropped `Task` is a cancelled one.
+        if !self.config.blink() {
+            self.caret_blink = CaretBlink::default();
+            return;
+        }
         if self.caret_blink.key == Some(caret) {
             return;
         }
@@ -466,11 +618,16 @@ impl Workbench {
         }));
     }
 
-    pub(crate) fn visible_lines(&self, window: &Window) -> usize {
-        (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / LINE_HEIGHT).floor() as usize)
+    /// The rows the window holds, at the height `editor.fontSize` gives a row.
+    pub(crate) fn visible_rows(&self, window: &Window, line_height: f32) -> usize {
+        (((window.bounds().size.height.as_f32() - CHROME_HEIGHT) / line_height).floor() as usize)
             .max(4)
     }
 
+    /// One drawn row: a line of the buffer, or one visual row of it when `editor.wordWrap` split
+    /// the line up. `start` is the byte offset of `text` in the buffer, so the selection and the
+    /// find widget's matches land on the same bytes whether the line is wrapped or not.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn line_row(
         &self,
         line: usize,
@@ -480,13 +637,17 @@ impl Workbench {
         selection: Option<Selection>,
         find: FindPaint,
         language: syntax::Language,
+        metrics: Metrics,
+        numbered: bool,
     ) -> AnyElement {
+        // The number is drawn once per logical line, on its first visual row - VS Code leaves the
+        // gutter blank beside a wrapped continuation.
         let number = div()
             .w(px(GUTTER_NUMBER_WIDTH))
             .flex_shrink_0()
             .pr_3()
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
-            .child(format!("{}", line + 1));
+            .child(if numbered { format!("{}", line + 1) } else { String::new() });
 
         // The line is drawn as its syntax spans, with the selection and the find widget's matches
         // behind the characters they cover. A span is cut wherever the background starts or stops,
@@ -547,7 +708,7 @@ impl Workbench {
                 .top_0()
                 .left(px(left))
                 .w(px(CARET_WIDTH))
-                .h(px(LINE_HEIGHT))
+                .h(px(metrics.line_height))
                 .bg(rgb(CARET))
                 .opacity(if caret.hidden { 0. } else { 1. })
                 .into_any_element()
@@ -555,10 +716,10 @@ impl Workbench {
 
         div()
             .relative()
-            .h(px(LINE_HEIGHT))
+            .h(px(metrics.line_height))
             .flex()
             .items_center()
-            .text_xs()
+            .text_size(px(metrics.font_size))
             .text_color(rgb(FG))
             .child(number)
             .child(
@@ -571,25 +732,27 @@ impl Workbench {
     }
 
     pub(crate) fn editor(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let visible = self.visible_lines(window);
+        let metrics = Metrics {
+            font_size: self.config.font_size(),
+            line_height: self.config.line_height(),
+        };
+        let advance = advance(window, metrics.font_size);
+        let width = self.wrap_width(window, advance);
+        let visible = self.visible_rows(window, metrics.line_height);
         let (cursor_line, cursor_column) = self.buffer().line_column();
         self.blink_caret(self.buffer().cursor, cx);
+        // Scrolling follows the caret, in visual rows: with `editor.wordWrap` on a line can take
+        // several of them, so a logical line count does not say whether the caret is on screen.
         if cursor_line < self.scroll_top {
             self.scroll_top = cursor_line;
-        } else if cursor_line >= self.scroll_top + visible {
-            self.scroll_top = cursor_line + 1 - visible;
+        } else if self.row_offset(window, self.scroll_top, cursor_line) >= visible {
+            self.scroll_top = cursor_line;
         }
 
         let language = self.buffer().syntax();
         let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
         let first = self.scroll_top.min(lines.len().saturating_sub(1));
-        let last = (first + visible).min(lines.len());
         let selection = self.selection;
-        let grid = Caret {
-            column: cursor_column,
-            advance: advance(window),
-            hidden: self.caret_blink.hidden,
-        };
         // The find widget's matches, read once for the whole frame: a row asks for its own bytes'
         // background and nothing recomputes the search per row.
         let ranges = self.find_ranges();
@@ -598,12 +761,53 @@ impl Workbench {
             ranges: &ranges,
         };
         let mut rows: Vec<AnyElement> = Vec::new();
+        let mut counts: Vec<usize> = Vec::new();
         let mut start = self.buffer().line_start(first);
-        for line in first..last {
-            let on_line = (line == cursor_line).then_some(grid);
-            rows.push(self.line_row(line, &lines[line], start, on_line, selection, find, language));
+        let mut used = 0;
+        for line in first..lines.len() {
+            // The first line is drawn even when it takes more rows than the window holds: an
+            // editor with no row at all is not a scroll position anyone asked for.
+            if used >= visible && line > first {
+                break;
+            }
+            let wrapped = wrap_line(&lines[line], width);
+            counts.push(wrapped.len());
+            // The caret is drawn on the one row its column falls in, and on no other.
+            let caret_row = (line == cursor_line).then(|| row_of(&wrapped, cursor_column));
+            for (index, (offset, text)) in wrapped.iter().enumerate() {
+                let caret = caret_row
+                    .filter(|(row, _)| *row == index)
+                    .map(|(_, column)| Caret {
+                        column,
+                        advance,
+                        hidden: self.caret_blink.hidden,
+                    });
+                rows.push(self.line_row(
+                    line,
+                    text,
+                    start + offset,
+                    caret,
+                    selection,
+                    find,
+                    language,
+                    metrics,
+                    index == 0,
+                ));
+            }
+            used += wrapped.len();
             start += lines[line].len() + 1;
         }
+        publish(format!(
+            "{{\"lineHeight\":{},\"fontSize\":{},\"wrap\":{},\"first\":{first},\"rows\":[{}]}}",
+            metrics.line_height,
+            metrics.font_size,
+            self.config.word_wrap(),
+            counts
+                .iter()
+                .map(|count| count.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
 
         div()
             .id("editor")

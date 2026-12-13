@@ -1,10 +1,19 @@
-//! The key handling: every keystroke the workbench acts on, in three sets - the palette's and the
-//! find widget's, while they are open, and the editor's.
+//! The key handling: one keystroke in, one owner out.
+//!
+//! The workbench owns the keyboard, and what a keystroke means is the registry's answer
+//! (`keybindings.rs`), not a `match` arm's: `keys` holds only the order in which the surfaces are
+//! offered it. The quick input comes first and takes every keystroke while it is open - VS Code's
+//! quick pick has the focus, so nothing behind it runs, which is why a palette's Ctrl+F is not the
+//! find widget's. Then a workbench command - save, the palette, find, the preferences editors -
+//! runs from whichever surface has the keyboard, which is what makes a rebound key rebound
+//! everywhere. Everything else is offered in turn: the menu, the settings editor, the keybindings
+//! editor, the diff view, the find widget, and finally the editor, whose editing commands and
+//! typed characters are the registry's too.
 
 use gpui::{Context, KeyDownEvent, Window};
 
 use crate::find::Field;
-use crate::palette::Mode;
+use crate::keybindings::Resolution;
 use crate::workbench::Workbench;
 
 impl Workbench {
@@ -127,6 +136,29 @@ impl Workbench {
         // after a menu had already run the row.
         cx.stop_propagation();
 
+        // An open quick input owns the keyboard before the registry sees the keystroke: VS Code's
+        // quick pick has the focus, so a palette's Ctrl+F is not the find widget's and its Ctrl+S
+        // is not a save. Every key it is given is the input's, and one it does not use is a
+        // shortcut it does not have.
+        if self.palette.is_some() {
+            self.on_palette_key(event, cx);
+            return;
+        }
+
+        // Resolved once, so the surfaces below all see the same answer - and so a chord's first
+        // half is one keystroke, not two lookups.
+        let resolution = self.keymap.press(&event.keystroke);
+        if let Resolution::Command(command) = resolution {
+            if command.workbench() {
+                self.perform(command, cx);
+                return;
+            }
+        } else if resolution == Resolution::Chord {
+            // Ctrl+K on its way to Ctrl+K Ctrl+S: swallowed, so it types nothing and no widget
+            // reads it as a character.
+            return;
+        }
+
         // An open menu owns the keyboard, the way the palette does: nothing it does not use
         // reaches the buffer.
         if self.menu.is_some() {
@@ -134,8 +166,15 @@ impl Workbench {
             return;
         }
 
-        if self.palette.is_some() {
-            self.on_palette_key(event, cx);
+        // The two preferences editors come next: the settings editor and the keybindings editor
+        // each take every keystroke, and neither edits a buffer.
+        if self.settings_view.is_some() {
+            self.on_settings_key(event, cx);
+            return;
+        }
+
+        if self.keyboard_view.is_some() {
+            self.on_keyboard_key(event, cx);
             return;
         }
 
@@ -146,7 +185,7 @@ impl Workbench {
             return;
         }
 
-        // The find widget is the fourth owner of the keyboard, and it comes before the buffer:
+        // The find widget is the next owner of the keyboard, and it comes before the buffer:
         // typing a query must never type into the file. Only one overlay is ever open -
         // `open_find`, `open_menu` and `open_diff` close the others - so the order of these
         // does not decide anything a user can reach.
@@ -155,68 +194,22 @@ impl Workbench {
             return;
         }
 
-        // Ctrl or Cmd with Shift and P is the command palette and Ctrl or Cmd P the same input
-        // with no prefix, which lists the folder's files - VS Code's two doors. They are answered
-        // before the guard below, because an empty workbench still opens its quick input in VS
-        // Code, and the palette is how a file comes back after Close All.
-        let mods = &event.keystroke.modifiers;
-        if (mods.platform || mods.control) && event.keystroke.key == "p" {
-            let mode = if mods.shift { Mode::Commands } else { Mode::Files };
-            self.open_palette(mode, cx);
-            return;
-        }
-
-        // No tab open: an empty editor takes no edit and has no buffer to save. Ctrl+W with
-        // nothing to close is a no-op, the way VS Code's is.
+        // No tab open: an empty editor takes no edit and has no buffer to save.
         if !self.has_tab() {
             return;
         }
 
-        let keystroke = &event.keystroke;
-        let modifiers = keystroke.modifiers;
-        let extend = modifiers.shift;
-        match keystroke.key.as_str() {
-            "backspace" => self.erase(cx, |buffer| buffer.backspace()),
-            "delete" => self.erase(cx, |buffer| buffer.delete()),
-            "left" => self.move_caret(cx, extend, |buffer| buffer.step(false)),
-            "right" => self.move_caret(cx, extend, |buffer| buffer.step(true)),
-            "up" => self.move_caret(cx, extend, |buffer| buffer.move_line(false)),
-            "down" => self.move_caret(cx, extend, |buffer| buffer.move_line(true)),
-            "home" => self.move_caret(cx, extend, |buffer| buffer.home()),
-            "end" => self.move_caret(cx, extend, |buffer| buffer.end()),
-            "enter" => self.replace(cx, "\n"),
-            "tab" => self.replace(cx, "    "),
-            "space" => self.replace(cx, " "),
-            "c" if modifiers.platform || modifiers.control => self.clip(cx, false),
-            "a" if modifiers.platform || modifiers.control => self.select_all(cx),
-            "x" if modifiers.platform || modifiers.control => self.clip(cx, true),
-            "v" if modifiers.platform || modifiers.control => self.paste(cx),
-            "s" if modifiers.platform || modifiers.control => self.save(cx),
-            // Ctrl or Cmd W closes the active tab. The browser claims this shortcut when the
-            // page is a tab of its own, so there it closes the browser's tab instead: the X
-            // on the tab is the affordance that always works.
-            "w" if modifiers.platform || modifiers.control => {
-                let index = self.active;
-                self.close(index, cx);
-            }
-            // Ctrl or Cmd with Shift and D: "Compare Active File with Saved", the diff view.
-            "d" if (modifiers.platform || modifiers.control) && modifiers.shift => self.open_diff(cx),
-            // Ctrl or Cmd F opens the find widget, Ctrl or Cmd H the same widget with its replace
-            // row. Shift is held off F because Ctrl+Shift+F is Find in Files upstream, which this
-            // spike has no surface for.
-            "f" if (modifiers.platform || modifiers.control) && !modifiers.shift => {
-                self.open_find(false, cx);
-            }
-            "h" if modifiers.platform || modifiers.control => self.open_find(true, cx),
-            "z" if modifiers.platform || modifiers.control => self.undo(cx),
-            _ => {
-                if let Some(text) = &keystroke.key_char {
-                    if !modifiers.control && !modifiers.platform {
-                        let text = text.clone();
-                        self.replace(cx, &text);
-                    }
-                }
-            }
+        // The editor's own commands, by id, and a typed character when the table named nothing.
+        if let Resolution::Command(command) = resolution {
+            self.run_editor_command(command, event, cx);
+            return;
+        }
+        // A keystroke with no binding is a character the keyboard produced - unless a modifier
+        // says it was a shortcut this table does not have, which types nothing rather than the
+        // letter under the finger.
+        let modifiers = event.keystroke.modifiers;
+        if !modifiers.control && !modifiers.platform && !modifiers.alt {
+            self.type_keystroke(event, cx);
         }
     }
 }

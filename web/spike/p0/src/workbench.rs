@@ -10,12 +10,14 @@ use crate::editor::{Buffer, CaretBlink};
 use crate::find::Find;
 use crate::fs;
 use crate::icons;
+use crate::keybindings::{Keymap, ShortcutsView};
 use crate::load_index;
 use crate::load_text;
 use crate::menu::{Menu, Target};
 use crate::palette::Palette;
 use crate::save_index;
 use crate::selection::Selection;
+use crate::settings::{Settings, SettingsView};
 use crate::theme::*;
 
 pub(crate) struct Workbench {
@@ -52,6 +54,16 @@ pub(crate) struct Workbench {
     /// The diff view, while "Compare Active File with Saved" is open: the comparison it drew
     /// and the rows both panes are aligned to. Escape closes it (`diff_view.rs`).
     pub(crate) diff: Option<DiffView>,
+    /// The typed settings registry and the values `settings.json` set - what the editor's font
+    /// size, tab size, word wrap and caret blinking, and the find widget's loop, read every frame.
+    pub(crate) config: Settings,
+    /// Keystroke to command (`keybindings.rs`), with the user's `keybindings.json` resolved over
+    /// the defaults. The only path from a key press to a command.
+    pub(crate) keymap: Keymap,
+    /// The settings editor, while it is open. It takes the editor's column, like the diff view.
+    pub(crate) settings_view: Option<SettingsView>,
+    /// The keybindings editor, likewise.
+    pub(crate) keyboard_view: Option<ShortcutsView>,
 }
 
 // The probe's seam, and the only reason it exists: the workbench draws on one canvas, so a
@@ -108,6 +120,10 @@ impl Workbench {
                 defaults
             }
         };
+        // The two configuration files live in the open folder, so a reload reads them through the
+        // same `fs` seam every other file comes through.
+        let config = Settings::load(load_text(crate::settings::FILE).as_deref());
+        let keymap = Keymap::load(load_text(crate::keybindings::FILE).as_deref());
         let workbench = Self {
             open: vec![true; files.len()],
             files,
@@ -123,6 +139,10 @@ impl Workbench {
             dragging: false,
             caret_blink: CaretBlink::default(),
             diff: None,
+            config,
+            keymap,
+            settings_view: None,
+            keyboard_view: None,
         };
         workbench.publish_tabs();
         workbench
@@ -382,14 +402,29 @@ impl Render for Workbench {
         // The diff seam follows the view: the comparison while it is open, null while it is
         // closed - published here, not where the view draws, so closing it is published too.
         crate::diff_view::publish(self.diff.as_ref(), self.scroll_top, window);
+        // The two configuration seams are published on every frame for the same reason: the
+        // settings in force and the bindings in force outlive the editors that show them.
+        crate::settings::publish(&self.config, self.settings_view.as_ref());
+        crate::keybindings::publish(&self.keymap, self.keyboard_view.as_ref());
 
         // The diff view takes the editor's place while it is open, on the same column, so the
         // tab strip, the explorer and the status bar stay where they are.
-        let editor = if self.diff.is_some() {
+        // The two editors of the preferences take the editor's column, the way the diff view
+        // does: the tabs, the explorer and the status bar stay where they are. Only one of the
+        // four is ever open - each `open_*` closes the others.
+        let editor = if self.settings_view.is_some() {
+            crate::editor::publish_hidden();
+            self.settings_editor(window, cx)
+        } else if self.keyboard_view.is_some() {
+            crate::editor::publish_hidden();
+            self.keyboard_editor(window)
+        } else if self.diff.is_some() {
+            crate::editor::publish_hidden();
             self.diff_view(window)
         } else if self.has_tab() {
             self.editor(window, cx)
         } else {
+            crate::editor::publish_hidden();
             div().id("editor").flex_1().overflow_hidden().bg(rgb(BG)).into_any_element()
         };
         let palette = self.palette_overlay(cx);
