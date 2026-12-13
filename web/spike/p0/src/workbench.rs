@@ -410,6 +410,11 @@ impl Render for Workbench {
         // settings in force and the bindings in force outlive the editors that show them.
         crate::settings::publish(&self.config, self.settings_view.as_ref());
         crate::keybindings::publish(&self.keymap, self.keyboard_view.as_ref());
+        // The accessible mirror of the document, and the announcements that go with it: what a
+        // screen reader gets instead of the canvas (`a11y.rs`). Published here rather than where
+        // the editor draws, so a closed tab and the views that take the editor's column say "no
+        // editor" instead of leaving the last file's text in the accessibility tree.
+        crate::a11y::publish(self);
 
         // The diff view takes the editor's place while it is open, on the same column, so the
         // tab strip, the explorer and the status bar stay where they are.

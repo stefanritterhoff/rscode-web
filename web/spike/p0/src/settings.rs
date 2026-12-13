@@ -126,6 +126,10 @@ const WRAP: &[&str] = &["off", "on"];
 /// `multipleSelections` and `always`; the selection is single-valued in this editor, so the
 /// answers that can differ are `never` and `always`.
 const SEED: &[&str] = &["never", "always"];
+/// `editor.accessibilitySupport`'s three answers, unchanged: `auto` asks the platform whether a
+/// screen reader is attached, `on` optimises for one and `off` assumes there is none. A browser has
+/// no detection API, so `auto` - the default - reads as `off` here (`a11y.rs` says why).
+const SUPPORT: &[&str] = &["auto", "on", "off"];
 
 /// The registry, in the order the settings editor lists it. Ids, kinds, bounds, defaults and
 /// descriptions are copied from `core-settings.json`, whose comments name the upstream file each
@@ -172,6 +176,13 @@ pub(crate) const ENTRIES: &[Entry] = &[
         kind: Kind::Choice(SEED),
         default: Default::Choice("always"),
         description: "Controls whether the search string in the Find Widget is seeded from the editor selection.",
+    },
+    Entry {
+        id: "editor.accessibilitySupport",
+        scope: Scope::Resource,
+        kind: Kind::Choice(SUPPORT),
+        default: Default::Choice("auto"),
+        description: "Controls if the UI should run in a mode where it is optimized for screen readers.",
     },
 ];
 
@@ -312,6 +323,21 @@ impl Settings {
     pub(crate) fn seed_from_selection(&self) -> bool {
         self.text("editor.find.seedSearchStringFromSelection") == "always"
     }
+
+    /// `AccessibilityService.isScreenReaderOptimized` (`platform/accessibility/browser/
+    /// accessibilityService.ts`): "on", or "auto" with a screen reader the platform detected.
+    /// A browser has no such detection - upstream's `_accessibilitySupport` stays `Unknown` there -
+    /// so "auto", the default, reads as off and screen reader optimised mode is something the user
+    /// turns on, with `editor.action.toggleScreenReaderAccessibilityMode` or by editing this.
+    pub(crate) fn screen_reader(&self) -> bool {
+        self.text("editor.accessibilitySupport") == "on"
+    }
+}
+
+/// The index of the entry an id names, `None` for an id the registry does not hold: what
+/// `Settings::at` panics on, for a caller that is not a `const` table's own row.
+pub(crate) fn index(id: &str) -> Option<usize> {
+    ENTRIES.iter().position(|entry| entry.id == id)
 }
 
 /// The settings editor: the filter, the entry the keys act on, and whether they edit the filter

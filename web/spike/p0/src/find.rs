@@ -508,7 +508,13 @@ impl Workbench {
             return None;
         }
         let find = &self.find;
-        let count = find.ranges(&self.buffer().text).len();
+        let text = &self.buffer().text;
+        let ranges = find.ranges(text);
+        let count = ranges.len();
+        // The count is already here for the widget's own "n of m", so the announcement a screen
+        // reader hears when a search lands costs no second scan (`a11y.rs`,
+        // `findWidget.ts` `_getAriaLabel`).
+        crate::a11y::announce_find(find, count, &ranges, text);
         let left = (window.bounds().size.width.as_f32() - RIGHT - WIDTH).max(0.0);
 
         let query_row = div()
