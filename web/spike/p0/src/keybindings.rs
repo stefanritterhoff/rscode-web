@@ -97,6 +97,9 @@ pub(crate) enum Command {
     CloseEditor,
     OpenSettings,
     OpenKeybindings,
+    /// `editor.action.toggleScreenReaderAccessibilityMode`: flips `editor.accessibilitySupport`
+    /// between `off` and `on`, which is what makes the accessible mirror (`a11y.rs`) a tab stop.
+    ToggleScreenReader,
 }
 
 impl Command {
@@ -144,6 +147,7 @@ impl Command {
             Command::CloseEditor => "workbench.action.closeActiveEditor",
             Command::OpenSettings => "workbench.action.openSettings",
             Command::OpenKeybindings => "workbench.action.openGlobalKeybindings",
+            Command::ToggleScreenReader => "editor.action.toggleScreenReaderAccessibilityMode",
         }
     }
 
@@ -192,6 +196,7 @@ impl Command {
             "workbench.action.closeActiveEditor" => Command::CloseEditor,
             "workbench.action.openSettings" => Command::OpenSettings,
             "workbench.action.openGlobalKeybindings" => Command::OpenKeybindings,
+            "editor.action.toggleScreenReaderAccessibilityMode" => Command::ToggleScreenReader,
             _ => return None,
         };
         Some(command)
@@ -213,6 +218,7 @@ impl Command {
                 | Command::CloseEditor
                 | Command::OpenSettings
                 | Command::OpenKeybindings
+                | Command::ToggleScreenReader
         )
     }
 }
@@ -284,6 +290,10 @@ const DEFAULTS: &[(&str, Command)] = &[
     // `probe-diff` has driven Ctrl/Cmd+Shift+D since the diff view landed, so it stays bound as
     // well as upstream's chord.
     ("ctrl-shift-d", Command::CompareSaved),
+    // `editor.action.toggleScreenReaderAccessibilityMode`, bound by
+    // workbench/contrib/codeEditor/browser/accessibility/accessibility.ts to Alt+Shift+F1 (and, on
+    // Linux, Alt+Shift+F4, where the window manager has not taken it).
+    ("alt-shift-f1", Command::ToggleScreenReader),
 ];
 
 /// What one keystroke did: ran a command, started a chord, or matched nothing.
@@ -668,6 +678,9 @@ impl Workbench {
             }
             Command::OpenSettings => self.open_settings(cx),
             Command::OpenKeybindings => self.open_keyboard(cx),
+            // The accessible mirror's mode, which the settings registry also holds: the command
+            // is the keyboard's door to it, exactly as upstream's is.
+            Command::ToggleScreenReader => self.toggle_screen_reader(cx),
             // The editing commands are the editor's, and `keys.rs` runs them there.
             _ => {}
         }

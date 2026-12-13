@@ -3,9 +3,9 @@
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when a crate's pass/fail changed, which is what a CI job runs; the blocker column is informational, because which dependency cargo reports first depends on build order, so it is regenerated but never compared.
 
 <!-- headline:begin -->
-- editor capabilities in a browser tab: **98%** (98 of 100 points)
+- editor capabilities in a browser tab: **100%** (100 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,717,283 bytes, 4,690,672 bytes gzipped
+- page weight after `wasm-bindgen`: 15,723,679 bytes, 4,695,054 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -31,8 +31,8 @@ The capability table is the one part a script cannot decide: the points are a ju
 | menus and context menus | 4 | one popup in `menu.rs`, opened by a right click on a tab (Close, Close Others, Close All), an explorer row (Open, Close) and the editor body (Cut, Copy, Paste, Select All, Undo, Redo); Up/Down/Enter run a row, Escape or a click elsewhere closes it; Redo is greyed, the undo stack has no redo half | 4 |
 | diff editor | 2 | two panes in the editor's own column, the saved text left and the buffer right, line numbers on both and the rows aligned by the hunks of `native/crates/diff` (the port's `DefaultLinesDiffComputer`), removed lines tinted left and added right; File: Compare Active File with Saved in the palette and Ctrl/Cmd+Shift+D open it, Escape closes it; a read-only snapshot of the buffer against the text the page has stored, with no intra-line emphasis and no moved-line blocks | 2 |
 | status bar | 2 | file, position, length, language, store | 2 |
-| accessibility | 2 | none: a canvas has no tree to read | 0 |
-| **total** | **100** | | **98** |
+| accessibility | 2 | `a11y.rs`: the canvas keeps its pixels and the document is mirrored for assistive technology, the shape upstream's editor uses - a textarea over the editor's text area, invisible and `pointer-events: none` so the mouse and the keyboard stay the canvas's, with `role="textbox"`, `aria-multiline`, `aria-roledescription="editor"`, an `aria-label` naming the file and an `aria-describedby` reading "Line x, Column y", holding the active buffer's text character for character with the selection and the caret as real DOM state (`selectionStart`/`selectionEnd`), so a screen reader gets the file's text, its selection and its caret; announcements through `aria.ts`'s two containers - polite for a caret that moved and a file that came forward, `role="alert"` for a find that landed - worded as upstream words them ("Line 3, Column 5", "buffer.rs, Line 1, Column 1", "3 of 12 found for 'fn', at 7:9"); `editor.accessibilitySupport` in `settings.rs` with upstream's `auto`/`on`/`off`, and `editor.action.toggleScreenReaderAccessibilityMode` on Alt+Shift+F1, which with the mode on makes the mirror a tab stop and forwards its keystrokes to the editor, while the default leaves it out of the tab order. What it cannot do: only the editor's document is in the tree - the tab strip, the explorer, the status bar, the palette, the find widget, the menus, the diff view and the settings editor are still pixels, so a screen reader user can read, edit and navigate the file that is open but cannot pick another one, and a browser has no screen reader detection, so `auto` reads as off and the mode is turned on by hand; the mirror is a second copy of the document in the page's memory. | 2 |
+| **total** | **100** | | **100** |
 <!-- capabilities:end -->
 
 ## Crates for the browser
@@ -42,7 +42,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | build script: libghostty-vt-sys, onig_sys, tree-sitter, zstd-sys |
+| `app` | fail | build script: libghostty-vt-sys, onig_sys, zstd-sys |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
 | `exthost` | fail | target unsupported by a C dependency |
@@ -60,6 +60,6 @@ Five crates pass, three of them already useful: `config` is the settings model t
 
 ## What moves the number
 
-What is left is one row: accessibility (2), because a canvas has no tree a screen reader can read, which is a piece of work rather than a switch. The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
+Every row of the capability table is earned. The last one was accessibility, which needed the piece of work a canvas always needs rather than a switch: the pixels stay, and a second, invisible copy of the document goes into the DOM for the accessibility tree to read (`a11y.rs`), which is what VS Code's own editor does with its textarea. The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
 
 Sizes, for the plan's budgets: 4.5 MB gzip today, against a 15 MB ceiling, on a page that reads 4.5 MB before the workbench exists at all.
