@@ -3,9 +3,9 @@
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when the file is stale, which is what a CI job would run.
 
 <!-- headline:begin -->
-- editor capabilities in a browser tab: **51%** (51 of 100 points)
+- editor capabilities in a browser tab: **62%** (62 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,072,201 bytes, 4,483,780 bytes gzipped
+- page weight after `wasm-bindgen`: 15,104,504 bytes, 4,494,207 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -19,9 +19,9 @@ The capability table is the one part a script cannot decide: the points are a ju
 | text input | 8 | typing, backspace, delete, Enter, Tab, arrows, Home, End | 8 |
 | window, canvas, text rendering | 6 | one canvas through WebGL2, fonts embedded | 6 |
 | multi-buffer and tabs | 6 | three buffers, tabs and explorer switch them | 6 |
-| selection | 6 | none | 0 |
+| selection | 6 | an anchor and a caret: shift-click, shift-arrows and drag, painted per row | 6 |
 | caret and mouse placement | 5 | a block caret, a click puts it where the pointer is | 5 |
-| clipboard | 5 | none | 0 |
+| clipboard | 5 | Ctrl or Cmd with C, X and V, through `navigator.clipboard` | 5 |
 | find and replace | 5 | none | 0 |
 | command palette | 5 | five commands, filtered, Enter runs one | 1 |
 | scrolling | 4 | follows the caret only; no wheel or scrollbar | 1 |
@@ -32,7 +32,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 | diff editor | 2 | none | 0 |
 | status bar | 2 | file, position, length, language, store | 2 |
 | accessibility | 2 | none: a canvas has no tree to read | 0 |
-| **total** | **100** | | **51** |
+| **total** | **100** | | **62** |
 <!-- capabilities:end -->
 
 ## Crates for the browser
