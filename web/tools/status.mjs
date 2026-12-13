@@ -112,26 +112,48 @@ doc = replaceBlock(
   ].join("\n"),
 );
 
-const signature = (document) =>
+// What `--check` compares: each crate's verdict, and the capability totals row, points and earned.
+// Everything else is informational - the blocker column depends on cargo's build order, the prose is
+// written by hand, and the page weight describes whichever build produced dist.
+const crateSignature = (document) =>
   document
     .split("\n")
     .filter((line) => line.startsWith("| `"))
     .map((line) => line.split("|").slice(1, 3).map((cell) => cell.trim()).join("="))
     .join("\n");
 
+const totalsSignature = (document) => {
+  const row = document.split("\n").find((line) => line.startsWith("| **total**"));
+  if (!row) return "missing";
+  const cells = row.split("|").map((cell) => cell.trim());
+  return `points=${cells[2]} earned=${cells[4]}`;
+};
+
 if (checkOnly) {
   const current = fs.readFileSync(statusPath, "utf8");
-  const recorded = signature(current);
-  const measured = signature(doc);
-  if (recorded !== measured) {
+  const recorded = { crates: crateSignature(current), totals: totalsSignature(current) };
+  const measured = { crates: crateSignature(doc), totals: totalsSignature(doc) };
+  const cratesMoved = recorded.crates !== measured.crates;
+  const totalsMoved = recorded.totals !== measured.totals;
+  if (cratesMoved || totalsMoved) {
     fs.writeFileSync(path.join(web, ".status.pending"), doc);
-    console.error("web/status.md is stale: a crate's pass/fail changed");
-    console.error(`recorded:\n${recorded}`);
-    console.error(`measured:\n${measured}`);
+    console.error(
+      `web/status.md is stale: ${
+        cratesMoved ? "a crate's pass/fail changed" : "the capability earned points do not add up to the total"
+      }`,
+    );
+    if (cratesMoved) {
+      console.error(`crates recorded:\n${recorded.crates}`);
+      console.error(`crates measured:\n${measured.crates}`);
+    }
+    if (totalsMoved) {
+      console.error(`totals recorded: ${recorded.totals}`);
+      console.error(`totals measured: ${measured.totals}`);
+    }
     process.exit(1);
   }
   if (current !== doc) {
-    console.log("web/status.md differs in prose, blockers or totals but every crate agrees; regenerate when convenient");
+    console.log("web/status.md differs in prose, blockers or the page weight but the crate rows and the totals agree; regenerate when convenient");
   }
   console.log(`web/status.md is current: ${percent}% capabilities, ${passing}/${results.length} crates`);
   process.exit(0);
