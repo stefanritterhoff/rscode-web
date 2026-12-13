@@ -72,56 +72,6 @@ fn floor_boundary(text: &str, mut offset: usize) -> usize {
     offset
 }
 
-/// One run of a rendered line: the characters that share a background.
-pub struct Run {
-    pub text: String,
-    /// Painted with the selection colour.
-    pub selected: bool,
-    /// The block caret sits on this character.
-    pub caret: bool,
-}
-
-/// Splits one line into runs so the row can paint the selected part with a
-/// background. `start` is the line's byte offset in the buffer and `caret` the
-/// caret's, when it is on this line; `line` has no trailing newline, so a
-/// selection that spans lines simply covers every character of the lines in
-/// between.
-///
-/// A caret with no character to sit on - at the end of a line, or on an empty
-/// one - gets a space, which is how the row drew it before there were
-/// selections.
-pub fn line_runs(
-    line: &str,
-    start: usize,
-    caret: Option<usize>,
-    selection: Option<Selection>,
-) -> Vec<Run> {
-    let mut runs: Vec<Run> = Vec::new();
-    for (index, character) in line.char_indices() {
-        let offset = start + index;
-        let selected = selection.is_some_and(|selection| selection.covers(offset));
-        push(&mut runs, character, selected, caret == Some(offset));
-    }
-    if caret == Some(start + line.len()) {
-        push(&mut runs, ' ', false, true);
-    }
-    runs
-}
-
-fn push(runs: &mut Vec<Run>, character: char, selected: bool, caret: bool) {
-    if let Some(last) = runs.last_mut() {
-        if last.selected == selected && last.caret == caret {
-            last.text.push(character);
-            return;
-        }
-    }
-    runs.push(Run {
-        text: character.to_string(),
-        selected,
-        caret,
-    });
-}
-
 /// Puts `text` on the system clipboard.
 ///
 /// On the web this ends up in `navigator.clipboard.writeText`, called

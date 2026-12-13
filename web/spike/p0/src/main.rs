@@ -1,15 +1,18 @@
 use std::borrow::Cow;
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Application, Bounds, Context, FocusHandle, KeyDownEvent, MouseButton, Point,
-    Render, Window, WindowBounds, WindowOptions, div, font, px, rgb, size,
+    AnyElement, App, Application, Bounds, Context, FocusHandle, HighlightStyle, KeyDownEvent,
+    MouseButton, Point, Render, StyledText, Window, WindowBounds, WindowOptions, div, font, px, rgb,
+    size,
 };
 use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod fs;
 mod selection;
+mod syntax;
 
 use selection::Selection;
 
@@ -48,6 +51,30 @@ fn load_text(name: &str) -> Option<String> {
 }
 
 fn save_index(_names: &[String]) {}
+
+/// Appends a syntax span to the line's text and, unless it is plain, its run: the span's
+/// characters in the colour of their kind, over `background` when the caret covers them.
+fn push_run(
+    text: &mut String,
+    highlights: &mut Vec<(Range<usize>, HighlightStyle)>,
+    span: &syntax::Span,
+    background: Option<u32>,
+) {
+    let start = text.len();
+    text.push_str(&span.text);
+    let end = text.len();
+    if span.kind == syntax::Kind::Plain && background.is_none() {
+        return;
+    }
+    highlights.push((
+        start..end,
+        HighlightStyle {
+            color: Some(rgb(span.kind.color(FG)).into()),
+            background_color: background.map(|hex| rgb(hex).into()),
+            ..Default::default()
+        },
+    ));
+}
 
 fn load_index() -> Option<Vec<String>> {
     fs::names()
@@ -194,13 +221,12 @@ impl Buffer {
         self.cursor = self.line_start(line) + self.line_length(line);
     }
 
+    fn syntax(&self) -> syntax::Language {
+        syntax::Language::from_name(&self.name)
+    }
+
     fn language(&self) -> &'static str {
-        match self.name.rsplit('.').next().unwrap_or("") {
-            "rs" => "Rust",
-            "md" => "Markdown",
-            "toml" => "TOML",
-            _ => "Plain Text",
-        }
+        self.syntax().name()
     }
 }
 
@@ -236,7 +262,7 @@ impl Workbench {
         vec![
             Buffer::new(
                 "main.rs",
-                "fn main() {\n    let greeting = \"rscode on gpui_web\";\n    println!(\"{greeting}\");\n}\n",
+                "fn main() {\n    // one canvas, one text system\n    let greeting = \"rscode on gpui_web\";\n    let answer = 42;\n    println!(\"{greeting} {answer}\");\n}\n",
             ),
             Buffer::new(
                 "buffer.rs",
@@ -244,7 +270,11 @@ impl Workbench {
             ),
             Buffer::new(
                 "README.md",
-                "# rscode-web\n\nThe web target of RSCode.\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [x] edits survive a reload\n- [x] command palette\n- [ ] open a real folder\n",
+                "# rscode-web\n\nThe web target of RSCode, ported from `native/` to the browser.\n\n<!-- three buffers, one canvas, one set of colours -->\n\n- [x] P0: a view on a canvas\n- [x] tabs, explorer and a gutter\n- [x] edits survive a reload\n- [x] command palette\n- [ ] open a real folder\n",
+            ),
+            Buffer::new(
+                "Cargo.toml",
+                "[package]\nname = \"rscode-web-p0\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n# one canvas through WebGL2\n[dependencies]\nwasm-bindgen = \"0.2\"\n\n[profile.release]\nopt-level = \"s\"\nlto = true\ncodegen-units = 1\n",
             ),
         ]
     }
@@ -658,6 +688,7 @@ impl Workbench {
         start: usize,
         caret: Option<usize>,
         selection: Option<Selection>,
+        language: syntax::Language,
     ) -> AnyElement {
         let number = div()
             .w(px(52.))
@@ -666,18 +697,68 @@ impl Workbench {
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(format!("{}", line + 1));
 
-        let cells = selection::line_runs(text, start, caret, selection)
-            .into_iter()
-            .map(|run| {
-                let cell = div().child(run.text);
-                if run.caret {
-                    cell.bg(rgb(CARET)).text_color(rgb(FG))
-                } else if run.selected {
-                    cell.bg(rgb(BG_SELECTED))
-                } else {
-                    cell
-                }
-            });
+        // The line is drawn as its syntax spans, with the selection behind the characters it
+        // covers and the caret as a block over the character it sits on. A span is cut wherever
+        // either background starts or stops, so a selected keyword keeps its own colour.
+        let spans = syntax::line_spans(text, language);
+        let kinds: Vec<syntax::Kind> = spans
+            .iter()
+            .flat_map(|span| span.text.chars().map(move |_| span.kind))
+            .collect();
+        let mut line_text = String::new();
+        let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+        let mut run = String::new();
+        let mut run_kind = syntax::Kind::Plain;
+        let mut run_background: Option<u32> = None;
+
+        for (index, (offset_in_line, character)) in text.char_indices().enumerate() {
+            let offset = start + offset_in_line;
+            let selected = selection.is_some_and(|selection| selection.covers(offset));
+            let background = if caret == Some(offset) {
+                Some(CARET)
+            } else if selected {
+                Some(BG_SELECTED)
+            } else {
+                None
+            };
+            let kind = kinds.get(index).copied().unwrap_or(syntax::Kind::Plain);
+            if !run.is_empty() && (kind != run_kind || background != run_background) {
+                push_run(
+                    &mut line_text,
+                    &mut highlights,
+                    &syntax::Span {
+                        text: std::mem::take(&mut run),
+                        kind: run_kind,
+                    },
+                    run_background,
+                );
+            }
+            run_kind = kind;
+            run_background = background;
+            run.push(character);
+        }
+        if !run.is_empty() {
+            push_run(
+                &mut line_text,
+                &mut highlights,
+                &syntax::Span {
+                    text: run,
+                    kind: run_kind,
+                },
+                run_background,
+            );
+        }
+        if caret == Some(start + text.len()) {
+            push_run(
+                &mut line_text,
+                &mut highlights,
+                &syntax::Span {
+                    text: " ".to_string(),
+                    kind: syntax::Kind::Plain,
+                },
+                Some(CARET),
+            );
+        }
 
         div()
             .h(px(LINE_HEIGHT))
@@ -686,7 +767,11 @@ impl Workbench {
             .text_xs()
             .text_color(rgb(FG))
             .child(number)
-            .child(div().flex().whitespace_nowrap().children(cells))
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .child(StyledText::new(line_text).with_highlights(highlights)),
+            )
             .into_any_element()
     }
 
@@ -699,6 +784,7 @@ impl Workbench {
             self.scroll_top = cursor_line + 1 - visible;
         }
 
+        let language = self.buffer().syntax();
         let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
         let first = self.scroll_top.min(lines.len().saturating_sub(1));
         let last = (first + visible).min(lines.len());
@@ -708,7 +794,7 @@ impl Workbench {
         let mut start = self.buffer().line_start(first);
         for line in first..last {
             let on_line = (line == cursor_line).then_some(caret);
-            rows.push(self.line_row(line, &lines[line], start, on_line, selection));
+            rows.push(self.line_row(line, &lines[line], start, on_line, selection, language));
             start += lines[line].len() + 1;
         }
 

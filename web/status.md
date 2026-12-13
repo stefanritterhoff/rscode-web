@@ -3,9 +3,9 @@
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when the file is stale, which is what a CI job would run.
 
 <!-- headline:begin -->
-- editor capabilities in a browser tab: **62%** (62 of 100 points)
+- editor capabilities in a browser tab: **70%** (70 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,104,504 bytes, 4,494,207 bytes gzipped
+- page weight after `wasm-bindgen`: 15,128,757 bytes, 4,501,299 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -15,7 +15,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 |---|---:|---|---:|
 | open a real folder | 12 | `showDirectoryPicker()` where the browser has it, OPFS through `navigator.storage.getDirectory()` otherwise; the folder lists in the explorer | 12 |
 | save to disk | 8 | Ctrl or Cmd S writes back through the `FileSystemFileHandle`; a reload re-reads the folder, not local storage | 8 |
-| syntax colours | 8 | none | 0 |
+| syntax colours | 8 | Rust, Markdown and TOML through `syntax.rs`, a temporary tokenizer: keywords, strings, comments and numbers in the native theme's colours | 8 |
 | text input | 8 | typing, backspace, delete, Enter, Tab, arrows, Home, End | 8 |
 | window, canvas, text rendering | 6 | one canvas through WebGL2, fonts embedded | 6 |
 | multi-buffer and tabs | 6 | three buffers, tabs and explorer switch them | 6 |
@@ -32,7 +32,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 | diff editor | 2 | none | 0 |
 | status bar | 2 | file, position, length, language, store | 2 |
 | accessibility | 2 | none: a canvas has no tree to read | 0 |
-| **total** | **100** | | **62** |
+| **total** | **100** | | **70** |
 <!-- capabilities:end -->
 
 ## Crates for the browser
@@ -60,6 +60,6 @@ Five crates pass, three of them already useful: `config` is the settings model t
 
 ## What moves the number
 
-The largest single block is file access (open 12 + save 8): one task that reads a real folder and writes it back is worth more than everything else left, and it is also the piece that decides whether `std::fs` becomes a `host` trait. Syntax colours are the next 8, and they carry a real question, because `textmate` cannot build for the browser and `treesitter` pulls `wasmtime`.
+What is left is small and mostly chrome: find and replace (5), settings (4), keybindings (4), menus and context menus (4), accessibility (2) and the diff editor (2), plus the rest of the command palette (4), scrolling (3) and undo (2). The two blocks that looked large both landed, and both answered a question the plan had left open: `std::fs` did not have to become a `host` trait, because a four-function seam in `fs.rs` reads and writes a folder through the page; and syntax colours did not need `textmate` or `treesitter`, because neither can cross into the browser, so the spike tokenizes in `syntax.rs` until a grammar engine replaces it.
 
-Sizes, for the plan's budgets: 4.4 MB gzip today, against a 15 MB ceiling, on a page that reads 4.4 MB before the workbench exists at all.
+Sizes, for the plan's budgets: 4.5 MB gzip today, against a 15 MB ceiling, on a page that reads 4.5 MB before the workbench exists at all.
