@@ -151,3 +151,42 @@ pub(crate) const SEARCH_MATCH: u32 = 0x4c301e;
 /// rows the way the browser blends a translucent background.
 pub(crate) const DROP_OVERLAY: u32 = 0x53595d;
 
+/// `focusBorder`, Dark+'s #007FD4: the ring the bar draws around the title the keyboard is on
+/// (`base/browser/ui/menu/menubar.css`, `.menubar:not(.compact) > .menubar-menu-button:focus
+/// .menubar-menu-title`, `outline: 1px solid var(--vscode-focusBorder)` at `outline-offset: -1px`).
+pub(crate) const FOCUS_BORDER: u32 = 0x007fd4;
+
+// The menu bar and its menus. Every value is the theme key that Dark+ resolves to, which the spike
+// paints as an opaque colour instead of a translucent one.
+
+/// `menubar.selectionForeground`, which defaults to `titleBar.activeForeground` - #CCCCCC. The bar's
+/// own background is the title bar's, `titleBar.activeBackground` - #3C3C3C, the colour the spike's
+/// top row already had.
+pub(crate) const MENU_BAR_BG: u32 = 0x3c3c3c;
+pub(crate) const MENU_BAR_FG: u32 = 0xcccccc;
+/// `menubar.selectionBackground`, which defaults to `toolbar.hoverBackground` - #5a5d5e at 0x50 -
+/// composited over the bar: 0.314*(0x5a,0x5d,0x5e) + 0.686*(0x3c,0x3c,0x3c).
+pub(crate) const MENU_BAR_SELECTION: u32 = 0x464647;
+
+/// `menu.background`, which defaults to `selectBackground` - #252526, the sidebar's own grey.
+pub(crate) const MENU_BG: u32 = BG_SIDE;
+/// `menu.foreground`, which defaults to `selectForeground`. The spike draws a menu's labels in the same
+/// #D4D4D4 as the editor's text and the palette's rows, which is the colour `probe-menu.mjs` measures.
+pub(crate) const MENU_FG: u32 = FG;
+/// `menu.selectionBackground`, which defaults to `list.activeSelectionBackground` - #04395E in
+/// VS Code 1.150 and #094771 in the Dark+ the spike paints.
+pub(crate) const MENU_SELECTED: u32 = BG_SELECTED;
+/// The row under the pointer, before the keyboard's selection lands on it: the list's hover grey.
+pub(crate) const MENU_HOVER: u32 = BG_ACTIVE_ROW;
+/// `menu.separatorBackground`, which defaults to `foreground` at 20% - 0.2*(0xcc,0xcc,0xcc) +
+/// 0.8*(0x25,0x25,0x26) over the popup.
+pub(crate) const MENU_SEPARATOR: u32 = 0x464647;
+/// The popup's edge. Upstream lifts a menu with `.context-view`'s box-shadow, and gpui_web paints no
+/// box-shadow at all, so the lift becomes a 1px line. Dark+ sets `menu.border` and `widget.border` to
+/// null (both are contrast-theme only), so this is the spike's chrome border colour, which is what
+/// `probe-menu.mjs` asserts.
+pub(crate) const MENU_BORDER: u32 = BORDER;
+/// A row's accelerator: `.keybinding { opacity: 0.7 }` composites #CCCCCC to about #9A9A9A over the
+/// popup, but the dim grey the spike has always drawn is what `probe-menu.mjs` measures, and it is
+/// what the palette's own rows draw too.
+pub(crate) const MENU_ACCELERATOR: u32 = FG_DIM;

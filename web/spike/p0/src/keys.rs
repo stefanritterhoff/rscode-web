@@ -191,7 +191,16 @@ impl Workbench {
         // An open menu owns the keyboard, the way the palette does: nothing it does not use
         // reaches the buffer.
         if self.menu.is_some() {
-            self.on_menu_key(event, cx);
+            self.on_menu_key(event, window, cx);
+            return;
+        }
+
+        // The menu bar's own keys, after the popup's: Alt plus a title's mnemonic opens that menu from
+        // anywhere, F10 puts the keyboard on the bar when it is not there, and while the bar has the
+        // focus it takes every keystroke - so nothing typed while a menu title is focused reaches the
+        // buffer. This is `base/browser/ui/menu/menubar.ts`'s own key handling, which is a widget's and
+        // not a set of commands upstream either.
+        if self.on_menubar_key(event, window, cx) {
             return;
         }
 
