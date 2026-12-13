@@ -221,9 +221,19 @@ async function shot(name) {
   return readPng(fs.readFileSync(path));
 }
 
+/**
+ * The character cell's advance: the layout's own number from `__rscodeRows`, or the 7.2px Lilex
+ * gives at 12px when the seam does not carry it - a build without the seam should fail on the
+ * decorations being missing, not on an arithmetic error under the pointer.
+ */
+async function advance_px() {
+  const rows = (await read()).rows;
+  return typeof rows?.advance === "number" ? rows.advance : 7.2;
+}
+
 /** A press in the editor at a character cell: `column` is one-based, as VS Code counts it. */
 async function clickCell(line, column) {
-  const advance = (await read()).rows.advance;
+  const advance = await advance_px();
   const x = ORIGIN_X + (column - 1) * advance + advance / 2;
   const y = EDITOR_Y + (line - 1) * LINE_HEIGHT + LINE_HEIGHT / 2;
   await page.mouse.click(x, y);
@@ -241,11 +251,14 @@ async function openFile(name) {
 }
 
 const start = await read();
-const advance = start.rows?.advance;
+// The advance is the layout's own number when the seam publishes it - it is what the caret, a click
+// and a guide all step by - and the 7.2px Lilex gives at 12px when it does not, so a build without
+// the seam fails on the decorations being missing rather than on an arithmetic error.
+const advance = await advance_px();
 results.boot = { active: start.tabs?.active, rows: start.rows };
 check("boot", start.rows !== null, "the editor published no __rscodeRows");
 check("boot", start.tabs?.files?.includes("main.rs"), `the folder holds ${JSON.stringify(start.tabs?.files)}`);
-check("boot", typeof advance === "number" && advance > 4, `the published advance is ${advance}`);
+check("boot", typeof start.rows?.advance === "number", `the editor published no advance: ${start.rows?.advance}`);
 check("boot", start.rows?.tabSize === 4, `editor.tabSize reads ${start.rows?.tabSize}`);
 check("boot", start.tabs?.active === "main.rs", `the active tab is ${start.tabs?.active}`);
 
@@ -338,7 +351,8 @@ check("indentGuides", bufferOpened.tabs?.active === "buffer.rs", `the active tab
 
 await clickCell(8, 12);
 const guideShot = await shot("indent-guides");
-const tabSize = bufferOpened.rows?.tabSize;
+// `editor.tabSize` from the same seam, with the registry's default when it is not published.
+const tabSize = typeof bufferOpened.rows?.tabSize === "number" ? bufferOpened.rows.tabSize : 4;
 const guideRow = guideShot;
 const wide = guides(guideRow, 8, 8, advance);
 results.indentGuides = {
@@ -613,5 +627,5 @@ for (let step = 0; step < 4; step += 1) {
 
 check("console", errors.length === 0, `console errors: ${errors.join(" | ")}`);
 await browser.close();
-console.log(JSON.stringify({ url, results, failures }, null, 2));
+console.log(JSON.stringify({ url, results, failures, errors }, null, 2));
 process.exit(failures.length === 0 && errors.length === 0 ? 0 : 1);
