@@ -4,8 +4,8 @@ The tracker for the web target, in one file so a number cannot drift away from t
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **31%** (31 of 100 points)
-- crates that check for `wasm32-unknown-unknown`: **2 of 11**
-- page weight after `wasm-bindgen`: 15,077,682 bytes, 4,485,610 bytes gzipped
+- crates that check for `wasm32-unknown-unknown`: **3 of 11**
+- page weight after `wasm-bindgen`: 15,076,897 bytes, 4,485,778 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -44,15 +44,15 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 |---|---|---|
 | `app` | fail | error: failed to run custom build command for `zstd-sys v2.2.0+zstd.1.6.0` |
 | `config` | **pass** | — |
-| `diff` | fail | error: failed to run custom build command for `diff v0.1.0 (/workspace/rscode-web/native |
-| `exthost` | fail | error: failed to run custom build command for `files v0.1.0 (/workspace/rscode-web/nativ |
-| `files` | fail | error: failed to run custom build command for `files v0.1.0 (/workspace/rscode-web/nativ |
+| `diff` | **pass** | — |
+| `exthost` | fail | error[E0433]: cannot find module or crate `platform` in this scope |
+| `files` | fail | error[E0433]: cannot find module or crate `platform` in this scope |
 | `ghostty_vt` | fail | error: failed to run custom build command for `libghostty-vt-sys v0.2.1 (https://github. |
 | `pixeldiff` | **pass** | — |
-| `search` | fail | error: failed to run custom build command for `files v0.1.0 (/workspace/rscode-web/nativ |
+| `search` | fail | error[E0433]: cannot find module or crate `platform` in this scope |
 | `storage` | fail | error: The wasm32-unknown-unknown targets are not supported by default; you may need to  |
 | `textmate` | fail | error: failed to run custom build command for `onig_sys v69.9.3` |
-| `treesitter` | fail | error: failed to run custom build command for `zstd-sys v2.2.0+zstd.1.6.0` |
+| `treesitter` | fail | error: The target OS is "unknown" or "none", so it's unsupported by the errno crate. |
 <!-- crates:end -->
 
 The blockers fall into two groups. Four are C or Zig build scripts — `onig_sys`, `zstd-sys`, `libghostty-vt-sys` and `rusqlite` — and those crates cannot build for the browser at all, so they need a provider behind a trait, not a feature flag. The rest fail in a build script of the port itself (`diff`, `files`, `exthost`, and `search` through `files`), because those scripts read the VS Code tree through `VSCODE_SRC`; a build script that only needs to run on the host has to be replaced by generated data checked into the port.
