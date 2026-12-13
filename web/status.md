@@ -1,0 +1,65 @@
+# Web status
+
+The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when the file is stale, which is what a CI job would run.
+
+<!-- headline:begin -->
+- editor capabilities in a browser tab: **31%** (31 of 100 points)
+- crates that check for `wasm32-unknown-unknown`: **2 of 11**
+- page weight after `wasm-bindgen`: 15,077,682 bytes, 4,485,610 bytes gzipped
+<!-- headline:end -->
+
+The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
+
+<!-- capabilities:begin -->
+| capability | points | state | earned |
+|---|---:|---|---:|
+| open a real folder | 12 | none: the three buffers are compiled into the wasm | 0 |
+| save to disk | 8 | none: edits go to local storage | 0 |
+| syntax colours | 8 | none | 0 |
+| text input | 8 | typing, backspace, delete, Enter, Tab, arrows, Home, End | 8 |
+| window, canvas, text rendering | 6 | one canvas through WebGL2, fonts embedded | 6 |
+| multi-buffer and tabs | 6 | three buffers, tabs and explorer switch them | 6 |
+| selection | 6 | none | 0 |
+| caret and mouse placement | 5 | a block caret, a click puts it where the pointer is | 5 |
+| clipboard | 5 | none | 0 |
+| find and replace | 5 | none | 0 |
+| command palette | 5 | five commands, filtered, Enter runs one | 1 |
+| scrolling | 4 | follows the caret only; no wheel or scrollbar | 1 |
+| undo and redo | 4 | undo only | 2 |
+| settings | 4 | none | 0 |
+| keybindings | 4 | none: the keys are hard-coded | 0 |
+| menus and context menus | 4 | none | 0 |
+| diff editor | 2 | none | 0 |
+| status bar | 2 | file, position, length, language, store | 2 |
+| accessibility | 2 | none: a canvas has no tree to read | 0 |
+| **total** | **100** | | **31** |
+<!-- capabilities:end -->
+
+## Crates for the browser
+
+Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the toolchain `native/rust-toolchain.toml` pins. The wasm target has to be installed for that toolchain, not for the default one: `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, or every crate fails with "can't find crate for `core`".
+
+<!-- crates:begin -->
+| crate | wasm32-unknown-unknown | first blocker |
+|---|---|---|
+| `app` | fail | error: failed to run custom build command for `zstd-sys v2.2.0+zstd.1.6.0` |
+| `config` | **pass** | — |
+| `diff` | fail | error: failed to run custom build command for `diff v0.1.0 (/workspace/rscode-web/native |
+| `exthost` | fail | error: failed to run custom build command for `files v0.1.0 (/workspace/rscode-web/nativ |
+| `files` | fail | error: failed to run custom build command for `files v0.1.0 (/workspace/rscode-web/nativ |
+| `ghostty_vt` | fail | error: failed to run custom build command for `libghostty-vt-sys v0.2.1 (https://github. |
+| `pixeldiff` | **pass** | — |
+| `search` | fail | error: failed to run custom build command for `files v0.1.0 (/workspace/rscode-web/nativ |
+| `storage` | fail | error: The wasm32-unknown-unknown targets are not supported by default; you may need to  |
+| `textmate` | fail | error: failed to run custom build command for `onig_sys v69.9.3` |
+| `treesitter` | fail | error: failed to run custom build command for `zstd-sys v2.2.0+zstd.1.6.0` |
+<!-- crates:end -->
+
+The blockers fall into two groups. Four are C or Zig build scripts — `onig_sys`, `zstd-sys`, `libghostty-vt-sys` and `rusqlite` — and those crates cannot build for the browser at all, so they need a provider behind a trait, not a feature flag. The rest fail in a build script of the port itself (`diff`, `files`, `exthost`, and `search` through `files`), because those scripts read the VS Code tree through `VSCODE_SRC`; a build script that only needs to run on the host has to be replaced by generated data checked into the port.
+Two crates pass, and both are encouraging: `config` is the settings model, which the plan puts in S4, and `pixeldiff` is the screenshot comparison the H3 parity check needs.
+
+## What moves the number
+
+The largest single block is file access (open 12 + save 8): one task that reads a real folder and writes it back is worth more than everything else left, and it is also the piece that decides whether `std::fs` becomes a `host` trait. Syntax colours are the next 8, and they carry a real question, because `textmate` cannot build for the browser and `treesitter` pulls `wasmtime`.
+
+Sizes, for the plan's budgets: 4.4 MB gzip today, against a 15 MB ceiling, on a page that reads 4.4 MB before the workbench exists at all.

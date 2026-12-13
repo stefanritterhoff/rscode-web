@@ -12,6 +12,10 @@ An edit is written to the browser's local storage as it happens, so a reload kee
 
 The page served from `gh-pages` is that spike, built once and committed, so a visitor needs no toolchain.
 
+## Track it
+
+`web/status.md` holds the two numbers worth following: how much of a browser editor works, on a weighted capability table, and how many crates check for `wasm32-unknown-unknown`. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/briefs.md` has one brief per parallel agent, each owning a disjoint set of files.
+
 ## Build it
 
 `web/tools/build.sh` builds the crate for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies `index.html` into `web/spike/p0/dist`, printing the raw and gzip size of the module. It wants Rust 1.100.0, the target installed for that toolchain, and a `wasm-bindgen` whose version matches the `wasm-bindgen` crate the build resolves.
