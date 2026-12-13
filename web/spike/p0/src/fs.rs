@@ -12,7 +12,7 @@
 //! is one `extern` block next to the types it serves, and so the spike needs no new
 //! dependency (`js-sys`, `web-sys` features) to reach the page.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 
 use wasm_bindgen::prelude::*;
 
@@ -58,14 +58,18 @@ pub enum Kind {
     /// The origin private file system, the fallback when the browser has no picker. The
     /// spike owns it, so a name that is not in the listing is created on the first write.
     Browser,
+    /// Files or a folder dropped onto the page from the operating system. A dropped folder is
+    /// a `Folder`; this is the loose files, which are read through the same seam and written
+    /// back through their own handles where the browser grants the write.
+    Files,
 }
 
 impl Kind {
     fn named(value: &str) -> Self {
-        if value == "folder" {
-            Kind::Folder
-        } else {
-            Kind::Browser
+        match value {
+            "folder" => Kind::Folder,
+            "files" => Kind::Files,
+            _ => Kind::Browser,
         }
     }
 
@@ -74,16 +78,25 @@ impl Kind {
         match self {
             Kind::Folder => "folder",
             Kind::Browser => "opfs",
+            Kind::Files => "files",
         }
     }
 }
 
 thread_local! {
-    // The page never changes these after `init()`, so the first read answers every later
-    // one: the render loop can ask for the folder name without crossing into JavaScript
-    // on every frame.
-    static KIND: OnceCell<Kind> = const { OnceCell::new() };
+    // The page changes these only when it opens something else - a pick at the start screen,
+    // a folder dropped on the page (`drop.rs`'s `open_dropped` calls `refresh` first) - so a
+    // read is remembered and the render loop can ask for the folder name without crossing
+    // into JavaScript on every frame.
+    static KIND: RefCell<Option<Kind>> = const { RefCell::new(None) };
     static FOLDER: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Forgets the cached kind and folder name, because the page replaced its listing: the next
+/// read asks it again. Called by `Workbench::reload_folder` after a drop.
+pub fn refresh() {
+    KIND.with(|cell| cell.borrow_mut().take());
+    FOLDER.with(|cell| cell.borrow_mut().take());
 }
 
 /// Whether the page prepared a folder at all. False means it handed over nothing and the
@@ -94,7 +107,7 @@ pub fn present() -> bool {
 
 /// The kind of storage behind the open files.
 pub fn kind() -> Kind {
-    KIND.with(|cell| *cell.get_or_init(|| Kind::named(&rscode_kind())))
+    KIND.with(|cell| cell.borrow_mut().get_or_insert_with(|| Kind::named(&rscode_kind())).to_owned())
 }
 
 /// The folder's display name: the picked directory's name, or `browser storage`.

@@ -588,6 +588,8 @@ impl Workbench {
             .gap_2()
             .text_size(px(TEXT))
             .text_color(rgb(FG))
+            // list.css: a row of a list with mouse support is `cursor: pointer`.
+            .cursor_pointer()
             .hover(|element| element.bg(rgb(BG_ACTIVE_ROW)))
             .child(icons::codicon(icons::FILE, 14., FG))
             .child(div().flex_1().overflow_hidden().whitespace_nowrap().child(name))

@@ -1048,6 +1048,9 @@ impl Workbench {
             .w(px(GUTTER_NUMBER_WIDTH))
             .flex_shrink_0()
             .pr_3()
+            // lineNumbers.css `cursor: default`: the gutter is not text, so the IBeam of the
+            // editor body starts at the character grid rather than at the number.
+            .cursor_default()
             .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(if numbered { format!("{}", line + 1) } else { String::new() });
 
@@ -1358,6 +1361,9 @@ impl Workbench {
             .flex_1()
             .overflow_hidden()
             .bg(rgb(BG))
+            // viewLines.css: `.view-lines` carries `monaco-mouse-cursor-text`, so the pointer is
+            // an IBeam over the text and nothing else in the editor inherits it.
+            .cursor_text()
             // The wheel scrolls the view by lines and leaves the caret where it is; Ctrl or Cmd
             // with the wheel is the same handler, so it zooms nothing.
             .on_scroll(cx.listener(|workbench, event: &gpui::ScrollEvent, window, cx| {
@@ -1407,7 +1413,7 @@ impl Workbench {
                 cx.listener(|workbench, _event, _window, cx| workbench.end_scrollbar_drag(cx)),
             )
             .children(rows)
-            .child(self.scrollbar_row(visible, cx))
+            .children(self.scrollbar_row(visible, cx))
             .into_any_element()
     }
 
@@ -1420,24 +1426,53 @@ impl Workbench {
     /// from there. The press stops here so it cannot also put the caret under the pointer - but only
     /// while there is something to scroll, which is `editor.scrollbar.vertical: "auto"`: a buffer
     /// shorter than the viewport draws no slider, and then a press belongs to the editor.
-    pub(crate) fn scrollbar_row(&self, visible: usize, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn scrollbar_row(&self, visible: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let bar = self.scrollbar(visible);
+        if !bar.needed {
+            return None;
+        }
         let dragging = self.scrolling.drag.is_some();
-        let thumb = bar.needed.then(|| {
+        let thumb = div()
+            .id("scrollbar-thumb")
+            .absolute()
+            .left_0()
+            .top(px(bar.top))
+            .w_full()
+            .h(px(bar.thumb))
+            .rounded(px(SCROLLBAR_THUMB_RADIUS))
+            .bg(rgb(if dragging { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB }))
+            // OpenHand over the thumb, ClosedHand while it is dragged: `CursorStyle::OpenHand`
+            // and `ClosedHand`, which gpui_web maps to `grab` and `grabbing`.
+            .cursor_grab()
+            .when(dragging, |element| element.cursor_grabbing())
+            // scrollbars.css `.slider:hover`: the hover colour, which is the one thing hovering
+            // changes - VS Code does not widen the bar.
+            .when(!dragging, |element| {
+                element.hover(|element| element.bg(rgb(SCROLLBAR_THUMB_HOVER)))
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
+                }),
+            )
+            .into_any_element();
+        Some(
             div()
-                .id("scrollbar-thumb")
+                .id("scrollbar")
                 .absolute()
-                .left_0()
-                .top(px(bar.top))
-                .w_full()
-                .h(px(bar.thumb))
-                .rounded(px(SCROLLBAR_THUMB_RADIUS))
-                .bg(rgb(if dragging { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB }))
-                // scrollbars.css `.slider:hover`: the hover colour, which is the one thing hovering
-                // changes - VS Code does not widen the bar.
-                .when(!dragging, |element| {
-                    element.hover(|element| element.bg(rgb(SCROLLBAR_THUMB_HOVER)))
-                })
+                .right_0()
+                .top_0()
+                .w(px(SCROLLBAR_WIDTH))
+                .h(px(bar.track))
+                // scrollbars.css sets no cursor on the track or the slider, so VS Code's drag is
+                // an arrow; the thumb is the one part a pointer can grab here (`.cursor_grab`,
+                // `.cursor_grabbing` while it is dragged), which is what a draggable thing looks
+                // like in a browser.
+                .cursor_default()
+                // A press on the track: jump to the pointer and drag on from there. The thumb's own
+                // handler below runs first when the press lands on it, and stops the press there.
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
@@ -1445,47 +1480,21 @@ impl Workbench {
                         workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
                     }),
                 )
-                .into_any_element()
-        });
-        div()
-            .id("scrollbar")
-            .absolute()
-            .right_0()
-            .top_0()
-            .w(px(SCROLLBAR_WIDTH))
-            .h(px(bar.track))
-            .when(bar.needed, |element| {
-                // A press on the track: jump to the pointer and drag on from there. The thumb's own
-                // handler runs first when the press lands on it, and stops the press there.
-                element.cursor_pointer().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        workbench.press_scrollbar(event.position.y.as_f32(), window, cx);
-                    }),
-                )
-            })
-            // The ruler is painted first and the slider over it, the order upstream's canvas and its
-            // slider are in. Upstream's slider is 40% opaque, so a mark behind it still shows; this
-            // spike's slider is a solid colour, so a mark under it is hidden - the one thing the
-            // opaque rows of a canvas cannot reproduce, and the reason the ruler is drawn here and
-            // not over the bar, where it would also stop the bar's own column being the bar's.
-            .child(self.overview_ruler(visible))
-            .children(thumb)
-            .into_any_element()
+                // The ruler is painted first and the slider over it, the order upstream's canvas
+                // and its slider are in. Upstream's slider is 40% opaque, so a mark behind it still
+                // shows; this spike's slider is solid, so a mark under it is hidden - the one thing
+                // opaque rows cannot reproduce, and the reason the ruler is drawn here rather than
+                // over the bar, where it would also take the bar's own column.
+                .child(self.overview_ruler(visible))
+                .child(thumb)
+                .into_any_element(),
+        )
     }
 
-    /// decorationsOverviewRuler.ts's canvas, over the scrollbar's own column: `editorOverviewRuler.border`
-    /// down the left edge, the caret's line as a two-pixel band the width of the ruler in
-    /// `editorCursor.foreground` at 0.7, and the selection's lines as a band in
-    /// `editorOverviewRuler.selectionHighlightForeground`. Its height is the editor's, and a mark is
-    /// placed by the ratio between the document's height and it - `scrollHeight` is
-    /// `Math.max(height, contentHeight)`, so a buffer that fits the viewport has a ratio of 1 and its
-    /// marks sit where their lines do.
-    ///
-    /// Upstream paints the caret's mark from the cursor state and everything else from model
-    /// decorations; the editor's own selection is not one of them, so the second band is the call
-    /// this round asks for, drawn with the key upstream registers for selection highlights.
+    /// scrollTopToRevealRange for the caret's own line, minimal (`cursorSurroundingLines` 0): the
+    /// line is drawn at the top when it is above the viewport and at the bottom when it is below,
+    /// and nothing moves otherwise. It runs only when the caret changed or an edit asked for it,
+    /// which is what lets a wheel scroll leave the caret off screen instead of pulling it back.
     fn overview_ruler(&self, visible: usize) -> AnyElement {
         let height = self.scrollbar(visible).track;
         let content = (self.line_count() as f32 * LINE_HEIGHT).max(height).max(1.);

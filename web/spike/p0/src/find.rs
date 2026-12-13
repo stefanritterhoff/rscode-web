@@ -271,6 +271,9 @@ fn input_line(value: &str, placeholder: &str) -> AnyElement {
         .flex_1()
         .overflow_hidden()
         .whitespace_nowrap()
+        // An `<input>` in a browser is `cursor: text` by default, which is what the widget's
+        // two fields are upstream: the query and the replacement.
+        .cursor_text()
         .text_size(px(TEXT))
         .text_color(rgb(if empty { FG_DIM } else { FG }))
         .child(if empty {

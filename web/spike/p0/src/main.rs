@@ -7,6 +7,9 @@ use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod a11y;
 mod diff_view;
+// The page's drop seam: a browser drop cannot become a GPUI event, so the page calls in
+// (`drop.rs`).
+mod drop;
 mod editor;
 mod find;
 mod fs;

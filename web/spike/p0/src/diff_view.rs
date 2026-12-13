@@ -404,6 +404,9 @@ impl Workbench {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
+                    // Both panes are `.view-lines` upstream, so they carry the IBeam too even
+                    // though this view is a read-only snapshot.
+                    .cursor_text()
                     .text_xs()
                     .text_color(rgb(FG))
                     .when_some(tint, |element, colour| element.bg(rgb(colour)))
@@ -412,6 +415,8 @@ impl Workbench {
                             .w(px(GUTTER_NUMBER_WIDTH))
                             .flex_shrink_0()
                             .pr_3()
+                            // lineNumbers.css `cursor: default` in the diff as well.
+                            .cursor_default()
                             .text_color(rgb(FG_GUTTER))
                             .child(number(line)),
                     )
