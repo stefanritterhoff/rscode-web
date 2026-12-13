@@ -15,6 +15,9 @@ name: Web
 # dependency bump or from the toolchain, so a filter would be a hole in the check.
 on:
   pull_request:
+    # The branch the web work lands on, and the only one with a web/ tree to check. A pull request into
+    # main would fail on a missing web/tools/build.sh, which is a wrong reason to be red.
+    branches: [web/p0]
   push:
     # Warms the caches: a pull request restores caches from its base branch, so the runs on web/p0 are what
     # makes the first run on a new task branch warm. Nothing here needs main.
