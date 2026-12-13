@@ -226,9 +226,9 @@ async function press(key) {
   await page.waitForTimeout(350);
 }
 
-/** The labels the strip draws, and how many tabs it draws, against the model's tab list. */
+/** Which reference label each drawn label is, in strip order: `null` when nothing matched. */
 function tabNames(drawn, references) {
-  return drawn.labels.map((label) => identify(label, references)[0].name);
+  return drawn.labels.map((label) => identify(label, references)[0]?.name ?? null);
 }
 
 const initial = await state();
@@ -247,6 +247,11 @@ check(
 for (let index = 0; index < Math.min(start.labels.length, files.length); index += 1) {
   references[files[index]] = start.labels[index];
 }
+check(
+  "start",
+  Object.keys(references).length === files.length,
+  `only ${Object.keys(references).length} of ${files.length} labels were found in the strip, so nothing can be identified`,
+);
 const closes = start.closes.filter((close) => close !== null);
 check("start", closes.length === start.labels.length, `${start.labels.length} tabs carry ${closes.length} close buttons`);
 check("start", closes.every((close) => close.width >= 6), "a close button drew no glyph");
