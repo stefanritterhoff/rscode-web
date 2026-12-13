@@ -8,6 +8,8 @@ use gpui::{
 };
 use gpui_web::{WebBackendPreference, WebPlatform};
 
+mod fs;
+
 const LINE_HEIGHT: f32 = 20.0;
 const CHROME_HEIGHT: f32 = 78.0;
 const EDITOR_X: f32 = 238.0;
@@ -28,41 +30,24 @@ const FG_DIM: u32 = 0x858585;
 const FG_GUTTER: u32 = 0x6e7681;
 const ACCENT: u32 = 0x007acc;
 const CARET: u32 = 0x264f78;
-const INDEX_KEY: &str = "rscode-web-p0:index";
-const FILE_PREFIX: &str = "rscode-web-p0:file:";
 
-fn local_storage() -> Option<web_sys::Storage> {
-    web_sys::window()?.local_storage().ok().flatten()
-}
-
+// The storage seam. The page opens the folder and reads its files before `init()`, so
+// these four are the only places that reach it: `load_text`/`load_index` read the listing
+// the page prepared, `save_text` writes one buffer back through its file handle. There is
+// no index to keep any more - the folder listing is the index - so `save_index` stays as
+// the call site it always had and does nothing.
 fn save_text(name: &str, text: &str) {
-    if let Some(storage) = local_storage() {
-        let _ = storage.set_item(&format!("{FILE_PREFIX}{name}"), text);
-    }
+    fs::write(name, text);
 }
 
 fn load_text(name: &str) -> Option<String> {
-    local_storage()?.get_item(&format!("{FILE_PREFIX}{name}")).ok().flatten()
+    fs::read(name)
 }
 
-fn save_index(names: &[String]) {
-    if let Some(storage) = local_storage() {
-        let _ = storage.set_item(INDEX_KEY, &names.join("\n"));
-    }
-}
+fn save_index(_names: &[String]) {}
 
 fn load_index() -> Option<Vec<String>> {
-    let stored = local_storage()?.get_item(INDEX_KEY).ok().flatten()?;
-    let names: Vec<String> = stored
-        .split('\n')
-        .filter(|name| !name.is_empty())
-        .map(str::to_string)
-        .collect();
-    if names.is_empty() {
-        None
-    } else {
-        Some(names)
-    }
+    fs::names()
 }
 
 struct Buffer {
@@ -299,7 +284,6 @@ impl Workbench {
         self.buffer_mut().snapshot();
         change(self.buffer_mut());
         self.saved = false;
-        self.persist();
         cx.notify();
     }
 
@@ -447,7 +431,6 @@ impl Workbench {
             "z" if modifiers.platform || modifiers.control => {
                 if self.buffer_mut().revert() {
                     self.saved = false;
-                    self.persist();
                     cx.notify();
                 }
             }
@@ -783,7 +766,7 @@ impl Render for Workbench {
                                     .items_center()
                                     .text_xs()
                                     .text_color(rgb(FG))
-                                    .child("RSCODE-WEB"),
+                                    .child(fs::folder().to_uppercase()),
                             )
                             .children(files),
                     )
@@ -811,7 +794,7 @@ impl Render for Workbench {
                     .child(format!("Ln {}, Col {}", line + 1, column + 1))
                     .child(format!("{} chars", characters))
                     .child(language)
-                    .child("saved in this browser"),
+                    .child(fs::describe()),
             )
             .children(palette)
     }

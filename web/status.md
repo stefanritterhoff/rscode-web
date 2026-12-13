@@ -3,9 +3,9 @@
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when the file is stale, which is what a CI job would run.
 
 <!-- headline:begin -->
-- editor capabilities in a browser tab: **31%** (31 of 100 points)
+- editor capabilities in a browser tab: **51%** (51 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,076,897 bytes, 4,485,778 bytes gzipped
+- page weight after `wasm-bindgen`: 15,072,201 bytes, 4,483,780 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -13,8 +13,8 @@ The capability table is the one part a script cannot decide: the points are a ju
 <!-- capabilities:begin -->
 | capability | points | state | earned |
 |---|---:|---|---:|
-| open a real folder | 12 | none: the three buffers are compiled into the wasm | 0 |
-| save to disk | 8 | none: edits go to local storage | 0 |
+| open a real folder | 12 | `showDirectoryPicker()` where the browser has it, OPFS through `navigator.storage.getDirectory()` otherwise; the folder lists in the explorer | 12 |
+| save to disk | 8 | Ctrl or Cmd S writes back through the `FileSystemFileHandle`; a reload re-reads the folder, not local storage | 8 |
 | syntax colours | 8 | none | 0 |
 | text input | 8 | typing, backspace, delete, Enter, Tab, arrows, Home, End | 8 |
 | window, canvas, text rendering | 6 | one canvas through WebGL2, fonts embedded | 6 |
@@ -32,7 +32,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 | diff editor | 2 | none | 0 |
 | status bar | 2 | file, position, length, language, store | 2 |
 | accessibility | 2 | none: a canvas has no tree to read | 0 |
-| **total** | **100** | | **31** |
+| **total** | **100** | | **51** |
 <!-- capabilities:end -->
 
 ## Crates for the browser
@@ -55,8 +55,8 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 | `treesitter` | fail | error: The target OS is "unknown" or "none", so it's unsupported by the errno crate. |
 <!-- crates:end -->
 
-The blockers fall into two groups. Four are C or Zig build scripts — `onig_sys`, `zstd-sys`, `libghostty-vt-sys` and `rusqlite` — and those crates cannot build for the browser at all, so they need a provider behind a trait, not a feature flag. The rest fail in a build script of the port itself (`diff`, `files`, `exthost`, and `search` through `files`), because those scripts read the VS Code tree through `VSCODE_SRC`; a build script that only needs to run on the host has to be replaced by generated data checked into the port.
-Two crates pass, and both are encouraging: `config` is the settings model, which the plan puts in S4, and `pixeldiff` is the screenshot comparison the H3 parity check needs.
+Every remaining blocker is a dependency that assumes an operating system. Three are C or Zig build scripts — `onig_sys`, `zstd-sys` and `libghostty-vt-sys` — and those crates cannot build for the browser at all, so they need a provider behind a trait, not a feature flag. `storage` fails in `rusqlite`; `app` and `treesitter` fail in `errno` and `zstd-sys`; `exthost` fails in `getrandom`, which wants its `wasm_js` backend selected. The port's own build scripts are not a blocker: they read the VS Code tree through `VSCODE_SRC` and that is a host-side build, so nothing has to be generated and checked in.
+Five crates pass, three of them already useful: `config` is the settings model the plan puts in S4, `pixeldiff` is the screenshot comparison the H3 parity check needs, and `diff` checks for the browser now that the upstream tree is present. `files` passes behind a `cfg` that drops `trash` for a target with no OS, and `search` passes with it, because its only blocker came through `files`.
 
 ## What moves the number
 
