@@ -1,0 +1,330 @@
+name: Web
+
+# The web tracker in web/status.md, on every pull request.
+#
+# One question: does web/status.md still describe the code? The job builds the p0 spike with
+# web/tools/build.sh, because the page weight row reads web/spike/p0/dist, then runs
+# `node web/tools/status.mjs --check`, which re-checks every crate in native/crates for
+# wasm32-unknown-unknown and exits 1 when a crate's pass/fail no longer matches the committed file.
+#
+# Its own workflow rather than a job in ci.yml: the native jobs run on the Studio's macOS pool and need X11
+# and Mesa, Zig, the extension host and a full VS Code tree. This one needs Rust 1.100.0 with the wasm
+# target, Node and a source-only VS Code checkout, and finishes in a couple of minutes.
+#
+# No path filter, on purpose: a stale row can come from web/, from any crate in native/crates, from a
+# dependency bump or from the toolchain, so a filter would be a hole in the check.
+on:
+  pull_request:
+    # The branch the web work lands on, and the only one with a web/ tree to check. A pull request into
+    # main would fail on a missing web/tools/build.sh, which is a wrong reason to be red.
+    branches: [web/p0]
+  push:
+    # Warms the caches: a pull request restores caches from its base branch, so the runs on web/p0 are what
+    # makes the first run on a new task branch warm. Nothing here needs main.
+    branches: [web/p0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # native/rust-toolchain.toml pins 1.100.0 (gpui-fast f0a91cf needs `trim_prefix`); the step below fails
+  # when this line and that file drift apart, rather than letting every crate fail on the wrong rustc.
+  RUSTUP_TOOLCHAIN: '1.100.0'
+  # Both web/tools/build.sh and web/tools/status.mjs read CARGO_TARGET_DIR, so the spike and the per-crate
+  # checks share one directory and one cache entry.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
+  # Debug info and incremental artifacts are most of target/'s size and nothing here reads them (ci.yml sets
+  # CARGO_PROFILE_DEV_DEBUG for the same reason). Without them the wasm32 target is ~1/4 of the size, which
+  # matters because the whole directory is a cache entry.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+  # The tree the build scripts of app, diff, exthost and files read through VSCODE_SRC (default: upstream/).
+  VSCODE_VERSION: '1.150.0'
+
+jobs:
+  tracker:
+    name: tracker (linux x64)
+    runs-on: ubuntu-24.04
+    # Cold, on 12 cores with a warm registry: 72 s for the spike build and 63 s for the eleven crate checks.
+    # A 4-core runner is slower, the caches below take most of it off, and 30 minutes leaves room for a cold
+    # cache and a runner hiccup without hanging a pull request.
+    timeout-minutes: 30
+    # The publish steps below commit web/spike/p0/dist to gh-pages, and only on a push to web/p0.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Pinned by SHA, the action no longer reads the toolchain from its ref. The wasm target has to be
+      # installed for this toolchain, not the default one: without it every crate fails with
+      # "can't find crate for `core`".
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.100.0'
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Toolchain matches native/rust-toolchain.toml
+        run: |
+          pinned=$(sed -n 's/^channel = "\(.*\)"$/\1/p' native/rust-toolchain.toml)
+          active=$(rustc -vV | sed -n 's/^release: //p')
+          echo "native/rust-toolchain.toml pins '$pinned', this job installed '$active'"
+          if [[ $pinned != "$active" ]]; then
+            echo "::error file=native/rust-toolchain.toml::the pin is '$pinned' but .github/workflows/web.yml installs '$active'; update RUSTUP_TOOLCHAIN and the rust-toolchain step"
+            exit 1
+          fi
+          rustup target list --installed | grep -qx wasm32-unknown-unknown
+
+      # Why a VS Code tree at all: the tracker runs `cargo check` for every crate, and the build scripts of
+      # app, diff, exthost and files canonicalize $VSCODE_SRC and panic when it is missing. Measured on one
+      # machine: with no tree, diff, files, search and exthost fail too and the table reads 2 of 11 instead
+      # of 5 of 11, so a green tree would still be red. Nothing else needs the tree - the spike itself never
+      # reads it - and the crates only read files under src/vs, so a sparse clone of the tag is enough: no
+      # pnpm install, no compile, no extension host.
+      - id: upstream
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: upstream
+          key: web-upstream-${{ env.VSCODE_VERSION }}-src-vs
+
+      - name: VS Code ${{ env.VSCODE_VERSION }} (src/vs only)
+        if: steps.upstream.outputs.cache-hit != 'true'
+        run: |
+          git clone --branch "$VSCODE_VERSION" --depth 1 --filter=blob:none --sparse \
+            https://github.com/microsoft/vscode upstream
+          git -C upstream sparse-checkout set src/vs
+          rm -rf upstream/.git
+
+      - if: steps.upstream.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: upstream
+          key: ${{ steps.upstream.outputs.cache-primary-key }}
+
+      # The registry and the spike's Cargo.lock together. The lock is gitignored (.gitignore:
+      # /web/spike/p0/Cargo.lock), so a checkout without this cache resolves the spike from scratch and
+      # picks up whatever wasm-bindgen 0.2.x crates.io published that day, which moves the page weight row
+      # and turns a pull request red for a release it never touched. Cargo keeps what a restored lock pins
+      # and only resolves what the manifest requires, and a changed web/spike/p0/Cargo.toml changes this
+      # key, so the pin never hides a dependency change the change itself asked for.
+      - id: registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            web/spike/p0/Cargo.lock
+          key: web-cargo-registry-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/spike/p0/Cargo.toml') }}
+          restore-keys: |
+            web-cargo-registry-${{ runner.os }}-
+
+      - name: Resolve the wasm-bindgen version the spike builds with
+        id: wasm-bindgen
+        run: |
+          # Resolves the spike's graph and writes web/spike/p0/Cargo.lock if the checkout has none. Unlike
+          # `cargo generate-lockfile` it keeps what a restored lock already pins.
+          cargo metadata --manifest-path web/spike/p0/Cargo.toml --format-version 1 > /dev/null
+          version=$(grep -A1 '^name = "wasm-bindgen"$' web/spike/p0/Cargo.lock \
+            | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
+          if [[ -z $version ]]; then
+            echo "::error::no wasm-bindgen entry in web/spike/p0/Cargo.lock"
+            exit 1
+          fi
+          echo "web/spike/p0 resolves wasm-bindgen $version; the CLI has to be that version or build.sh fails"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The CLI is not committed and must match the crate, so it is installed from the lockfile rather than
+      # pinned here, and the binary is cached under its version.
+      - id: wasm-bindgen-bin
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: web-wasm-bindgen-${{ runner.os }}-${{ steps.wasm-bindgen.outputs.version }}
+
+      - name: Install wasm-bindgen CLI ${{ steps.wasm-bindgen.outputs.version }}
+        if: steps.wasm-bindgen-bin.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version '${{ steps.wasm-bindgen.outputs.version }}' --locked
+
+      - if: steps.wasm-bindgen-bin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: ${{ steps.wasm-bindgen-bin.outputs.cache-primary-key }}
+
+      - id: target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/target
+          key: web-cargo-target-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/spike/p0/Cargo.toml', 'native/rust-toolchain.toml') }}
+          restore-keys: |
+            web-cargo-target-${{ runner.os }}-
+
+      # The build the tracker reads: without dist, the headline's page weight reads "not built" and the
+      # check fails on a tree that is fine.
+      - name: Build the p0 spike
+        run: |
+          set -o pipefail
+          sh web/tools/build.sh | tee "$RUNNER_TEMP/build.log"
+          {
+            echo '### The p0 spike built for wasm32-unknown-unknown'
+            echo '```'
+            tail -1 "$RUNNER_TEMP/build.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The check, and nothing around it: `--check` compares each crate's pass/fail and the capability
+      # totals row, and ignores the blocker column, the prose and the page weight - the blocker follows
+      # cargo's build order and the page weight follows whichever build produced dist. A stale crate row
+      # or a capability table whose earned points no longer add up to its total fails here. The script
+      # still writes web/.status.pending on a failure, which is what the artifact below carries.
+      - name: web/status.md is current
+        run: node web/tools/status.mjs --check
+
+      - name: Name the sizes this run built
+        id: sizes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        run: |
+          set -euo pipefail
+          site=web/spike/p0/dist
+          # build.sh reports the module cargo produced; wasm-bindgen then rewrites it, so the file the
+          # page serves is a different, smaller one. Both numbers are carried to the commit, the run
+          # summary and the check below rather than pretending they are the same measurement.
+          module_bytes=$(sed -n 's/^wasm \([0-9]*\) bytes, gzip \([0-9]*\) bytes$/\1/p' "$RUNNER_TEMP/build.log")
+          module_gzip=$(sed -n 's/^wasm \([0-9]*\) bytes, gzip \([0-9]*\) bytes$/\2/p' "$RUNNER_TEMP/build.log")
+          page_bytes=$(stat -c%s "$site/rscode-web-p0_bg.wasm")
+          page_sha=$(sha256sum "$site/rscode-web-p0_bg.wasm" | cut -d' ' -f1)
+          recorded=$(sed -n 's/^- page weight after `wasm-bindgen`: \([0-9,]*\) bytes.*/\1/p' web/status.md | tr -d ',')
+          {
+            echo "module_bytes=$module_bytes"
+            echo "module_gzip=$module_gzip"
+            echo "page_bytes=$page_bytes"
+            echo "page_sha=$page_sha"
+            echo "recorded=$recorded"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### The tree this run publishes"
+            echo ""
+            echo "| measurement | bytes |"
+            echo "|---|---:|"
+            echo "| module, as \`web/tools/build.sh\` printed it | $module_bytes |"
+            echo "| module, gzipped, as the build printed it | $module_gzip |"
+            echo "| \`rscode-web-p0_bg.wasm\` after \`wasm-bindgen\`, which is what the page serves | $page_bytes |"
+            echo "| page weight recorded in \`web/status.md\` | $recorded |"
+            echo ""
+            echo "\`sha256\` of the served module: \`$page_sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage the page tree
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/site"
+          cp -R web/spike/p0/dist "$RUNNER_TEMP/site"
+          # Pages serves the branch root, and without this file Jekyll processes it first.
+          touch "$RUNNER_TEMP/site/.nojekyll"
+          find "$RUNNER_TEMP/site" -type f | sort
+
+      - name: Check out gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 1
+
+      # The whole of dist, snippets/ included, replaced in one commit: gh-pages exists to serve this
+      # directory and nothing else, so a file dist stops producing stops being served. A fast-forward
+      # on whatever gh-pages holds, never a force push.
+      - name: Publish web/spike/p0/dist to gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        working-directory: pages
+        env:
+          PAGE_BYTES: ${{ steps.sizes.outputs.page_bytes }}
+          MODULE_BYTES: ${{ steps.sizes.outputs.module_bytes }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R "$RUNNER_TEMP/site/." .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "gh-pages already serves this tree; nothing to commit"
+            exit 0
+          fi
+          git commit --quiet \
+            -m "publish: $PAGE_BYTES bytes after wasm-bindgen ($MODULE_BYTES from build.sh)" \
+            -m "web/spike/p0/dist as built by web/tools/build.sh from ${GITHUB_SHA}."
+          git push --quiet origin HEAD:gh-pages
+
+      - name: The commit on gh-pages serves the module this run built
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        working-directory: pages
+        env:
+          PAGE_BYTES: ${{ steps.sizes.outputs.page_bytes }}
+          PAGE_SHA: ${{ steps.sizes.outputs.page_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth 1 origin gh-pages
+          if ! git diff --quiet FETCH_HEAD HEAD; then
+            echo "::error::gh-pages holds something this run did not publish; compare FETCH_HEAD with HEAD"
+            git diff --stat FETCH_HEAD HEAD
+            exit 1
+          fi
+          published_bytes=$(git cat-file -s FETCH_HEAD:rscode-web-p0_bg.wasm)
+          published_sha=$(git cat-file blob FETCH_HEAD:rscode-web-p0_bg.wasm | sha256sum | cut -d' ' -f1)
+          served=$(git ls-tree -r --name-only FETCH_HEAD)
+          for file in index.html rscode-web-p0.js rscode-web-p0_bg.wasm .nojekyll; do
+            grep -qx "$file" <<<"$served" || { echo "::error::gh-pages is missing $file"; exit 1; }
+          done
+          grep -q '^snippets/' <<<"$served" || { echo "::error::gh-pages is missing the snippets/ tree"; exit 1; }
+          if [ "$published_bytes" != "$PAGE_BYTES" ] || [ "$published_sha" != "$PAGE_SHA" ]; then
+            echo "::error::gh-pages serves $published_bytes bytes (sha256 $published_sha); this run built $PAGE_BYTES bytes ($PAGE_SHA)"
+            exit 1
+          fi
+          {
+            echo ""
+            echo "gh-pages serves \`rscode-web-p0_bg.wasm\` at **$published_bytes bytes**, \`sha256 $published_sha\`,"
+            echo "byte for byte what this run built, with \`snippets/\` and \`.nojekyll\` in the same commit."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The regenerated copy, so a red run can be fixed by copying one file out of the run page.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-status-drift
+          path: |
+            web/.status.pending
+            web/status.md
+          if-no-files-found: ignore
+
+      # Saved on a red run too: the build that failed the check is still the build the next run wants, and a
+      # pull request is usually pushed more than once.
+      - if: ${{ !cancelled() && steps.registry.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            web/spike/p0/Cargo.lock
+          key: ${{ steps.registry.outputs.cache-primary-key }}
+
+      - if: ${{ !cancelled() && steps.target.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/target
+          key: ${{ steps.target.outputs.cache-primary-key }}
