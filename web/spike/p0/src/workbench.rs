@@ -3,6 +3,7 @@
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FocusHandle, MouseButton, Render, Window, div, px, rgb};
+use wasm_bindgen::prelude::*;
 
 use crate::editor::{Buffer, CaretBlink};
 use crate::fs;
@@ -15,7 +16,15 @@ use crate::selection::Selection;
 use crate::theme::*;
 
 pub(crate) struct Workbench {
+    /// Every file of the open folder, in listing order: what the explorer lists.
     pub(crate) files: Vec<Buffer>,
+    /// Whether each file of `files` has a tab open, index for index. Closing a tab flips
+    /// this flag; it never touches the file on disk and never removes it from the folder,
+    /// so the explorer still lists a closed file and a click on it opens the tab again.
+    pub(crate) open: Vec<bool>,
+    /// The index into `files` of the tab that is drawn and edited. It can name a closed
+    /// file, which is what the workbench holds once the last tab is closed: nothing is
+    /// open, so `has_tab` is false and the editor draws empty instead of that buffer's row.
     pub(crate) active: usize,
     pub(crate) focus: FocusHandle,
     pub(crate) scroll_top: usize,
@@ -29,6 +38,23 @@ pub(crate) struct Workbench {
     pub(crate) dragging: bool,
     /// The caret's blink: whether the bar is hidden this frame, and the task that toggles it.
     pub(crate) caret_blink: CaretBlink,
+}
+
+// The probe's seam, and the only reason it exists: the workbench draws on one canvas, so a
+// browser test has no DOM tree to read the tab strip from. `rscodeTabs` hands the folder's
+// listing, the open tabs and the active one to the page, which keeps them only when a test
+// installed `globalThis.__rscodeTabSink`; a page without one pays one property read per open
+// or close. The same `inline_js` bridge `fs.rs` uses, so the spike needs no new dependency.
+#[wasm_bindgen(inline_js = r#"
+const sink = () => (typeof globalThis.__rscodeTabSink === "function" ? globalThis.__rscodeTabSink : null);
+export function rscodeTabs(files, open, active) {
+  const target = sink();
+  if (target) target({ files: files.slice(), open: open.slice(), active });
+}
+"#)]
+unsafe extern "C" {
+    #[wasm_bindgen(js_name = rscodeTabs)]
+    fn rscode_tabs(files: Vec<String>, open: Vec<String>, active: String);
 }
 
 impl Workbench {
@@ -68,7 +94,8 @@ impl Workbench {
                 defaults
             }
         };
-        Self {
+        let workbench = Self {
+            open: vec![true; files.len()],
             files,
             active: 0,
             focus: cx.focus_handle(),
@@ -78,15 +105,54 @@ impl Workbench {
             selection: None,
             dragging: false,
             caret_blink: CaretBlink::default(),
-        }
+        };
+        workbench.publish_tabs();
+        workbench
     }
 
+    /// The buffer the workbench edits. Every file stays loaded, so this is the folder entry
+    /// `active` names even when its tab is closed; the call sites that draw or edit check
+    /// [`Workbench::has_tab`] first, because an empty workbench has no buffer to show.
     pub(crate) fn buffer(&self) -> &Buffer {
-        &self.files[self.active]
+        &self.files[self.active.min(self.files.len().saturating_sub(1))]
     }
 
     pub(crate) fn buffer_mut(&mut self) -> &mut Buffer {
-        &mut self.files[self.active]
+        let index = self.active.min(self.files.len().saturating_sub(1));
+        &mut self.files[index]
+    }
+
+    /// Whether the file at `index` has a tab open.
+    pub(crate) fn is_open(&self, index: usize) -> bool {
+        self.open.get(index).copied().unwrap_or(false)
+    }
+
+    /// The open files in folder order: the tab strip, left to right.
+    pub(crate) fn tabs(&self) -> Vec<usize> {
+        (0..self.files.len()).filter(|index| self.is_open(*index)).collect()
+    }
+
+    /// Whether any tab is open at all. False is the defined empty state: no tab, an empty
+    /// editor and no buffer to type into, until the explorer opens one.
+    pub(crate) fn has_tab(&self) -> bool {
+        self.open.iter().any(|open| *open)
+    }
+
+    /// Hands the tab strip to the page's test sink, when the page installed one.
+    fn publish_tabs(&self) {
+        let names = |indices: &[usize]| {
+            indices
+                .iter()
+                .map(|index| self.files[*index].name.clone())
+                .collect::<Vec<_>>()
+        };
+        let active = if self.is_open(self.active) {
+            self.files[self.active].name.clone()
+        } else {
+            String::new()
+        };
+        let files: Vec<usize> = (0..self.files.len()).collect();
+        rscode_tabs(names(&files), names(&self.tabs()), active);
     }
 
     pub(crate) fn persist(&self) {
@@ -96,11 +162,40 @@ impl Workbench {
         save_index(&self.files.iter().map(|file| file.name.clone()).collect::<Vec<_>>());
     }
 
+    /// Selects the file at `index` and makes sure its tab is open: what a click on a tab and
+    /// a click on its explorer row both do, and how a closed file comes back.
     pub(crate) fn open(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.files.len() {
+            self.open[index] = true;
+        }
         self.active = index.min(self.files.len().saturating_sub(1));
         self.saved = true;
         self.scroll_top = 0;
         self.selection = None;
+        self.publish_tabs();
+        cx.notify();
+    }
+
+    /// Closes the tab at `index`. The file stays in the folder and in the explorer and its
+    /// text stays loaded, so nothing is written and reopening it costs a click. The active
+    /// tab hands over to its right neighbour, else its left; closing the last tab leaves the
+    /// workbench with no tab at all, which the editor draws as an empty editor.
+    pub(crate) fn close(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.is_open(index) {
+            return;
+        }
+        self.open[index] = false;
+        if index == self.active {
+            let right = (index + 1..self.files.len()).find(|next| self.is_open(*next));
+            let left = (0..index).rev().find(|next| self.is_open(*next));
+            if let Some(next) = right.or(left) {
+                self.active = next;
+                self.saved = true;
+                self.scroll_top = 0;
+                self.selection = None;
+            }
+        }
+        self.publish_tabs();
         cx.notify();
     }
 
@@ -113,6 +208,7 @@ impl Workbench {
             .px_3()
             .flex()
             .items_center()
+            .gap_2()
             .bg(rgb(if active { BG_TAB_ACTIVE } else { BG_TAB_IDLE }))
             .text_color(rgb(if active { FG } else { FG_DIM }))
             .text_xs()
@@ -121,8 +217,35 @@ impl Workbench {
             .when(active, |element| element.border_color(rgb(ACCENT)))
             .when(!active, |element| element.border_color(rgb(BG_TAB_IDLE)))
             .child(name)
+            .child(self.tab_close(index, cx))
             .on_click(cx.listener(move |workbench, _event, _window, cx| {
                 workbench.open(index, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// The tab's close button: the codicon X at the tab's text size, dimmed until the pointer
+    /// is over it. `on_click` fires on the way up the tree, so a click on this button would
+    /// also reach the row's own handler - which reopens or re-activates the tab it just
+    /// closed. The handler stops the event here instead.
+    pub(crate) fn tab_close(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id(("tab-close", index))
+            .w(px(16.))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .cursor_pointer()
+            .font_family(icons::FAMILY)
+            .text_size(px(FONT_SIZE))
+            .text_color(rgb(FG_DIM))
+            .hover(|element| element.text_color(rgb(FG)))
+            .child(icons::CLOSE.to_string())
+            .on_click(cx.listener(move |workbench, _event, _window, cx| {
+                cx.stop_propagation();
+                workbench.close(index, cx);
             }))
             .into_any_element()
     }
@@ -185,10 +308,27 @@ impl Render for Workbench {
             files.push(self.file_row(index, cx));
         }
         let mut tabs: Vec<AnyElement> = Vec::new();
-        for index in 0..self.files.len() {
+        for index in (0..self.files.len()).filter(|index| self.is_open(*index)) {
             tabs.push(self.tab(index, cx));
         }
-        let editor = self.editor(window, cx);
+        // The status bar and the editor describe a buffer only while one has a tab. Closing
+        // the last one leaves the workbench empty rather than showing the row of a file that
+        // is no longer open.
+        let status: Vec<String> = if self.is_open(self.active) {
+            vec![
+                format!("{} {}", if saved { "✓" } else { "●" }, name),
+                format!("Ln {}, Col {}", line + 1, column + 1),
+                format!("{} chars", characters),
+                language.to_string(),
+            ]
+        } else {
+            vec!["No open file".to_string()]
+        };
+        let editor = if self.has_tab() {
+            self.editor(window, cx)
+        } else {
+            div().id("editor").flex_1().overflow_hidden().bg(rgb(BG)).into_any_element()
+        };
         let palette = self.palette_overlay();
 
         div()
@@ -283,10 +423,7 @@ impl Render for Workbench {
                     .bg(rgb(ACCENT))
                     .text_color(rgb(0xffffff))
                     .text_xs()
-                    .child(format!("{} {}", if saved { "✓" } else { "●" }, name))
-                    .child(format!("Ln {}, Col {}", line + 1, column + 1))
-                    .child(format!("{} chars", characters))
-                    .child(language)
+                    .children(status)
                     .child(fs::describe()),
             )
             .children(palette)

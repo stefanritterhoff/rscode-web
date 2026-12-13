@@ -71,6 +71,12 @@ impl Workbench {
             return;
         }
 
+        // No tab open: an empty editor takes no edit and has no buffer to save. Ctrl+W with
+        // nothing to close is a no-op, the way VS Code's is.
+        if !self.has_tab() {
+            return;
+        }
+
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         let extend = modifiers.shift;
@@ -93,6 +99,13 @@ impl Workbench {
                 self.persist();
                 self.saved = true;
                 cx.notify();
+            }
+            // Ctrl or Cmd W closes the active tab. The browser claims this shortcut when the
+            // page is a tab of its own, so there it closes the browser's tab instead: the X
+            // on the tab is the affordance that always works.
+            "w" if modifiers.platform || modifiers.control => {
+                let index = self.active;
+                self.close(index, cx);
             }
             "p" if (modifiers.platform || modifiers.control) && modifiers.shift => {
                 self.palette = Some(Palette {
