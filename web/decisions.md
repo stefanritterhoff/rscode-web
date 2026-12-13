@@ -1,5 +1,17 @@
 # Decisions
 
+## Visuals outrank accessibility, by the owner's call
+
+The accessibility row is earned and correct: `a11y.rs` mirrors the editor's text into a hidden
+ARIA surface with real DOM selection and aria-live announcements, behind
+`editor.accessibilitySupport`, which defaults to off. It is **not** a priority for further work -
+the project's owner does not use accessibility features deliberately and cares about visual
+fidelity to vscode.dev instead. So nothing builds on the mirror, a new surface does not have to
+gain a role, and an AccessKit-to-DOM bridge in `gpui_web` stays unbuilt. That is a priority call,
+not a claim the work is impossible: AccessKit ships adapters for macOS, Windows, Unix and winit,
+and none for the DOM (checked on crates.io and npm), so such a bridge would be written by hand -
+and it remains the right fix whenever accessibility becomes a goal.
+
 Settled calls, with the evidence that settled them, so they are not re-argued from
 memory. New entries go on top. `web/status.md` stays the only progress source; this file
 records *why* a road was taken, not what is done.
