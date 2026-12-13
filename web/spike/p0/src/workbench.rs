@@ -732,17 +732,9 @@ impl Render for Workbench {
             .bg(rgb(BG))
             .text_color(rgb(FG))
             .font_family("Lilex")
-            .child(
-                div()
-                    .h(px(TITLE_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgb(0x3c3c3c))
-                    .text_xs()
-                    .text_color(rgb(FG_DIM))
-                    .child("rscode-web — P0 spike"),
-            )
+            // The menu bar, in the band the spike's title row used to fill: the top row is the
+            // bar's, as it is on VS Code's Windows and Linux windows (menubar.rs).
+            .child(self.menu_bar(cx))
             .child(
                 div()
                     .flex_1()
