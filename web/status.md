@@ -5,7 +5,7 @@ The tracker for the web target, in one file so a number cannot drift away from t
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **99%** (104 of 105 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,730,000 bytes, 4,700,000 bytes gzipped
+- page weight after `wasm-bindgen`: 15,920,930 bytes, 4,744,733 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -43,7 +43,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | build script: libghostty-vt-sys, onig_sys, zstd-sys |
+| `app` | fail | build script: libghostty-vt-sys, onig_sys, tree-sitter, zstd-sys |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
 | `exthost` | fail | target unsupported by a C dependency |
