@@ -26,3 +26,10 @@ pub(crate) const ACCENT: u32 = 0x007acc;
 /// `editorCursor.foreground`: the caret's own colour, Dark+'s #AEAFAD
 /// (src/vs/editor/common/core/editorColorRegistry.ts).
 pub(crate) const CARET: u32 = 0xaeafad;
+/// `editor.findMatchHighlightBackground` - Dark+'s #EA5C00 at 33% - composited onto `BG`, because
+/// this spike paints opaque colours: every match of the find widget that is not the current one.
+/// Orange, so it cannot be mistaken for the selection's blue.
+pub(crate) const FIND_MATCH: u32 = 0x613214;
+/// `editor.findMatchBackground`, the block the search landed on: Dark Modern's #9E6A03. The
+/// brighter of the two oranges, which is how VS Code tells the current match from the rest.
+pub(crate) const FIND_MATCH_CURRENT: u32 = 0x9e6a03;

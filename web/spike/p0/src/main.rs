@@ -6,6 +6,7 @@ use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_web::{WebBackendPreference, WebPlatform};
 
 mod editor;
+mod find;
 mod fs;
 mod icons;
 mod keys;
