@@ -1,0 +1,120 @@
+//! The key handling: every keystroke the workbench acts on, in two sets - the palette's,
+//! while it is open, and the editor's.
+
+use gpui::{Context, KeyDownEvent, Window};
+
+use crate::palette::Palette;
+use crate::workbench::Workbench;
+
+impl Workbench {
+    pub(crate) fn on_palette_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        match keystroke.key.as_str() {
+            "escape" => {
+                self.palette = None;
+                cx.notify();
+            }
+            "enter" => {
+                let index = self.palette.as_ref().map(|palette| palette.index).unwrap_or(0);
+                let action = self.matches().get(index).map(|(_, action)| *action);
+                if let Some(action) = action {
+                    self.run(action, cx);
+                }
+            }
+            "up" => {
+                if let Some(palette) = self.palette.as_mut() {
+                    palette.index = palette.index.saturating_sub(1);
+                }
+                cx.notify();
+            }
+            "down" => {
+                let count = self.matches().len();
+                if let Some(palette) = self.palette.as_mut() {
+                    if palette.index + 1 < count {
+                        palette.index += 1;
+                    }
+                }
+                cx.notify();
+            }
+            "backspace" => {
+                if let Some(palette) = self.palette.as_mut() {
+                    palette.query.pop();
+                    palette.index = 0;
+                }
+                cx.notify();
+            }
+            "space" => {
+                if let Some(palette) = self.palette.as_mut() {
+                    palette.query.push(' ');
+                    palette.index = 0;
+                }
+                cx.notify();
+            }
+            _ => {
+                if let Some(text) = &keystroke.key_char {
+                    if !keystroke.modifiers.control && !keystroke.modifiers.platform {
+                        let text = text.clone();
+                        if let Some(palette) = self.palette.as_mut() {
+                            palette.query.push_str(&text);
+                            palette.index = 0;
+                        }
+                        cx.notify();
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.on_palette_key(event, cx);
+            return;
+        }
+
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        let extend = modifiers.shift;
+        match keystroke.key.as_str() {
+            "backspace" => self.erase(cx, |buffer| buffer.backspace()),
+            "delete" => self.erase(cx, |buffer| buffer.delete()),
+            "left" => self.move_caret(cx, extend, |buffer| buffer.step(false)),
+            "right" => self.move_caret(cx, extend, |buffer| buffer.step(true)),
+            "up" => self.move_caret(cx, extend, |buffer| buffer.move_line(false)),
+            "down" => self.move_caret(cx, extend, |buffer| buffer.move_line(true)),
+            "home" => self.move_caret(cx, extend, |buffer| buffer.home()),
+            "end" => self.move_caret(cx, extend, |buffer| buffer.end()),
+            "enter" => self.replace(cx, "\n"),
+            "tab" => self.replace(cx, "    "),
+            "space" => self.replace(cx, " "),
+            "c" if modifiers.platform || modifiers.control => self.clip(cx, false),
+            "x" if modifiers.platform || modifiers.control => self.clip(cx, true),
+            "v" if modifiers.platform || modifiers.control => self.paste(cx),
+            "s" if modifiers.platform || modifiers.control => {
+                self.persist();
+                self.saved = true;
+                cx.notify();
+            }
+            "p" if (modifiers.platform || modifiers.control) && modifiers.shift => {
+                self.palette = Some(Palette {
+                    query: String::new(),
+                    index: 0,
+                });
+                cx.notify();
+            }
+            "z" if modifiers.platform || modifiers.control => {
+                if self.buffer_mut().revert() {
+                    self.saved = false;
+                    cx.notify();
+                }
+            }
+            _ => {
+                if let Some(text) = &keystroke.key_char {
+                    if !modifiers.control && !modifiers.platform {
+                        let text = text.clone();
+                        self.replace(cx, &text);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,40 @@
+//! VS Code's own icon font, for the pane icons and the explorer's rows.
+//!
+//! VS Code draws these with `codicon.ttf` (`upstream/src/vs/base/browser/ui/codicons/codicon`),
+//! whose family name is `codicon`. The spike embeds Lilex and IBM Plex Sans for text and neither
+//! has the codepoints below, so drawing them as characters in the text font gives .notdef boxes -
+//! the tofu in the activity bar. `build.rs` copies the font out of `VSCODE_SRC`; the codepoints
+//! are the ones upstream registers in `src/vs/base/common/codiconsLibrary.ts`.
+
+use gpui::prelude::*;
+use gpui::{AnyElement, div, px, rgb};
+
+/// The font family the embedded codicon font registers under (its `name` records 1, 4 and 6).
+pub(crate) const FAMILY: &str = "codicon";
+
+/// `files: register('files', 0xeaf0)` - the activity bar's explorer icon.
+pub(crate) const FILES: char = '\u{eaf0}';
+/// `search: register('search', 0xea6d)` - the activity bar's search icon.
+pub(crate) const SEARCH: char = '\u{ea6d}';
+/// `sourceControl: register('source-control', 0xea68)` - the activity bar's source control icon.
+pub(crate) const SOURCE_CONTROL: char = '\u{ea68}';
+/// `debug: register('debug', 0xead8)` - the activity bar's run and debug icon.
+pub(crate) const DEBUG: char = '\u{ead8}';
+/// `folder: register('folder', 0xea83)` - a folder in the explorer's tree.
+pub(crate) const FOLDER: char = '\u{ea83}';
+/// `file: register('file', 0xea7b)` - a file in the explorer's tree.
+pub(crate) const FILE: char = '\u{ea7b}';
+/// `close: register('close', 0xea76)` - the tab's close button.
+#[allow(dead_code)]
+pub(crate) const CLOSE: char = '\u{ea76}';
+
+/// One glyph of the icon font, `size` pixels square and in `color`.
+pub(crate) fn codicon(glyph: char, size: f32, color: u32) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .font_family(FAMILY)
+        .text_size(px(size))
+        .text_color(rgb(color))
+        .child(glyph.to_string())
+        .into_any_element()
+}

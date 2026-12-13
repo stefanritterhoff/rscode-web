@@ -5,7 +5,7 @@ The tracker for the web target, in one file so a number cannot drift away from t
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **70%** (70 of 100 points)
 - crates that check for `wasm32-unknown-unknown`: **5 of 11**
-- page weight after `wasm-bindgen`: 15,128,757 bytes, 4,501,299 bytes gzipped
+- page weight after `wasm-bindgen`: 15,296,842 bytes, 4,579,379 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -20,7 +20,7 @@ The capability table is the one part a script cannot decide: the points are a ju
 | window, canvas, text rendering | 6 | one canvas through WebGL2, fonts embedded | 6 |
 | multi-buffer and tabs | 6 | three buffers, tabs and explorer switch them | 6 |
 | selection | 6 | an anchor and a caret: shift-click, shift-arrows and drag, painted per row | 6 |
-| caret and mouse placement | 5 | a block caret, a click puts it where the pointer is | 5 |
+| caret and mouse placement | 5 | a thin blinking bar in the theme's caret colour, a click puts it where the pointer is | 5 |
 | clipboard | 5 | Ctrl or Cmd with C, X and V, through `navigator.clipboard` | 5 |
 | find and replace | 5 | none | 0 |
 | command palette | 5 | five commands, filtered, Enter runs one | 1 |
