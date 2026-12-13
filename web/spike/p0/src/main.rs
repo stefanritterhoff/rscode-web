@@ -8,6 +8,10 @@ use gpui::{
 };
 use gpui_web::{WebBackendPreference, WebPlatform};
 
+mod selection;
+
+use selection::Selection;
+
 const LINE_HEIGHT: f32 = 20.0;
 const CHROME_HEIGHT: f32 = 78.0;
 const EDITOR_X: f32 = 238.0;
@@ -235,6 +239,12 @@ struct Workbench {
     scroll_top: usize,
     saved: bool,
     palette: Option<Palette>,
+    /// Where the last shift-click or shift-arrow left the anchor, if one is
+    /// still being extended.
+    selection: Option<Selection>,
+    /// Set between a press on the editor and the button coming back up, so a
+    /// pointer move in between extends the selection like a drag.
+    dragging: bool,
 }
 
 impl Workbench {
@@ -277,6 +287,8 @@ impl Workbench {
             scroll_top: 0,
             saved: true,
             palette: None,
+            selection: None,
+            dragging: false,
         }
     }
 
@@ -296,6 +308,7 @@ impl Workbench {
     }
 
     fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Buffer)) {
+        self.selection = None;
         self.buffer_mut().snapshot();
         change(self.buffer_mut());
         self.saved = false;
@@ -303,10 +316,106 @@ impl Workbench {
         cx.notify();
     }
 
+    /// One undoable step: `text` replaces the selection, or goes in at the
+    /// caret when nothing is selected.
+    fn replace(&mut self, cx: &mut Context<Self>, text: &str) {
+        let range = self
+            .selection
+            .filter(|selection| !selection.is_empty())
+            .map(|selection| selection.clamped(&self.buffer().text));
+        let text = text.to_string();
+        self.edit(cx, move |buffer| match range {
+            Some((start, end)) => {
+                buffer.text.replace_range(start..end, &text);
+                buffer.cursor = start + text.len();
+            }
+            None => buffer.insert(&text),
+        });
+    }
+
+    /// Backspace and delete remove the selection when there is one, and do
+    /// what the key normally does when there is not.
+    fn erase(&mut self, cx: &mut Context<Self>, motion: impl FnOnce(&mut Buffer)) {
+        if self.selection.is_some_and(|selection| !selection.is_empty()) {
+            self.replace(cx, "");
+        } else {
+            self.edit(cx, motion);
+        }
+    }
+
+    /// Moves the caret. `extend` keeps the anchor where the previous selection
+    /// started, which is what makes shift-arrows grow a selection one step at a
+    /// time in either direction.
+    fn move_caret(
+        &mut self,
+        cx: &mut Context<Self>,
+        extend: bool,
+        motion: impl FnOnce(&mut Buffer),
+    ) {
+        let anchor = self.selection.map(|selection| selection.anchor);
+        let before = self.buffer().cursor;
+        self.edit(cx, motion);
+        if extend {
+            let caret = self.buffer().cursor;
+            self.selection = Some(Selection::new(anchor.unwrap_or(before), caret));
+            cx.notify();
+        }
+    }
+
+    /// A press sets the caret; with shift held it extends the selection from
+    /// the caret it finds instead, and either way it starts a drag.
+    fn press(&mut self, line: usize, column: usize, shift: bool, cx: &mut Context<Self>) {
+        if shift {
+            self.extend_to(line, column, cx);
+        } else {
+            self.selection = None;
+            self.set_caret(line, column, cx);
+        }
+        self.dragging = true;
+        cx.notify();
+    }
+
+    /// Moves the caret while keeping the anchor where it is, so a shift-click
+    /// or a drag grows the selection from where it began.
+    fn extend_to(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
+        let anchor = self
+            .selection
+            .map(|selection| selection.anchor)
+            .unwrap_or_else(|| self.buffer().cursor);
+        self.set_caret(line, column, cx);
+        self.selection = Some(Selection::new(anchor, self.buffer().cursor));
+        cx.notify();
+    }
+
+    /// Ctrl/Cmd+C and Ctrl/Cmd+X: the selected text goes to the system
+    /// clipboard, and cut also removes it as an ordinary edit so undo still
+    /// works.
+    fn clip(&mut self, cx: &mut Context<Self>, cut: bool) {
+        let text = self
+            .selection
+            .filter(|selection| !selection.is_empty())
+            .map(|selection| selection.text(&self.buffer().text).to_string());
+        let Some(text) = text else {
+            return;
+        };
+        selection::copy(cx, &text);
+        if cut {
+            self.replace(cx, "");
+        }
+        cx.notify();
+    }
+
+    /// Ctrl/Cmd+V: the read is asynchronous, so the text arrives through a
+    /// callback a moment after the key press.
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        selection::paste(cx, |workbench, cx, text| workbench.replace(cx, &text));
+    }
+
     fn open(&mut self, index: usize, cx: &mut Context<Self>) {
         self.active = index.min(self.files.len().saturating_sub(1));
         self.saved = true;
         self.scroll_top = 0;
+        self.selection = None;
         cx.notify();
     }
 
@@ -420,18 +529,22 @@ impl Workbench {
 
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
+        let extend = modifiers.shift;
         match keystroke.key.as_str() {
-            "backspace" => self.edit(cx, |buffer| buffer.backspace()),
-            "delete" => self.edit(cx, |buffer| buffer.delete()),
-            "left" => self.edit(cx, |buffer| buffer.step(false)),
-            "right" => self.edit(cx, |buffer| buffer.step(true)),
-            "up" => self.edit(cx, |buffer| buffer.move_line(false)),
-            "down" => self.edit(cx, |buffer| buffer.move_line(true)),
-            "home" => self.edit(cx, |buffer| buffer.home()),
-            "end" => self.edit(cx, |buffer| buffer.end()),
-            "enter" => self.edit(cx, |buffer| buffer.insert("\n")),
-            "tab" => self.edit(cx, |buffer| buffer.insert("    ")),
-            "space" => self.edit(cx, |buffer| buffer.insert(" ")),
+            "backspace" => self.erase(cx, |buffer| buffer.backspace()),
+            "delete" => self.erase(cx, |buffer| buffer.delete()),
+            "left" => self.move_caret(cx, extend, |buffer| buffer.step(false)),
+            "right" => self.move_caret(cx, extend, |buffer| buffer.step(true)),
+            "up" => self.move_caret(cx, extend, |buffer| buffer.move_line(false)),
+            "down" => self.move_caret(cx, extend, |buffer| buffer.move_line(true)),
+            "home" => self.move_caret(cx, extend, |buffer| buffer.home()),
+            "end" => self.move_caret(cx, extend, |buffer| buffer.end()),
+            "enter" => self.replace(cx, "\n"),
+            "tab" => self.replace(cx, "    "),
+            "space" => self.replace(cx, " "),
+            "c" if modifiers.platform || modifiers.control => self.clip(cx, false),
+            "x" if modifiers.platform || modifiers.control => self.clip(cx, true),
+            "v" if modifiers.platform || modifiers.control => self.paste(cx),
             "s" if modifiers.platform || modifiers.control => {
                 self.persist();
                 self.saved = true;
@@ -455,7 +568,7 @@ impl Workbench {
                 if let Some(text) = &keystroke.key_char {
                     if !modifiers.control && !modifiers.platform {
                         let text = text.clone();
-                        self.edit(cx, move |buffer| buffer.insert(&text));
+                        self.replace(cx, &text);
                     }
                 }
             }
@@ -556,31 +669,33 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn line_row(&self, line: usize, text: &str, cursor: (usize, usize)) -> AnyElement {
-        let (cursor_line, cursor_column) = cursor;
-        let is_caret_line = line == cursor_line;
+    fn line_row(
+        &self,
+        line: usize,
+        text: &str,
+        start: usize,
+        caret: Option<usize>,
+        selection: Option<Selection>,
+    ) -> AnyElement {
         let number = div()
             .w(px(52.))
             .flex_shrink_0()
             .pr_3()
-            .text_color(rgb(if is_caret_line { FG_DIM } else { FG_GUTTER }))
+            .text_color(rgb(if caret.is_some() { FG_DIM } else { FG_GUTTER }))
             .child(format!("{}", line + 1));
 
-        let content = if is_caret_line {
-            let at = cursor_column.min(text.chars().count());
-            let head: String = text.chars().take(at).collect();
-            let tail: String = text.chars().skip(at).collect();
-            let caret = tail.chars().next().unwrap_or(' ');
-            let rest: String = tail.chars().skip(1).collect();
-            div()
-                .flex()
-                .whitespace_nowrap()
-                .child(head)
-                .child(div().bg(rgb(CARET)).text_color(rgb(FG)).child(caret.to_string()))
-                .child(rest)
-        } else {
-            div().whitespace_nowrap().child(text.to_string())
-        };
+        let cells = selection::line_runs(text, start, caret, selection)
+            .into_iter()
+            .map(|run| {
+                let cell = div().child(run.text);
+                if run.caret {
+                    cell.bg(rgb(CARET)).text_color(rgb(FG))
+                } else if run.selected {
+                    cell.bg(rgb(BG_SELECTED))
+                } else {
+                    cell
+                }
+            });
 
         div()
             .h(px(LINE_HEIGHT))
@@ -589,13 +704,13 @@ impl Workbench {
             .text_xs()
             .text_color(rgb(FG))
             .child(number)
-            .child(content)
+            .child(div().flex().whitespace_nowrap().children(cells))
             .into_any_element()
     }
 
     fn editor(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let visible = self.visible_lines(window);
-        let (cursor_line, cursor_column) = self.buffer().line_column();
+        let (cursor_line, _) = self.buffer().line_column();
         if cursor_line < self.scroll_top {
             self.scroll_top = cursor_line;
         } else if cursor_line >= self.scroll_top + visible {
@@ -605,9 +720,14 @@ impl Workbench {
         let lines: Vec<String> = self.buffer().text.split('\n').map(str::to_string).collect();
         let first = self.scroll_top.min(lines.len().saturating_sub(1));
         let last = (first + visible).min(lines.len());
+        let caret = self.buffer().cursor;
+        let selection = self.selection;
         let mut rows: Vec<AnyElement> = Vec::new();
+        let mut start = self.buffer().line_start(first);
         for line in first..last {
-            rows.push(self.line_row(line, &lines[line], (cursor_line, cursor_column)));
+            let on_line = (line == cursor_line).then_some(caret);
+            rows.push(self.line_row(line, &lines[line], start, on_line, selection));
+            start += lines[line].len() + 1;
         }
 
         div()
@@ -620,9 +740,17 @@ impl Workbench {
                 cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
                     window.focus(&workbench.focus, cx);
                     let (line, column) = workbench.caret_from_point(event.position, window);
-                    workbench.set_caret(line, column, cx);
+                    workbench.press(line, column, event.modifiers.shift, cx);
                 }),
             )
+            .on_mouse_move(cx.listener(
+                |workbench, event: &gpui::MouseMoveEvent, window, cx| {
+                    if workbench.dragging {
+                        let (line, column) = workbench.caret_from_point(event.position, window);
+                        workbench.extend_to(line, column, cx);
+                    }
+                },
+            ))
             .children(rows)
             .into_any_element()
     }
@@ -725,6 +853,10 @@ impl Render for Workbench {
             .id("workbench")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|workbench, _event, _window, _cx| workbench.dragging = false),
+            )
             .size_full()
             .flex()
             .flex_col()
