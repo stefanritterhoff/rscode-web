@@ -26,6 +26,12 @@ pub(crate) const FOLDER: char = '\u{ea83}';
 pub(crate) const FILE: char = '\u{ea7b}';
 /// `close: register('close', 0xea76)` - the tab's close button.
 pub(crate) const CLOSE: char = '\u{ea76}';
+/// `check: register('check', 0xeab2)` - `menu-selection` is registered as an alias of it, and a menu
+/// row's tick is drawn with it (`.menu-item-check`, `base/browser/ui/menu/menu.ts`).
+pub(crate) const CHECK: char = '\u{eab2}';
+/// `chevronRight: register('chevron-right', 0xeab6)` - the arrow of a submenu row
+/// (`.submenu-indicator`).
+pub(crate) const CHEVRON_RIGHT: char = '\u{eab6}';
 
 /// One glyph of the icon font, `size` pixels square and in `color`.
 pub(crate) fn codicon(glyph: char, size: f32, color: u32) -> AnyElement {

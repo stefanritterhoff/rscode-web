@@ -14,6 +14,8 @@ use crate::keybindings::{Keymap, ShortcutsView};
 use crate::load_index;
 use crate::load_text;
 use crate::menu::{Menu, Target};
+use crate::menubar::Menubar;
+use crate::menus::MenuItem;
 use crate::palette::Palette;
 use crate::save_index;
 use crate::search_view::SearchView;
@@ -62,6 +64,13 @@ pub(crate) struct Workbench {
     pub(crate) find: Find,
     /// The one context menu that can be open, and the surface it was opened on.
     pub(crate) menu: Option<Menu>,
+    /// The menu model: every `MenuId` registration of `menus.rs`, parsed once when the workbench
+    /// starts, the way the native port builds its own registry. The menu bar, and the three context
+    /// menus, ask it what to show and what is enabled.
+    pub(crate) menus: Vec<MenuItem>,
+    /// The menu bar's own state: whether it has the keyboard, which title that is, and where each
+    /// title was painted, which is what places a menu under it (`menubar.rs`).
+    pub(crate) menubar: Menubar,
     /// Where the last shift-click or shift-arrow left the anchor, if one is
     /// still being extended.
     pub(crate) selection: Option<Selection>,
@@ -163,6 +172,8 @@ impl Workbench {
             recent: Vec::new(),
             find: Find::closed(),
             menu: None,
+            menus: crate::menus::workbench_menus(),
+            menubar: Menubar::default(),
             selection: None,
             dragging: false,
             caret_blink: CaretBlink::default(),
@@ -557,17 +568,9 @@ impl Render for Workbench {
             .bg(rgb(BG))
             .text_color(rgb(FG))
             .font_family("Lilex")
-            .child(
-                div()
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgb(0x3c3c3c))
-                    .text_xs()
-                    .text_color(rgb(FG_DIM))
-                    .child("rscode-web — P0 spike"),
-            )
+            // The menu bar, in the band the spike's title row used to fill: the top row is the bar's,
+            // as it is on VS Code's Windows and Linux windows (`menubar.rs`).
+            .child(self.menu_bar(cx))
             .child(
                 div()
                     .flex_1()

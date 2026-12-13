@@ -102,6 +102,10 @@ pub(crate) enum Command {
     /// `editor.action.toggleScreenReaderAccessibilityMode`: flips `editor.accessibilitySupport`
     /// between `off` and `on`, which is what makes the accessible mirror (`a11y.rs`) a tab stop.
     ToggleScreenReader,
+    /// `workbench.actions.menubar.focus` - "Focus Application Menu" - which puts the keyboard on the
+    /// menu bar (`menubar.rs`). `workbench/browser/parts/titlebar/menubarControl.ts` binds it to
+    /// Alt+F10 and only on the web, which is this build.
+    FocusMenuBar,
 }
 
 impl Command {
@@ -151,6 +155,7 @@ impl Command {
             Command::OpenSettings => "workbench.action.openSettings",
             Command::OpenKeybindings => "workbench.action.openGlobalKeybindings",
             Command::ToggleScreenReader => "editor.action.toggleScreenReaderAccessibilityMode",
+            Command::FocusMenuBar => "workbench.actions.menubar.focus",
         }
     }
 
@@ -201,6 +206,7 @@ impl Command {
             "workbench.action.openSettings" => Command::OpenSettings,
             "workbench.action.openGlobalKeybindings" => Command::OpenKeybindings,
             "editor.action.toggleScreenReaderAccessibilityMode" => Command::ToggleScreenReader,
+            "workbench.actions.menubar.focus" => Command::FocusMenuBar,
             _ => return None,
         };
         Some(command)
@@ -224,6 +230,7 @@ impl Command {
                 | Command::OpenSettings
                 | Command::OpenKeybindings
                 | Command::ToggleScreenReader
+                | Command::FocusMenuBar
         )
     }
 }
@@ -297,6 +304,9 @@ const DEFAULTS: &[(&str, Command)] = &[
     // `probe-diff` has driven Ctrl/Cmd+Shift+D since the diff view landed, so it stays bound as
     // well as upstream's chord.
     ("ctrl-shift-d", Command::CompareSaved),
+    // `workbench.actions.menubar.focus` on Alt+F10, the web-only binding of
+    // workbench/browser/parts/titlebar/menubarControl.ts.
+    ("alt-f10", Command::FocusMenuBar),
     // `editor.action.toggleScreenReaderAccessibilityMode`, bound by
     // workbench/contrib/codeEditor/browser/accessibility/accessibility.ts to Alt+Shift+F1 (and, on
     // Linux, Alt+Shift+F4, where the window manager has not taken it).
@@ -690,6 +700,9 @@ impl Workbench {
             // The accessible mirror's mode, which the settings registry also holds: the command
             // is the keyboard's door to it, exactly as upstream's is.
             Command::ToggleScreenReader => self.toggle_screen_reader(cx),
+            // The menu bar takes the keyboard: Alt+F10 from the registry, F10 and Alt+<letter> from the
+            // bar's own handler (`menubar.rs`), all three landing on the same function.
+            Command::FocusMenuBar => self.focus_menubar(cx),
             // The editing commands are the editor's, and `keys.rs` runs them there.
             _ => {}
         }
