@@ -126,7 +126,7 @@ function verdict({ paneIcons, rows }) {
     paneIcons: paneIcons.map(({ cell, ink, hollow }) => ({ cell, ink, hollow })),
     distinctGlyphs: distinct,
     explorerRows: rows.map(({ row, what, ink, hollow }) => ({ row, what, ink, hollow })),
-    fileIconShared,
+    distinctFileIcons: distinctFiles,
     folderIconDiffers,
     failures,
   };
