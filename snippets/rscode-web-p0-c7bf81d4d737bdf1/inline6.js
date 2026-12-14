@@ -1,2 +1,2 @@
 
-export function rscodePublishPalette(json) { globalThis.__rscodePalette = JSON.parse(json); }
+export function rscodePublishKeymap(json) { globalThis.__rscodeKeymap = JSON.parse(json); }
