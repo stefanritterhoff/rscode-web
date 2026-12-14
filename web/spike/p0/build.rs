@@ -25,4 +25,14 @@ fn main() {
     });
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR for build scripts"));
     std::fs::write(out.join("codicon.ttf"), &bytes).expect("write codicon.ttf to OUT_DIR");
+
+    // The file-icon font, for the same reason: `seti.ttf` is converted once from VS Code's
+    // `extensions/theme-seti/icons/seti.woff` by `web/tools/seti-icons.mjs` and committed beside
+    // this file, because a woff is not a font any text stack here can load and CI has no converter.
+    let seti = manifest.join("seti.ttf");
+    println!("cargo::rerun-if-changed={}", seti.display());
+    let bytes = std::fs::read(&seti).unwrap_or_else(|error| {
+        panic!("seti.ttf not found at {} ({error}): it is committed beside build.rs", seti.display())
+    });
+    std::fs::write(out.join("seti.ttf"), &bytes).expect("write seti.ttf to OUT_DIR");
 }

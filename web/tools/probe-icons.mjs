@@ -110,10 +110,18 @@ function verdict({ paneIcons, rows }) {
     if (row.ink < 12) failures.push(`explorer row ${row.row} (${row.what}): no icon (${row.ink} pixels)`);
     if (row.hollow) failures.push(`explorer row ${row.row} (${row.what}): a hollow .notdef box`);
   }
-  const fileIconShared = new Set(files.map((row) => row.pattern)).size === 1;
+  // The rows are `main.rs`, `buffer.rs`, `README.md` and `Cargo.toml`: two Rust files that must
+  // share the Rust icon, and two other files that must not, since the theme gives Markdown and
+  // TOML their own (`file_icons.rs`). One glyph for all four would be the generic file icon this
+  // replaced; four glyphs would mean the two `.rs` files do not agree.
+  const filePatterns = files.map((row) => row.pattern);
+  const distinctFiles = new Set(filePatterns).size;
   const folderIconDiffers = folder.pattern !== files[0].pattern;
-  if (!fileIconShared) failures.push("explorer: the file rows do not share one file icon");
-  if (!folderIconDiffers) failures.push("explorer: the folder row draws the file icon");
+  if (distinctFiles !== 3) {
+    failures.push(`explorer: ${distinctFiles} distinct file icons in ${files.length} rows, expected 3 (two .rs, one .md, one .toml)`);
+  }
+  if (filePatterns[0] !== filePatterns[1]) failures.push("explorer: the two Rust files do not share the Rust icon");
+  if (!folderIconDiffers) failures.push("explorer: the folder row draws a file icon");
   return {
     paneIcons: paneIcons.map(({ cell, ink, hollow }) => ({ cell, ink, hollow })),
     distinctGlyphs: distinct,

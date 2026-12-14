@@ -63,6 +63,11 @@ Page: one generic `FILE` codicon in the explorer and on tabs.
 Work: port the mapping (or generate a table from the JSON the native side uses), and use it on the
 explorer rows, tabs, breadcrumbs and the palette's file mode. S.
 
+Landed: `web/spike/p0/src/file_icons.rs` and `seti.ttf`, both generated from the theme's own
+`vs-seti-icon-theme.json` and `seti.woff` by `web/tools/seti-icons.mjs`, drawn on the explorer rows
+and the tabs. Breadcrumbs and the palette's file mode still owe theirs; so does the light theme,
+whose `*_light` definitions the generator drops.
+
 ## 4. Status bar groups and codicons - S
 
 VS Code: `workbench/browser/parts/statusbar/statusbar.ts` and

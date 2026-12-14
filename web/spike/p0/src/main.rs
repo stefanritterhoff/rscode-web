@@ -13,6 +13,7 @@ mod diff_view;
 // (`drop.rs`).
 mod drop;
 mod editor;
+mod file_icons;
 mod find;
 mod fs;
 mod icons;
@@ -70,8 +71,11 @@ fn main() {
                     "../../../../native/vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf"
                 )),
                 // VS Code's own icon font, copied out of VSCODE_SRC by build.rs: the pane
-                // icons and the explorer's rows draw with it.
+                // icons and the strip's overflow button draw with it.
                 Cow::Borrowed(include_bytes!(concat!(env!("OUT_DIR"), "/codicon.ttf"))),
+                // The Seti file-icon font, converted from the theme's woff and committed
+                // beside build.rs: the explorer's rows, the tabs and the breadcrumbs draw with it.
+                Cow::Borrowed(include_bytes!(concat!(env!("OUT_DIR"), "/seti.ttf"))),
             ])
             .expect("add fonts");
         let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);

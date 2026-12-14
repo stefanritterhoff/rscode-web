@@ -1,5 +1,18 @@
 # Decisions
 
+## The Seti font is committed as a TTF, converted once
+
+VS Code's file icons are not codicons: they come from `extensions/theme-seti`, whose font ships as
+`seti.woff` - 37,284 bytes of WOFF 1.0, eleven tables zlib-compressed inside a container. No text
+stack here loads a WOFF (cosmic-text, font-kit and gpui all want an sfnt), and CI clones `src/vs`
+sparsely with no extension tree and no font-conversion tool, so a build script that read the
+`woff` would be the codicon mistake again: a panic in a build script and a publish that doesn't
+run. `web/tools/seti-icons.mjs` inflates the tables, rebuilds the sfnt and re-checksums it once,
+and the 56,592-byte `seti.ttf` is committed beside `web/spike/p0/build.rs` with the theme's
+`ThirdPartyNotices.txt` as `seti.LICENSE`. The same script generates `file_icons.rs` from
+`vs-seti-icon-theme.json`, so the font and its associations cannot drift: regenerating rewrites
+both. The `*_light` definitions are dropped, because the spike draws the dark theme.
+
 ## `gpui_web` paints `box-shadow`, and ticks `with_animation`
 
 Both were recorded the other way round and both were wrong, so the evidence lives here rather than

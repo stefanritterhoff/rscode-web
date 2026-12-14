@@ -214,6 +214,9 @@ jobs:
             sleep 1
           done
           node web/tools/probe.mjs http://127.0.0.1:8083/ "$RUNNER_TEMP/page.png"
+          # The sidebar's glyphs, which a font that failed to load draws as .notdef boxes: the
+          # activity bar's four codicons and the explorer's Seti file icons.
+          node web/tools/probe-icons.mjs http://127.0.0.1:8083/ "$RUNNER_TEMP/sidebar.png"
 
       # The frame the probe saw, on a red run as well: a screenshot is how a canvas drawing the wrong
       # thing is told from one drawing nothing.
@@ -222,7 +225,9 @@ jobs:
         continue-on-error: true
         with:
           name: page
-          path: ${{ runner.temp }}/page.png
+          path: |
+            ${{ runner.temp }}/page.png
+            ${{ runner.temp }}/sidebar.png
           if-no-files-found: ignore
 
       - name: Name the sizes this run built

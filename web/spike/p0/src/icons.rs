@@ -53,3 +53,19 @@ pub(crate) fn codicon(glyph: char, size: f32, color: u32) -> AnyElement {
         .child(glyph.to_string())
         .into_any_element()
 }
+
+/// One file's icon, drawn with the Seti font in the colour the theme gives it: what
+/// `fileIconThemeData.ts` resolves for a name and a language (`file_icons.rs`), at `size`.
+///
+/// The colour is the theme's, not the row's, so the icon does not dim with an inactive row - which
+/// is how VS Code draws them, and the only part of the row that stays coloured.
+pub(crate) fn file(name: &str, language: &str, size: f32) -> AnyElement {
+    let icon = crate::file_icons::icon(name, language);
+    div()
+        .flex_shrink_0()
+        .font_family(crate::file_icons::FAMILY)
+        .text_size(px(size))
+        .text_color(rgb(icon.color))
+        .child(icon.glyph.to_string())
+        .into_any_element()
+}

@@ -437,6 +437,9 @@ impl Workbench {
             .border_t_1()
             .when(active, |element| element.border_color(rgb(ACCENT)))
             .when(!active, |element| element.border_color(rgb(BG_TAB_IDLE)))
+            // The file's icon, as the explorer draws it: `editorTabsControl` puts the same
+            // `IconLabel` on a tab that an explorer row has.
+            .child(icons::file(&name, self.files[index].language(), 14.))
             // `fit` can leave a tab narrower than its label, so the label is what gives: it clips
             // with an ellipsis and the close button keeps its 16px.
             .child(div().flex_1().overflow_hidden().truncate().child(name))
@@ -611,7 +614,7 @@ impl Workbench {
             .when(active, |element| element.bg(rgb(BG_ACTIVE_ROW)))
             .cursor_pointer()
             .hover(|element| element.bg(rgb(0x2a2d2e)))
-            .child(icons::codicon(icons::FILE, 14., if active { FG } else { FG_DIM }))
+            .child(icons::file(&name, self.files[index].language(), 14.))
             .child(name)
             .on_click(cx.listener(move |workbench, _event, window, cx| {
                 window.focus(&workbench.focus, cx);
