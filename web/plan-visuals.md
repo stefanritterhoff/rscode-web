@@ -32,14 +32,21 @@ VS Code: `editor/browser/widget/multiDiffEditor` no - it is
 `workbench.editor.tabSizing` (`fit` | `shrink` | `fixed`), with the overflow chevron and the
 "open editors" dropdown once the labels cannot shrink further.
 
-Native: `workbench/editor_view/tab_scroll.rs` - `TabClip`, `expand_tabs`, `line_overflow`,
-`show_more_width` - which is exactly this problem solved, including the width the chevron costs.
+Native: `workbench/editor_view/tab_scroll.rs` solves the *scrolling* half - `TabClip`,
+`connected_tab_clip`, the wheel, the reveal of the active tab - and none of the sizing, which is in
+`multiEditorTabsControl.ts`. `expand_tabs`, `line_overflow` and `show_more_width` are not tab-strip
+code at all: they are `crate::editor`'s long-line helpers, "Show more (N)" in the editor
+(`native/crates/app/src/editor.rs`). An earlier version of this note named them as the port target.
 
-Page: tabs are laid out in a row that squeezes the fixed columns; with enough files the strip
-overflows (M2 had to make the sidebar and activity bar `flex_shrink_0` to stop it).
+Page: tabs were laid out in a row that squeezed the fixed columns; with enough files the strip
+overflowed (M2 had to make the sidebar and activity bar `flex_shrink_0` to stop it).
 
-Work: port `tab_scroll.rs`'s fitting maths, add the left/right fade and the chevron, and a dropdown
-listing the open tabs. S, most of it ported.
+Work: the sizing model and the overflow, and a dropdown listing the open tabs; the left/right fade
+is still owed.
+
+Landed: `web/spike/p0/src/tabstrip.rs`, `workbench.editor.tabSizing` as a settings entry, the
+ellipsis and its open-editors list, and six tests in the module. The arithmetic is the spike's own
+because `doLayoutTabsNonWrapping` is not in a source-only VS Code tree - the model is upstream's.
 
 ## 3. File-type icons - S, native has the tables
 
