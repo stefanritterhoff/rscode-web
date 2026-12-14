@@ -1,2 +1,2 @@
 
-export function rscodePublishRows(json) { globalThis.__rscodeRows = JSON.parse(json); }
+export function rscodePublishDiff(json) { globalThis.__rscodeDiff = JSON.parse(json); }
