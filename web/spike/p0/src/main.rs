@@ -28,6 +28,7 @@ mod search_view;
 mod selection;
 mod settings;
 mod syntax;
+mod tabstrip;
 mod theme;
 mod workbench;
 

@@ -193,6 +193,38 @@ jobs:
       - name: web/status.md is current
         run: node web/tools/status.mjs --check
 
+      # Before the publish steps, not after: they replace what gh-pages serves, and a build that cannot
+      # paint must not become the live site. `web/tools/probe.mjs` boots the page in Chromium, picks
+      # browser storage at the start screen, types into the editor and exits 1 on any console error -
+      # which is what a renderer that never starts logs. This is the check that was missing when a 16 MB
+      # module reached gh-pages and the canvas stayed blank.
+      #
+      # Playwright's own Chromium, with `--with-deps` for its libraries and the probe's own
+      # `--use-gl=swiftshader`: a runner has no GPU, so WebGL2 comes from the software rasteriser.
+      - name: The page boots and paints
+        run: |
+          set -o pipefail
+          npm install --no-save --no-fund --no-audit --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node web/tools/serve.mjs web/spike/p0/dist 8083 &
+          server=$!
+          trap 'kill $server 2>/dev/null || true' EXIT
+          for _ in $(seq 30); do
+            node -e 'const net=require("net");const s=net.connect(8083,"127.0.0.1");s.on("connect",()=>{s.end();process.exit(0)});s.on("error",()=>process.exit(1))' && break
+            sleep 1
+          done
+          node web/tools/probe.mjs http://127.0.0.1:8083/ "$RUNNER_TEMP/page.png"
+
+      # The frame the probe saw, on a red run as well: a screenshot is how a canvas drawing the wrong
+      # thing is told from one drawing nothing.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddb
+        continue-on-error: true
+        with:
+          name: page
+          path: ${{ runner.temp }}/page.png
+          if-no-files-found: ignore
+
       - name: Name the sizes this run built
         id: sizes
         if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'

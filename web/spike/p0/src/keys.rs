@@ -174,6 +174,17 @@ impl Workbench {
             return;
         }
 
+        // The tab strip's list of open editors is a pointer surface, so it does not own the
+        // keyboard the way the palette and a menu do: Escape closes it, and any other key means the
+        // user has gone back to the editor, which closes it too.
+        if self.show_more {
+            self.show_more = false;
+            if event.keystroke.key == "escape" {
+                cx.notify();
+                return;
+            }
+        }
+
         // Resolved once, so the surfaces below all see the same answer - and so a chord's first
         // half is one keystroke, not two lookups.
         let resolution = self.keymap.press(&event.keystroke);

@@ -1,7 +1,7 @@
 //! Settings: the typed entries VS Code's configuration registry would hold, the `settings.json`
 //! in the open folder that holds the user's changes, and the settings editor that lists them.
 //!
-//! The entries are the six settings the spike can actually honour, with the ids, types, defaults,
+//! The entries are the settings the spike can actually honour, with the ids, types, defaults,
 //! descriptions and scopes `native/crates/config/core-settings.json` records for them - that file
 //! is the port's copy of upstream's configuration schema, so the ids below are the ones a user's
 //! settings.json already holds, not names invented here. A setting the spike cannot honour is not
@@ -130,6 +130,11 @@ const SEED: &[&str] = &["never", "always"];
 /// screen reader is attached, `on` optimises for one and `off` assumes there is none. A browser has
 /// no detection API, so `auto` - the default - reads as `off` here (`a11y.rs` says why).
 const SUPPORT: &[&str] = &["auto", "on", "off"];
+/// `workbench.editor.tabSizing`'s three answers, unchanged: `fit` shrinks the strip's tabs so they
+/// stay on the bar, `shrink` leaves each at its label's width, `fixed` gives them all
+/// `workbench.editor.tabSizingFixedWidth`. `tabstrip.rs` is the model; the two widths are its
+/// constants rather than two more entries, because neither is offered in the settings editor here.
+const TAB_SIZING: &[&str] = &["fit", "shrink", "fixed"];
 
 /// The registry, in the order the settings editor lists it. Ids, kinds, bounds, defaults and
 /// descriptions are copied from `core-settings.json`, whose comments name the upstream file each
@@ -183,6 +188,13 @@ pub(crate) const ENTRIES: &[Entry] = &[
         kind: Kind::Choice(SUPPORT),
         default: Default::Choice("auto"),
         description: "Controls if the UI should run in a mode where it is optimized for screen readers.",
+    },
+    Entry {
+        id: "workbench.editor.tabSizing",
+        scope: Scope::Resource,
+        kind: Kind::Choice(TAB_SIZING),
+        default: Default::Choice("fit"),
+        description: "Controls the behavior of editor tabs when the available space is not enough to display all of them.",
     },
 ];
 
@@ -331,6 +343,11 @@ impl Settings {
     /// turns on, with `editor.action.toggleScreenReaderAccessibilityMode` or by editing this.
     pub(crate) fn screen_reader(&self) -> bool {
         self.text("editor.accessibilitySupport") == "on"
+    }
+
+    /// `workbench.editor.tabSizing` - how the tab strip spends its width (`tabstrip.rs`).
+    pub(crate) fn tab_sizing(&self) -> crate::tabstrip::Sizing {
+        crate::tabstrip::Sizing::parse(&self.text("workbench.editor.tabSizing"))
     }
 }
 

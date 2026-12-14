@@ -34,6 +34,9 @@ pub(crate) const CHEVRON_DOWN: char = '\u{eab4}';
 /// `check: register('check', 0xeab2)` - `menu-selection` is registered as an alias of it, and a menu
 /// row's tick is drawn with it (`.menu-item-check`, `base/browser/ui/menu/menu.ts`).
 pub(crate) const CHECK: char = '\u{eab2}';
+/// `ellipsis: register('ellipsis', 0xea7c)` - the tab strip's overflow button, which
+/// `multiEditorTabsControl.ts` puts on the bar when the tabs do not fit.
+pub(crate) const ELLIPSIS: char = '\u{ea7c}';
 /// `chevronRight: register('chevron-right', 0xeab6)` - the arrow of a submenu row
 /// (`.submenu-indicator`).
 /// `chevronRight: register('chevron-right', 0xeab6)` - the breadcrumb band's separator, which

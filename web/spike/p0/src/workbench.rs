@@ -2,7 +2,9 @@
 //! the status bar, and the `Render` that stacks them.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, FocusHandle, MouseButton, Render, Window, div, px, rgb};
+use gpui::{
+    AnyElement, BoxShadow, Context, FocusHandle, MouseButton, Render, Window, div, hsla, px, rgb,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::diff_view::DiffView;
@@ -69,6 +71,9 @@ pub(crate) struct Workbench {
     pub(crate) find: Find,
     /// The one context menu that can be open, and the surface it was opened on.
     pub(crate) menu: Option<Menu>,
+    /// Whether the tab strip's overflow button has its list of open editors open - VS Code's "show
+    /// more" (`multiEditorTabsControl.ts`), which is how a tab that did not fit is reached.
+    pub(crate) show_more: bool,
     /// The menu model: every `MenuId` registration of `menus.rs`, parsed once when the workbench
     /// starts, the way the native port builds its own registry. The menu bar, and the three context
     /// menus, ask it what to show and what is enabled.
@@ -220,6 +225,7 @@ impl Workbench {
             recent: Vec::new(),
             find: Find::closed(),
             menu: None,
+            show_more: false,
             menus: crate::menus::workbench_menus(),
             menubar: Menubar::default(),
             selection: None,
@@ -260,6 +266,7 @@ impl Workbench {
         self.selection = None;
         self.palette = None;
         self.menu = None;
+        self.show_more = false;
         self.find = Find::closed();
         self.diff = None;
         self.settings_view = None;
@@ -378,8 +385,10 @@ impl Workbench {
         self.saved = true;
         self.scroll_top = 0;
         self.selection = None;
-        // The file is what the keyboard is for now: the search box, if it had it, gives it up.
+        // The file is what the keyboard is for now: the search box, if it had it, gives it up, and
+        // so does the tab strip's list of open editors - the tab it names is on screen now.
         self.search.focused = false;
+        self.show_more = false;
         self.publish_tabs();
         cx.notify();
     }
@@ -407,12 +416,16 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(crate) fn tab(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+    /// One tab at `width` pixels, which `tabstrip::layout` decided: a tab wider than its label needs
+    /// is a `fit` or `fixed` bar padding it out, and a narrower one truncates.
+    pub(crate) fn tab(&self, index: usize, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let active = index == self.active;
         let name = self.files[index].name.clone();
         div()
             .id(("tab", index))
+            .w(px(width))
             .h_full()
+            .flex_shrink_0()
             .px_3()
             .flex()
             .items_center()
@@ -424,7 +437,9 @@ impl Workbench {
             .border_t_1()
             .when(active, |element| element.border_color(rgb(ACCENT)))
             .when(!active, |element| element.border_color(rgb(BG_TAB_IDLE)))
-            .child(name)
+            // `fit` can leave a tab narrower than its label, so the label is what gives: it clips
+            // with an ellipsis and the close button keeps its 16px.
+            .child(div().flex_1().overflow_hidden().truncate().child(name))
             .child(self.tab_close(index, cx))
             // A tab is dragged along the strip and dropped on another tab, which moves it there
             // (`move_tab`). `on_drag` is gpui's own gesture - a press plus a pointer move past
@@ -496,6 +511,88 @@ impl Workbench {
                 cx.stop_propagation();
                 workbench.close(index, cx);
             }))
+            .into_any_element()
+    }
+
+    /// The strip's overflow button, which `multiEditorTabsControl.ts` puts on the bar when the tabs
+    /// do not fit: a press opens the list of every open tab, and a second closes it.
+    fn overflow_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("show-more")
+            .w(px(crate::tabstrip::MORE))
+            .h_full()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(icons::FAMILY)
+            .text_size(px(FONT_SIZE))
+            .text_color(rgb(if self.show_more { FG } else { FG_DIM }))
+            .cursor_pointer()
+            .hover(|element| element.text_color(rgb(FG)))
+            .child(icons::ELLIPSIS.to_string())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|workbench, _event, _window, cx| {
+                    // The press is the button's alone: without this it would also reach the workbench
+                    // and a left press in the strip is how a tab is dragged.
+                    cx.stop_propagation();
+                    workbench.show_more = !workbench.show_more;
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// The list the overflow button opens: every open tab in strip order with the active one
+    /// marked, which is how upstream's "open editors" reaches a tab that is not on the bar. It is a
+    /// pointer surface; Escape closes it (`keys.rs`), and so does opening a tab.
+    fn open_editors(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.active;
+        let rows: Vec<AnyElement> = self
+            .tabs()
+            .into_iter()
+            .enumerate()
+            .map(|(position, index)| {
+                let name = self.files[index].name.clone();
+                let current = index == active;
+                div()
+                    .id(("open-editor", position))
+                    .h(px(22.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .bg(rgb(if current { MENU_SELECTED } else { MENU_BG }))
+                    .text_color(rgb(if current { 0xffffff } else { FG }))
+                    .text_xs()
+                    .cursor_pointer()
+                    .hover(|element| element.bg(rgb(MENU_HOVER)))
+                    .truncate()
+                    .child(name)
+                    .on_click(cx.listener(move |workbench, _event, _window, cx| {
+                        workbench.show_more = false;
+                        workbench.open(index, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .id("open-editors")
+            .absolute()
+            .top(px(TAB_STRIP_HEIGHT))
+            .right(px(8.))
+            .w(px(240.))
+            .py(px(4.))
+            .flex()
+            .flex_col()
+            .bg(rgb(MENU_BG))
+            .border_1()
+            .border_color(rgb(MENU_BORDER))
+            // `.context-view`'s lift, now that the page is known to paint one: `0 2px 8px rgba(0,0,0,.36)`.
+            .shadow(vec![BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.36)).blur_radius(px(8.))])
+            .text_color(rgb(FG))
+            .text_xs()
+            .children(rows)
             .into_any_element()
     }
 
@@ -645,10 +742,19 @@ impl Render for Workbench {
             files.push(self.file_row(index, cx));
         }
         // The strip is drawn in the order a drag left it, which is `tabs()` - not the folder's
-        // order, which is only what the strip starts as.
+        // order, which is only what the strip starts as. How much of it the bar has room for is
+        // `tabstrip::layout`'s answer, and the tabs it leaves out are behind the overflow button.
+        let order = self.tabs();
+        let labels: Vec<&str> = order.iter().map(|index| self.files[*index].name.as_str()).collect();
+        let strip = crate::tabstrip::layout(
+            self.config.tab_sizing(),
+            &labels,
+            crate::editor::advance(window, FONT_SIZE),
+            (window.bounds().size.width.as_f32() - EDITOR_X).max(0.0),
+        );
         let mut tabs: Vec<AnyElement> = Vec::new();
-        for index in self.tabs() {
-            tabs.push(self.tab(index, cx));
+        for (position, index) in order.iter().take(strip.hidden).enumerate() {
+            tabs.push(self.tab(*index, strip.widths[position], cx));
         }
         // The status bar and the editor describe a buffer only while one has a tab. Closing
         // the last one leaves the workbench empty rather than showing the row of a file that
@@ -778,11 +884,15 @@ impl Render for Workbench {
                                     .flex()
                                     .bg(rgb(BG_SIDE))
                                     .cursor_pointer()
-                                    .children(tabs),
+                                    .child(div().flex().flex_1().overflow_hidden().children(tabs))
+                                    .children(strip.more.then(|| self.overflow_button(cx))),
                             )
                             // The breadcrumb band sits between the strip and the first line, where
                             // `breadcrumbsControl.ts` puts it: 22px, the editor's column.
                             .child(self.breadcrumbs(window, cx))
+                            // The overflow button's list hangs under the strip, on this column, so it
+                            // is placed against the same box the strip is drawn in.
+                            .children(self.show_more.then(|| self.open_editors(cx)))
                             .child(editor)
                             // VS Code's overlay under a drag carrying files
                             // (`editorGroup.dropBackground`, over everything below the title bar of
