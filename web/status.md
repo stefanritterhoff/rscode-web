@@ -5,7 +5,7 @@ The tracker for the web target, in one file so a number cannot drift away from t
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
 - crates that check for `wasm32-unknown-unknown`: **6 of 12**
-- page weight after `wasm-bindgen`: 16,117,483 bytes, 4,798,455 bytes gzipped
+- page weight after `wasm-bindgen`: 16,212,149 bytes, 4,847,641 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -46,7 +46,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | build script: libghostty-vt-sys, onig_sys, zstd-sys |
+| `app` | fail | build script: zstd-sys |
 | `color_theme` | **pass** | — |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
@@ -57,7 +57,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 | `search` | **pass** | — |
 | `storage` | fail | target unsupported by a C dependency |
 | `textmate` | fail | build script: onig_sys |
-| `treesitter` | fail | build script: tree-sitter, zstd-sys |
+| `treesitter` | fail | build script: zstd-sys |
 <!-- crates:end -->
 
 Every remaining blocker is a dependency that will not cross into the browser. Four crates stop in a C or Zig build script — `onig_sys` in `textmate`, and `zstd-sys`, `tree-sitter` and `libghostty-vt-sys` across `treesitter`, `app` and `ghostty_vt` — and those cannot build for wasm at all, so they need a provider behind a trait, not a feature flag; which of a crate's scripts cargo names before it gives up depends on build order, so the column shows the set one run saw and is regenerated but never compared. `storage` stops in `rusqlite` and `exthost` in `getrandom`, which wants its `wasm_js` backend selected; the table calls both "target unsupported by a C dependency" from the message they share, which is exact for `rusqlite` and approximate for `getrandom`. The port's own build scripts are not a blocker: they read the VS Code tree through `VSCODE_SRC` while building on the host, so nothing has to be generated and checked in.
