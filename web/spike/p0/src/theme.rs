@@ -191,9 +191,9 @@ pub(crate) const MENU_HOVER: u32 = BG_ACTIVE_ROW;
 /// `menu.separatorBackground`, which defaults to `foreground` at 20% - 0.2*(0xcc,0xcc,0xcc) +
 /// 0.8*(0x25,0x25,0x26) over the popup.
 pub(crate) const MENU_SEPARATOR: u32 = 0x464647;
-/// The popup's edge. Upstream lifts a menu with `.context-view`'s box-shadow, and gpui_web paints no
-/// box-shadow at all, so the lift becomes a 1px line. Dark+ sets `menu.border` and `widget.border` to
-/// null (both are contrast-theme only), so this is the spike's chrome border colour, which is what
+/// The popup's edge. Upstream lifts a menu with `.context-view`'s box-shadow; this popup draws the 1px
+/// line and no shadow yet. Dark+ sets `menu.border` and `widget.border` to null (both are
+/// contrast-theme only), so this is the spike's chrome border colour, which is what
 /// `probe-menu.mjs` asserts.
 pub(crate) const MENU_BORDER: u32 = BORDER;
 /// A row's accelerator: `.keybinding { opacity: 0.7 }` composites #CCCCCC to about #9A9A9A over the

@@ -11,3 +11,9 @@
 # The p0 spike builds into dist/ (web/tools/build.sh) and is served from the gh-pages branch.
 /web/spike/p0/dist
 /web/spike/p0/Cargo.lock
+
+# The visual probe's spike builds into its own dist/ (web/tools/build-visual.sh).
+/web/spike/visual/dist
+/web/spike/visual/Cargo.lock
+/web/target-web
+/web/node_modules

@@ -1,5 +1,28 @@
 # Decisions
 
+## `gpui_web` paints `box-shadow`, and ticks `with_animation`
+
+Both were recorded the other way round and both were wrong, so the evidence lives here rather than
+in a grep. The earlier claim was "`gpui_web` paints no `box-shadow` (no reference in its source)" -
+true of `gpui_web/src`, which is a platform shim, and false of what it draws with. `gpui_web`
+drives `gpui_wgpu::WgpuRenderer`: `Style::box_shadow` goes through `Window::paint_drop_shadows` and
+`paint_inset_shadows` into `scene.shadows`, and the renderer has a `shadows` pipeline (`vs_shadow`,
+`fs_shadow`) over those records. Both shader variants carry it, including `shaders_webgl.wgsl` -
+the storage-buffer-less one that Pages runs - which decodes the same record layout in
+`load_shadow`. Animation was the same shape of error: `with_animation` calls
+`Window::request_animation_frame` on every unfinished frame, which is `on_next_frame` plus
+`invalidator.wake_platform`, and `gpui_web`'s `frame_waker` is `wake_frame_loop` scheduling a real
+`requestAnimationFrame`.
+
+Measured, not argued: `web/tools/probe-visual.mjs` builds `web/spike/visual` and asserts pixels. A
+40px-blur shadow dims the sheet below its square 174.8, 202.0, 225.5, 245.8 against a 255.0 control
+- a ramp, which is what separates a shadow from a 1px border - and bleeds to 212.4 beside it; a
+`with_animation` fade with no input moved its patch 177 -> 43 in 1.4 s. Exit 0, no console errors.
+
+Therefore: a surface VS Code lifts with a shadow can be lifted here too, and decorative motion needs
+no fallback plan. The menu popup still draws its border alone and the indent guides are still 1px
+lines rather than `paint_inset_shadows`; both are ordinary work now, not limitations.
+
 ## Visuals outrank accessibility, by the owner's call
 
 The accessibility row is earned and correct: `a11y.rs` mirrors the editor's text into a hidden

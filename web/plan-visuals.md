@@ -136,21 +136,40 @@ Prerequisite for real split; L, and it interacts with item 1's sash.
   `editor/sticky_scroll.rs` - the enclosing scopes pinned at the top of the viewport.
 - Hovers: native `content_hover_view.rs`, `debug_hover.rs` - a bordered card with the arrow.
 - Notifications: native `notifications.rs` 482 lines - toasts with severity icons and actions.
-All three draw as bordered cards, which is what we can do (see the shadow note).
+All three draw as a bordered card with a drop shadow, which we can do: `gpui_web` paints
+`box-shadow` (see the shadow note).
 
-## 11. Animation - M, verify first
+## 11. Animation - M, and verified: it ticks
 
 `gpui` has `with_animation`, and the native workbench uses it in `activity.rs`, `code_lens.rs`,
-`content_hover_view.rs`, `context_menu.rs`, `debug_hover.rs` and more. Whether `gpui_web` ticks
-animations through `requestAnimationFrame` is **unverified** - check that before promising the
-quick-input fade, the panel slide or list hover transitions.
+`content_hover_view.rs`, `context_menu.rs`, `debug_hover.rs` and more. `gpui_web` drives them:
+`WebWindow::frame_waker` returns `wake_frame_loop`, which schedules a `requestAnimationFrame` whose
+callback feeds `on_request_frame`. `Window::request_animation_frame` - what `with_animation` calls
+on every frame that is not finished - is `on_next_frame` plus `invalidator.wake_platform`, and
+`wake_platform` uses that waker. The loop is closed: the platform half is in
+`crates/gpui_web/src/window.rs`, the gpui half in `crates/gpui/src/window.rs`. Measured by
+`web/tools/probe-visual.mjs`: a `with_animation` fade with no input moved its patch from 177 to 43
+in 1.4 s, so no verify step is owed and the quick-input fade, the panel slide and list hovers can
+be promised.
 
-## What cannot match
+The one path not measured is `Animation::with_max_fps`, which schedules through a timer rather than
+the next frame. Nothing in the list above needs it.
 
-`gpui_web` paints no `box-shadow` (no reference in its source), so every surface VS Code gives a
-soft shadow - menus, the palette, hovers, toasts - becomes a 1px theme border. VS Code's modern
-default UI already uses 1px strokes with `--vscode-cornerRadius-*`, so the loss is smaller than it
-sounds, but it is a real difference and it belongs in the ledger rather than in a commit message.
+## What was thought not to match
+
+Surfaces: they do. `gpui_web` paints `box-shadow`. An earlier version of this note said it could
+not, on the strength of a grep of `gpui_web/src` - but the renderer is not in that crate. `gpui_web`
+drives `gpui_wgpu::WgpuRenderer`, which has a `shadows` pipeline (`vs_shadow`/`fs_shadow` in
+`shaders.wgsl`) fed by `scene.shadows`, and `shaders_webgl.wgsl` - the WebGL2 variant, the one Pages
+runs - carries a `load_shadow` decoder for the same records. `Style::box_shadow` reaches it through
+`Window::paint_drop_shadows`. Measured by `web/tools/probe-visual.mjs`: a 40px-blur shadow dims the
+sheet below its square 174.8, 202.0, 225.5, 245.8 against a 255.0 control - a ramp, which is what
+separates a shadow from a 1px border - and bleeds to 212.4 beside the square.
+
+So menus, the palette, hovers and toasts get VS Code's own shadow rather than a stand-in, and the
+indent guides can be `paint_inset_shadows` instead of 1px lines. Neither is done yet: the menu popup
+still draws its border alone, which is a change with a `probe-menu.mjs` assertion to move, not a
+limitation.
 
 ## Order
 
@@ -159,4 +178,4 @@ sounds, but it is a real difference and it belongs in the ledger rather than in 
 3. File icons (3), status bar (4), view options (6), zoom (7) - cheap and visible, parallelisable.
 4. Empty states (8) - first impression.
 5. Split editors (9), then sticky scroll and hovers (10).
-6. Animation (11) after the verify step.
+6. Animation (11), now that it is known to work.

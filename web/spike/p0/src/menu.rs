@@ -24,12 +24,13 @@
 //!   (`.linux .action-label.separator { margin-left: 0; margin-right: 0 }`).
 //! - `.submenu-indicator { font-size: 60%; padding: 0 1.8em }`: the arrow on a submenu row.
 //!
-//! **No shadow.** `.context-view` lifts the popup with a box-shadow upstream; gpui_web paints no
-//! box-shadow (it has no `shadow` style at all), so the popup is separated from what is under it by a
-//! 1px border in the theme's border colour instead. Dark+ sets `menu.border` and `widget.border` to
-//! null - both are contrast-only - so the line is the border colour the spike's chrome already draws
-//! (`editorWidget.border` over the widget's background is #464647; the spike's `BORDER` is #454545 and
-//! `probe-menu.mjs` asserts that exact value). Do not go looking for a shadow to port.
+//! **No shadow yet.** `.context-view` lifts the popup with a box-shadow upstream, and `gpui_web` does
+//! paint one (`web/plan-visuals.md`, measured by `web/tools/probe-visual.mjs`), but this popup does
+//! not set it: it is separated from what is under it by a 1px border in the theme's border colour
+//! instead. Dark+ sets `menu.border` and `widget.border` to null - both are contrast-only - so the line
+//! is the border colour the spike's chrome already draws (`editorWidget.border` over the widget's
+//! background is #464647; the spike's `BORDER` is #454545 and `probe-menu.mjs` asserts that exact
+//! value). Adding the shadow means moving that assertion, not finding a missing feature.
 //!
 //! The page cannot see a canvas, so `publish` mirrors the open popup into `globalThis.__rscodeMenu`
 //! for a probe to read - the same bridge `fs.rs` uses, one global that follows the popup's own state
@@ -587,7 +588,7 @@ impl Workbench {
             .absolute()
             .left(at.x)
             .top(at.y)
-            // A shadow is not a style gpui_web paints: the 1px theme border stands in for it.
+            // The popup has no drop shadow yet; the 1px theme border is what separates it.
             .w(px(width))
             .flex()
             .flex_col()
