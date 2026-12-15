@@ -1,0 +1,21 @@
+{
+	"keybindings": [
+		{"key": "ctrl+=", "mac": "cmd+=", "command": "-workbench.action.zoomIn"},
+		{"key": "ctrl+shift+=", "mac": "shift+cmd+=", "command": "-workbench.action.zoomIn"},
+		{"key": "ctrl+numpad_add", "mac": "cmd+numpad_add", "command": "-workbench.action.zoomIn"},
+		{"key": "ctrl+-", "mac": "cmd+-", "command": "-workbench.action.zoomOut"},
+		{"key": "ctrl+shift+-", "mac": "shift+cmd+-", "command": "-workbench.action.zoomOut"},
+		{"key": "ctrl+numpad_subtract", "mac": "cmd+numpad_subtract", "command": "-workbench.action.zoomOut"},
+		{"key": "ctrl+numpad0", "mac": "cmd+numpad0", "command": "-workbench.action.zoomReset"}
+	],
+	"reserved": [
+		{"key": "ctrl+w", "mac": "cmd+w", "command": "workbench.action.closeActiveEditor", "browser": "closes the tab", "instead": "the tab's context menu, or Close Editor in the palette"},
+		{"key": "ctrl+t", "mac": "cmd+t", "command": "workbench.action.showAllSymbols", "browser": "opens a tab", "instead": "Go to Symbol in Workspace in the palette"},
+		{"key": "ctrl+n", "mac": "cmd+n", "command": "workbench.action.files.newUntitledFile", "browser": "opens a window", "instead": "File > New File, or the palette"},
+		{"key": "ctrl+shift+n", "mac": "shift+cmd+n", "command": "workbench.action.newWindow", "browser": "opens a window with no history", "instead": "nothing: a page is one window, and the command is not registered in it"},
+		{"key": "ctrl+shift+t", "mac": "shift+cmd+t", "command": "workbench.action.reopenClosedEditor", "browser": "reopens a closed tab", "instead": "Reopen Closed Editor in the palette"},
+		{"key": "ctrl+shift+w", "mac": "shift+cmd+w", "command": "workbench.action.closeWindow", "browser": "closes the window", "instead": "nothing: a page is one window"},
+		{"key": "ctrl+tab", "mac": "ctrl+tab", "command": "workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup", "browser": "switches tabs", "instead": "Ctrl+PageUp, or Open Recent"},
+		{"key": "ctrl+shift+tab", "mac": "ctrl+shift+tab", "command": "workbench.action.quickOpenLeastRecentlyUsedEditorInGroup", "browser": "switches tabs backwards", "instead": "Ctrl+PageDown"}
+	]
+}

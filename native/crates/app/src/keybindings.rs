@@ -945,6 +945,90 @@ fn default_table(os: Os) -> &'static str {
     }
 }
 
+/// The page's own keybindings above the platform table: `keybindings/web.json`.
+///
+/// A host has one table per operating system, and the workbench it runs is the only thing on that desktop. A page is
+/// the same module in every browser on every operating system, with the browser's own keys above it, so the table a
+/// page gets is the platform's table plus the rules of this file: the `-command` removals of the default keybindings
+/// whose commands the web build has no handler for, and the chords the browser acts on itself, named in `reserved`
+/// rather than bound.
+///
+/// The removals are the three `workbench.action.zoom*` commands of `src/vs/workbench/electron-browser/actions/windowActions.ts`,
+/// whose `applyZoom` is Electron's `webFrame.setZoomLevel`: no page can set a zoom level, and upstream's web workbench
+/// imports neither that file nor any zoom contribution, so on `vscode.dev` the chords are the browser's own page zoom.
+/// Removing the rules is what gives them back - a rule that resolves keeps the browser's default away from the key
+/// (`abstractKeybindingService.ts` `_doDispatch`'s `shouldPreventDefault`, which `Workbench::dispatch_key` mirrors with
+/// `cx.stop_propagation()`), so a page that binds a zoom chord to a command it cannot run has no zoom at all.
+const WEB_TABLE: &str = include_str!("keybindings/web.json");
+
+/// The parsed `web.json`, on every target: a host reads it too, so its tests can hold the page's table to the
+/// platform's.
+fn web_table() -> &'static Value {
+    static TABLE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(WEB_TABLE).expect("keybindings/web.json is JSON"));
+    &TABLE
+}
+
+/// `bindToCurrentPlatform`: the rule's `mac`, `win` or `linux` key on its platform, else its `key`.
+fn platform_key<'a>(rule: &'a Value, os: Os, key: &str) -> Option<&'a str> {
+    let platform = match os {
+        Os::Macintosh => "mac",
+        Os::Windows => "win",
+        Os::Linux => "linux",
+    };
+    rule.get(platform).and_then(Value::as_str).filter(|key| !key.is_empty()).or_else(|| rule.get(key).and_then(Value::as_str))
+}
+
+/// The page's rules on `os`: the `-command` removals of `web.json`, which `Resolver::handle_removals` takes off the
+/// platform table (keybindingResolver.ts `_handleRemovals`).
+pub fn web_keybindings(os: Os) -> Vec<Item> {
+    web_table()
+        .get("keybindings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| {
+            let key = platform_key(rule, os, "key")?;
+            let command = rule.get("command")?.as_str()?;
+            Some(Item::new(parse_keybinding(key), command, None, None, true))
+        })
+        .collect()
+}
+
+/// A chord a page cannot have: the browser acts on the key before any listener of the page sees it, so no
+/// `preventDefault()` reaches the browser's action and no keybinding of the page can run either. The page has no use
+/// for the list at run time - such a key never arrives - so it is read by the tests that hold every entry to the chord
+/// the platform table gives its command, which is what keeps the names from going stale.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reserved {
+    /// The chord on `os`, as the platform table spells it.
+    pub key: String,
+    /// The command the default table binds that chord to.
+    pub command: String,
+    /// What the browser does with the key instead.
+    pub browser: String,
+    /// What the page offers in its place, when anything does.
+    pub instead: Option<String>,
+}
+
+/// The chords `web.json` names as the browser's, on `os`.
+#[cfg(test)]
+pub fn web_reserved(os: Os) -> Vec<Reserved> {
+    web_table()
+        .get("reserved")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| {
+            let key = platform_key(rule, os, "key")?;
+            let command = rule.get("command")?.as_str()?;
+            let browser = rule.get("browser")?.as_str()?.to_string();
+            let instead = rule.get("instead").and_then(Value::as_str).map(str::to_string);
+            Some(Reserved { key: key.to_string(), command: command.to_string(), browser, instead })
+        })
+        .collect()
+}
+
 #[derive(Clone)]
 struct Weighted {
     weight: u64,
@@ -998,6 +1082,12 @@ pub fn default_keybindings_in(os: Os, extensions: &[ScannedExtension]) -> Vec<It
 }
 
 fn build_default_keybindings(os: Os, extensions: &[ScannedExtension]) -> Vec<Item> {
+    build_default_keybindings_for(os, extensions, cfg!(target_family = "wasm"))
+}
+
+/// `build_default_keybindings`, `web` adding the page's own rules above the platform's (`web_keybindings`): a host
+/// passes false, and a host test reads the page's table by passing true.
+fn build_default_keybindings_for(os: Os, extensions: &[ScannedExtension], web: bool) -> Vec<Item> {
     let (base_items, base_weighted) = base_default_keybindings(os);
     let mut items = base_items.clone();
     let mut weighted = base_weighted.clone();
@@ -1007,6 +1097,9 @@ fn build_default_keybindings(os: Os, extensions: &[ScannedExtension]) -> Vec<Ite
     }
     weighted.sort_by(|a, b| a.weight.cmp(&b.weight).then_with(|| a.item.command.cmp(&b.item.command)).then(a.order.cmp(&b.order)));
     items.extend(weighted.into_iter().map(|weighted| weighted.item));
+    if web {
+        items.extend(web_keybindings(os));
+    }
     items
 }
 
