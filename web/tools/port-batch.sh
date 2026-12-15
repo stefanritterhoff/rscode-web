@@ -7,9 +7,10 @@
 # `port-errors.sh` answers "how far is the whole crate", which is the wrong number for the workbench:
 # `main.rs` gates `workbench` and the core it references each other, so the wholer-crate number counts
 # files that are already out of the build. This script opens the set the shell needs - the workbench,
-# its core, and the modules they both import - closes the five features v1 cuts, and reports what is
-# left. That number is the work: every error in it is a reference to a cut feature that has to be
-# cfg'd out, or a wasm arm that has to be written.
+# its core, and the modules they both import - and reports what is left. That number is the work.
+#
+# One feature is closed: the terminal. `webview` used to be closed too, until it grew the wasm arm its
+# three desktops already had, and `webview_panels` and `webview_views` compile against it.
 #
 # Like `port-errors.sh`, it restores `main.rs` and `editor.rs` on the way out, including on Ctrl-C and
 # on SIGPIPE from a `head` downstream.

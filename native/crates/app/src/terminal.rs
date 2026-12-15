@@ -3,7 +3,7 @@
 
 pub mod accessible_buffer;
 pub mod auto_replies;
-pub use crate::ansi as colors;
+pub(crate) use crate::ansi as colors;
 pub mod completion_item;
 pub mod completion_model;
 pub mod completion_service;
