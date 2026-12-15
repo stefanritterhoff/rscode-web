@@ -80,7 +80,6 @@ mod explorer_actions;
 pub(crate) mod extension_bisect;
 pub(crate) mod extension_management;
 pub(crate) mod extension_host_restart;
-#[cfg(not(target_family = "wasm"))]
 mod user_data_profile;
 mod profiles_editor_view;
 mod icon_label;
