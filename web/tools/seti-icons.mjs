@@ -1,5 +1,5 @@
-// Generates the spike's file-icon assets from VS Code's own Seti theme: `web/spike/p0/seti.ttf`
-// (its font, converted from `seti.woff`) and `web/spike/p0/src/file_icons.rs` (the associations,
+// Generates the spike's file-icon assets from VS Code's own Seti theme: `web/feasibility/seti.ttf`
+// (its font, converted from `seti.woff`) and `web/feasibility/src/file_icons.rs` (the associations,
 // resolved to a glyph and a colour).
 //
 //   node web/tools/seti-icons.mjs [vscode-root]        (default: upstream/)
@@ -232,8 +232,8 @@ mod tests {
 }
 `;
 
-fs.writeFileSync(path.join("web/spike/p0/seti.ttf"), woffToTtf(woff));
-fs.writeFileSync(path.join("web/spike/p0/src/file_icons.rs"), rust.replaceAll("~", "`"));
+fs.writeFileSync(path.join("web/feasibility/seti.ttf"), woffToTtf(woff));
+fs.writeFileSync(path.join("web/feasibility/src/file_icons.rs"), rust.replaceAll("~", "`"));
 console.log(
   `seti.ttf ${woffToTtf(woff).length} bytes; ${names.length} names, ${extensions.length} extensions, ${languages.length} languages`,
 );

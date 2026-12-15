@@ -46,7 +46,7 @@ overflowed (M2 had to make the sidebar and activity bar `flex_shrink_0` to stop 
 Work: the sizing model and the overflow, and a dropdown listing the open tabs; the left/right fade
 is still owed.
 
-Landed: `web/spike/p0/src/tabstrip.rs`, `workbench.editor.tabSizing` as a settings entry, the
+Landed: `web/feasibility/src/tabstrip.rs`, `workbench.editor.tabSizing` as a settings entry, the
 ellipsis and its open-editors list, and six tests in the module. The arithmetic is the spike's own
 because `doLayoutTabsNonWrapping` is not in a source-only VS Code tree - the model is upstream's.
 
@@ -65,7 +65,7 @@ Page: one generic `FILE` codicon in the explorer and on tabs.
 Work: port the mapping (or generate a table from the JSON the native side uses), and use it on the
 explorer rows, tabs, breadcrumbs and the palette's file mode. S.
 
-Landed: `web/spike/p0/src/file_icons.rs` and `seti.ttf`, both generated from the theme's own
+Landed: `web/feasibility/src/file_icons.rs` and `seti.ttf`, both generated from the theme's own
 `vs-seti-icon-theme.json` and `seti.woff` by `web/tools/seti-icons.mjs`, drawn on the explorer rows
 and the tabs. Breadcrumbs and the palette's file mode still owe theirs; so does the light theme,
 whose `*_light` definitions the generator drops.

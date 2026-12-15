@@ -6,7 +6,7 @@
 //   node web/tools/probe-menubar.mjs http://127.0.0.1:8083/ /tmp/menubar.png
 //
 // A canvas has no DOM to read, so the spike publishes two seams: `globalThis.__rscodeMenubar`
-// (web/spike/p0/src/menubar.rs) with the bar's titles, its keyboard state and - per `MenuId` - the rows
+// (web/feasibility/src/menubar.rs) with the bar's titles, its keyboard state and - per `MenuId` - the rows
 // the model answers with, and `globalThis.__rscodeMenu` (menu.rs) with the popup that is open. A menu's
 // rows in the first are the same JSON the second publishes for the open popup, so comparing them says
 // the popup draws the model's rows rather than a list of its own. The rows are also compared with the

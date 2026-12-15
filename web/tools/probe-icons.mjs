@@ -2,7 +2,7 @@
 //
 // The spike used to draw the activity bar's four icons as literal characters ("▤" "⌕" "⑂" "▷")
 // in Lilex, which has no glyph for any of them, so all four rendered as the same empty rectangle -
-// the tofu in the sidebar. They are codicons now (web/spike/p0/src/icons.rs), so what is left to
+// the tofu in the sidebar. They are codicons now (web/feasibility/src/icons.rs), so what is left to
 // check is pixels: every cell has ink, the four are distinct, none is a hollow rectangle, and the
 // explorer's rows carry a file icon that the folder row does not share.
 //

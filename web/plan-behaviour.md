@@ -1,7 +1,7 @@
 # Plan: the behaviour left
 
 The owner's order of work is geometry, then fonts, then colours, then behaviour - with the most
-basic behaviour ahead of all of it. Geometry now has a home: `web/spike/p0/src/metrics.rs`, where
+basic behaviour ahead of all of it. Geometry now has a home: `web/feasibility/src/metrics.rs`, where
 every number is named and sourced from the upstream file that declares it. The rest of this note is
 the behaviour half of that order.
 
@@ -18,7 +18,7 @@ notes (16.2 MB served, and CI is the only browser).
 
 ## 1. The window is 1100x720 whatever the viewport is - M
 
-`web/spike/p0/src/main.rs` opens the window at `Bounds::centered(None, size(px(1100.), px(720.)),
+`web/feasibility/src/main.rs` opens the window at `Bounds::centered(None, size(px(1100.), px(720.)),
 cx)` and `gpui_web` sizes the canvas to the window it was given, so a 390x844 phone draws a
 1100x720 canvas: the activity bar and the sidebar are visible, the editor starts at x=238, and the
 rest is off screen. The status bar sits at the canvas's bottom edge, 720px down, below the fold.

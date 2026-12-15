@@ -2,23 +2,38 @@
 
 The web target of [rscode](https://github.com/rokartur/rscode), which is a Rust and GPUI port of VS Code 1.150.
 
-This repository is a fork of rscode that holds the web work: the browser build of the workbench, the spikes behind it and the page that serves the result. The port itself lives upstream, so a change here that belongs to every platform belongs in a pull request against `rokartur/rscode`.
+This repository is a fork of rscode that holds the web work: the browser build of the workbench, the proofs behind it and the page that serves the result. The port itself lives upstream, so a change here that belongs to every platform belongs in a pull request against `rokartur/rscode`.
 
 ## The goal
 
 The goal is not to write a browser editor. It is to carry rscode into a tab: take `native/crates/app` and the crates it needs as they are, and patch only what a browser cannot do, until the page is roughly at parity with vscode.dev. Copy first, write second. A file that compiles on `wasm32-unknown-unknown` unchanged is the best outcome and the one to aim for; a rewrite is the last resort, and it is recorded as debt rather than as progress.
 
-`web/spike/p0` is a feasibility check, not the product. It exists to answer one question - can the UI stack run on `wasm32-unknown-unknown` at all - and the answer is yes: `gpui_web` paints on a canvas, fonts and text render, the keyboard and mouse arrive, and a folder opens through the browser's file system. Everything it grew after that answer, however much of a workbench it now looks like, is a separate and disposable implementation of things `native/crates/app` already has. As pulled code lands, the spike's own versions are replaced by it.
+`web/feasibility` is not the product. It exists to answer one question - can the UI stack run on `wasm32-unknown-unknown` at all - and the answer is yes: `gpui_web` paints on a canvas, fonts and text render, the keyboard and mouse arrive, and a folder opens through the browser's file system. Everything it grew after that answer, however much of a workbench it now looks like, is a separate and disposable implementation of things `native/crates/app` already has. As pulled code lands, its own versions are replaced by it. `web/feasibility/README.md` states the rule and `web/tools/frozen.mjs` enforces it: that crate may shrink and may not grow, and CI goes red if it does.
 
 "Parity with vscode.dev" in this repository means the v1 list and nothing more: open a folder from the disk, edit a file, save it with the colours it has on the desktop, find and replace in the file, search the folder, the command palette, tabs, menus, settings and keybindings. It does not mean the extension host, terminals, debugging, notebooks, webviews, remote targets, updates or a second instance - vscode.dev does not have most of those either, and the ones it does have it gets from a JavaScript extension host that a Rust build cannot host.
 
+## Where things live
+
+| Path | What it is | May it grow? |
+|---|---|---|
+| `native/` | rscode itself, as forked: the thing being ported, and where the port's work lands | yes - this is the product |
+| `native/crates/app` | the workbench, 343,858 lines; not yet in the wasm build | yes |
+| `web/feasibility/` | the page that proved the UI stack runs on wasm, and the page published from this repo | **no** - frozen, `web/tools/frozen.mjs` fails CI if it grows |
+| `web/visual/` | a pixel probe behind the `box-shadow` finding | **no** - frozen |
+| `web/tools/` | `build.sh`, `serve.mjs`, the Playwright probes, `status.mjs`, `frozen.mjs` | yes |
+| `web/*.md` | `status.md` (the tracker), `decisions.md` (the why), `briefs.md` (agent briefs), the plans, the feasibility report | yes |
+| `.github/workflows/web.yml` | builds the page, checks the tracker and the freeze, publishes `dist/` to `gh-pages` | yes |
+| `gh-pages` | the published page, which is what the URL serves | machine-written |
+
+The branch that carries the port is `web`. `main` mirrors upstream rscode and takes nothing from here directly; task branches (`task/<id>`) branch off `web` and merge back into it.
+
 ## What works today
 
-`web/spike/p0` is the first spike, and it answers the question the rest of the plan waits behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it now has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
+The page at `web/feasibility/` answers the question the rest of the plan waited behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
 The editing is real but narrow: typing, backspace and delete, arrows, up and down keep the column, Home and End, Enter, Tab, undo with Ctrl or Cmd Z, a dirty marker with Ctrl or Cmd S, and a click in the text that puts the caret where you clicked. Everything else a VS Code user types by reflex, selection and clipboard among them, is not there yet.
-An edit is written to the browser's local storage as it happens, so a reload keeps the text; the status bar says where it lives. `Ctrl` or `Cmd` with `Shift` and `P` opens a command palette over the buffers, filtered as you type, and Enter runs the highlighted entry: save, reset the workspace, or open one of the files. Local storage is the cheap store, not the right one: it holds strings only and caps near 5 MB, so the workspace should move to OPFS before the buffers hold anything real.
+A folder opens through `showDirectoryPicker()` where the browser has it, and through OPFS (`navigator.storage.getDirectory()`) where it does not; the handle is remembered in IndexedDB, `Ctrl` or `Cmd` `S` writes back through the file handle, and a reload re-reads the folder rather than a copy. `Ctrl` or `Cmd` with `Shift` and `P` opens a command palette, filtered as you type, and Enter runs the highlighted entry.
 
-The page served from `gh-pages` is that spike, built once and committed, so a visitor needs no toolchain.
+The page served from `gh-pages` is that page, built once and committed, so a visitor needs no toolchain.
 
 ## Track it
 
@@ -26,7 +41,7 @@ The page served from `gh-pages` is that spike, built once and committed, so a vi
 
 ## Build it
 
-`web/tools/build.sh` builds the crate for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies `index.html` into `web/spike/p0/dist`, printing the raw and gzip size of the module. It wants Rust 1.100.0, the target installed for that toolchain, and a `wasm-bindgen` whose version matches the `wasm-bindgen` crate the build resolves.
+`web/tools/build.sh` builds the crate for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies `index.html` into `web/feasibility/dist`, printing the raw and gzip size of the module. It wants Rust 1.100.0, the target installed for that toolchain, and a `wasm-bindgen` whose version matches the `wasm-bindgen` crate the build resolves.
 
 `web/tools/serve.mjs` serves that directory on loopback with the two cross-origin isolation headers, and `web/tools/probe.mjs` drives it with Playwright: it waits for the canvas, types into the view, writes a screenshot and exits non-zero when the console logged an error. Both take Playwright from npm.
 
@@ -45,4 +60,4 @@ Measured on the pinned toolchain with `gpui_web` built without its default `mult
 | backend | WebGL2, because WebGPU has no adapter in the test container |
 | console errors | none |
 
-`wasm-opt` has not been run on the module yet, so every size above is before it. `web/report-p0.md` has the details, including the three findings the planning document did not state.
+`wasm-opt` has not been run on the module yet, so every size above is before it. `web/report-feasibility.md` has the details, including the three findings the planning document did not state.

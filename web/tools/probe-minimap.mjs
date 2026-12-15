@@ -4,7 +4,7 @@
 //   node web/tools/probe-minimap.mjs http://127.0.0.1:8083/
 //
 // A canvas has no DOM to read, so the spike mirrors both surfaces into the page - `__rscodeMinimap`
-// (`web/spike/p0/src/minimap.rs`) and `__rscodeBreadcrumbs` (`breadcrumbs.rs`) - with the boxes their
+// (`web/feasibility/src/minimap.rs`) and `__rscodeBreadcrumbs` (`breadcrumbs.rs`) - with the boxes their
 // pixels are drawn in. The pixels themselves are asserted on screenshots: a column at the right width
 // that nothing was drawn in is not a minimap.
 //

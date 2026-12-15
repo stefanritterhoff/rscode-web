@@ -2,7 +2,7 @@
 
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when a crate's pass/fail changed, which is what a CI job runs; the blocker column is informational, because which dependency cargo reports first depends on build order, so it is regenerated but never compared.
 
-The capability table measures the page and not the port: a workbench written by hand in `web/spike/p0` scores exactly what one pulled out of `native/crates/app` scores. The goal is the second (`README-web.md`, "The goal"; the reasoning is the first entry of `decisions.md`), so the crate table carries as much weight as the headline - `app` passing for `wasm32-unknown-unknown` is the number the port is measured in, and it has not passed yet.
+The capability table measures the page and not the port: a workbench written by hand in `web/feasibility` scores exactly what one pulled out of `native/crates/app` scores. The goal is the second (`README-web.md`, "The goal"; the reasoning is the first entry of `decisions.md`), so the crate table carries as much weight as the headline - `app` passing for `wasm32-unknown-unknown` is the number the port is measured in, and it has not passed yet.
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)

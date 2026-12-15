@@ -3,7 +3,7 @@
 //
 //   node web/tools/probe-visual.mjs http://127.0.0.1:8084/ /tmp/visual.png
 //
-// The page (`web/spike/visual`) is a white sheet with two 200px squares. The left one carries a
+// The page (`web/visual`) is a white sheet with two 200px squares. The left one carries a
 // 40px-blur drop shadow offset 24px down; the right one is animated by `with_animation` and fades
 // from transparent to opaque over four seconds, repeating.
 //

@@ -6,7 +6,7 @@ Everything an agent lost time to while getting a green build, written down so th
 
 `native/rust-toolchain.toml` pins **1.100.0**, and rustup selects that toolchain inside the checkout. The wasm target has to be installed for it explicitly: `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`. Installing it for `stable` leaves every crate failing with "can't find crate for `core`", which reads like a broken tree.
 
-`wasm-bindgen-cli` has to equal the `wasm-bindgen` crate the build resolves, not the version the gpui-fast manifest names; the manifest uses a caret range. Ask the build: `cargo tree -p rscode-web-p0 -i wasm-bindgen`. 0.2.130 was current when this was written.
+`wasm-bindgen-cli` has to equal the `wasm-bindgen` crate the build resolves, not the version the gpui-fast manifest names; the manifest uses a caret range. Ask the build: `cargo tree -p rscode-web-feasibility -i wasm-bindgen`. 0.2.130 was current when this was written.
 
 Single-threaded needs no nightly and no `build-std`. The upstream gpui example uses both because it builds threaded; the spike calls `WebPlatform::new_with_backend(false, ...)` and builds on the pinned stable.
 

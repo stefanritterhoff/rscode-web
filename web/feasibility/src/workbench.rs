@@ -187,7 +187,7 @@ impl Workbench {
             ),
             Buffer::new(
                 "Cargo.toml",
-                "[package]\nname = \"rscode-web-p0\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n# one canvas through WebGL2\n[dependencies]\nwasm-bindgen = \"0.2\"\n\n[profile.release]\nopt-level = \"s\"\nlto = true\ncodegen-units = 1\n",
+                "[package]\nname = \"rscode-web-feasibility\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n# one canvas through WebGL2\n[dependencies]\nwasm-bindgen = \"0.2\"\n\n[profile.release]\nopt-level = \"s\"\nlto = true\ncodegen-units = 1\n",
             ),
         ]
     }

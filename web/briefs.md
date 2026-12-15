@@ -4,21 +4,21 @@ Five briefs for parallel work on the web target. Each owns a disjoint set of fil
 
 Before starting, an agent needs the toolchain the briefs assume: Rust 1.100.0, `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, and a `wasm-bindgen` whose version matches the one the build resolves. `web/tools/build.sh` builds and prints the size; `web/tools/serve.mjs` serves the output on loopback; `web/tools/probe.mjs` drives it in a browser and fails on a console error.
 
-The goal is to pull `native/crates/app` into the wasm build and patch what a browser cannot do, not to grow `web/spike/p0` (`README-web.md`, "The goal"; `web/decisions.md`, the first entry). A brief that asks for a feature to be written again in the spike has to say why the module in `native/crates/app` cannot be pulled instead, and the owner agrees before that work starts.
+The goal is to pull `native/crates/app` into the wasm build and patch what a browser cannot do, not to grow `web/feasibility` (`README-web.md`, "The goal"; `web/decisions.md`, the first entry). A brief that asks for a feature to be written again in the spike has to say why the module in `native/crates/app` cannot be pulled instead, and the owner agrees before that work starts.
 
 ## W1 File access
 
-Owns `web/spike/p0/src/fs.rs` (new) and `web/spike/p0/index.html`. Do not touch `main.rs` beyond the two lines that call into the new module, and do not touch `native/`.
+Owns `web/feasibility/src/fs.rs` (new) and `web/feasibility/index.html`. Do not touch `main.rs` beyond the two lines that call into the new module, and do not touch `native/`.
 
 Do: give the spike a real file system. Open a folder with `showDirectoryPicker()` where the browser has it and fall back to OPFS through `navigator.storage.getDirectory()`, list the folder's files into the explorer, load one when it is clicked, and write it back on `Ctrl` or `Cmd` `S` through a `FileSystemFileHandle`. Keep the async in JavaScript: the page prepares the listing before `init()` and hands the contents over as strings, so Rust never needs a future.
 
 Done when: a folder opens, its files list in the explorer, editing one and saving writes the file, and a reload re-reads it from the folder rather than from local storage.
 
-Check: `CARGO_TARGET_DIR=... sh web/tools/build.sh`, then `node web/tools/serve.mjs web/spike/p0/dist 8080` and `node web/tools/probe.mjs`. Report the numbers the build prints and the row it moves: `open a real folder` and `save to disk`, 20 points together.
+Check: `CARGO_TARGET_DIR=... sh web/tools/build.sh`, then `node web/tools/serve.mjs web/feasibility/dist 8080` and `node web/tools/probe.mjs`. Report the numbers the build prints and the row it moves: `open a real folder` and `save to disk`, 20 points together.
 
 ## W2 Selection and clipboard
 
-Owns `web/spike/p0/src/selection.rs` (new). Do not touch `fs.rs`, the palette, or the explorer.
+Owns `web/feasibility/src/selection.rs` (new). Do not touch `fs.rs`, the palette, or the explorer.
 
 Do: hold an anchor and a caret so `Shift` with the arrows or a click extends a selection, draw it as a background behind the selected range on each row, and wire `Ctrl` or `Cmd` `C` and `X` to `navigator.clipboard.writeText`. Paste needs `read_text`, which is async and needs a user gesture, so a key handler may have to hand the request to JavaScript and apply the result through a callback; if that proves awkward, land copy and cut first and say so in the report.
 
@@ -28,7 +28,7 @@ Check: build, serve and probe as in W1, with a probe step that selects a known r
 
 ## W3 Syntax colours
 
-Owns `web/spike/p0/src/syntax.rs` (new). Do not touch the editor row rendering beyond what it takes to draw coloured spans, and do not touch `native/`.
+Owns `web/feasibility/src/syntax.rs` (new). Do not touch the editor row rendering beyond what it takes to draw coloured spans, and do not touch `native/`.
 
 Do: colour Rust, Markdown and TOML with a small tokenizer written for this, not with `textmate` or `treesitter`: `textmate` cannot build for the browser (`onig_sys` is C) and `treesitter` drags `wasmtime` in. Split each line into spans with a keyword, string, comment, number or plain kind and draw the spans with the theme colours the native port uses.
 

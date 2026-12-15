@@ -1,6 +1,6 @@
 # P0: GPUI web smoke
 
-P0 of the web plan asks whether the workbench's UI stack runs on `wasm32-unknown-unknown` at all, and it is the gate the rest of the plan waits behind. This is the measurement, run against gpui-fast at the rev `native/Cargo.toml` pins (`f0a91cf952678e4d205da1ec189b6d134e975bcd`), and the spike that produced it lives in `web/spike/p0`.
+P0 of the web plan asks whether the workbench's UI stack runs on `wasm32-unknown-unknown` at all, and it is the gate the rest of the plan waits behind. This is the measurement, run against gpui-fast at the rev `native/Cargo.toml` pins (`f0a91cf952678e4d205da1ec189b6d134e975bcd`), and the spike that produced it lives in `web/feasibility`.
 The spike is not a workbench. It draws one view, holds a small text buffer, moves a cursor and re-renders on keyboard input, which is the smallest thing that exercises the path a thin editor needs: text system, layout, canvas, input, redraw.
 
 The answer is yes, with two build details that the plan does not currently state.
@@ -26,7 +26,7 @@ Built with Rust 1.100.0, the toolchain `native/rust-toolchain.toml` pins, and `w
 
 ## Three findings
 
-`gpui_platform` always turns on `gpui_web`'s `multithreaded` feature. Its `Cargo.toml` declares `gpui_web.workspace = true`, so the default features of `gpui_web` are on whenever `gpui_platform` is in the graph, and `multithreaded` pulls `wasm_thread` and `scheduler/wasm-threads`, which need a nightly toolchain and a cross-origin isolated page. `app` depends on `gpui_platform`, so D2 of the plan cannot be reached through it: the web build has to either patch `gpui_platform` to `default-features = false` or build its platform directly, as `web/spike/p0/src/main.rs` does with `WebPlatform::new_with_backend(false, WebBackendPreference::Auto)`.
+`gpui_platform` always turns on `gpui_web`'s `multithreaded` feature. Its `Cargo.toml` declares `gpui_web.workspace = true`, so the default features of `gpui_web` are on whenever `gpui_platform` is in the graph, and `multithreaded` pulls `wasm_thread` and `scheduler/wasm-threads`, which need a nightly toolchain and a cross-origin isolated page. `app` depends on `gpui_platform`, so D2 of the plan cannot be reached through it: the web build has to either patch `gpui_platform` to `default-features = false` or build its platform directly, as `web/feasibility/src/main.rs` does with `WebPlatform::new_with_backend(false, WebBackendPreference::Auto)`.
 
 A font has to be embedded. With no `add_fonts` call, `gpui`'s text system panics resolving `.SystemUIFont`, and the tab shows nothing but a stack trace. The spike adds IBM Plex Sans and Lilex from `native/vendor/gpui-fast/assets/fonts`, and the workbench will need the same for its bundled UI font.
 
@@ -34,7 +34,7 @@ Single-threaded needs no cross-origin isolation. The page ran and painted with `
 
 ## Reproducing
 
-`web/tools/build.sh` builds the module for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies `index.html` into `web/spike/p0/dist`, printing the raw and gzip size. `web/tools/serve.mjs` serves that directory on loopback with the two isolation headers, and `web/tools/probe.mjs` drives it with Playwright: it waits for the canvas, types into the view, writes a screenshot and exits non-zero when the console logged an error. Both tools take Playwright from npm and expect no repository state beyond the build output.
+`web/tools/build.sh` builds the module for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies `index.html` into `web/feasibility/dist`, printing the raw and gzip size. `web/tools/serve.mjs` serves that directory on loopback with the two isolation headers, and `web/tools/probe.mjs` drives it with Playwright: it waits for the canvas, types into the view, writes a screenshot and exits non-zero when the console logged an error. Both tools take Playwright from npm and expect no repository state beyond the build output.
 
 ## Not done here
 

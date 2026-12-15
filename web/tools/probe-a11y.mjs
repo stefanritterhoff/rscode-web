@@ -4,7 +4,7 @@
 //   node web/tools/probe-a11y.mjs http://127.0.0.1:8091/
 //
 // This probe reads the DOM, not pixels, which is the whole point of the change: a canvas has no
-// document tree, so `web/spike/p0/src/a11y.rs` keeps a second, invisible copy of the buffer in the
+// document tree, so `web/feasibility/src/a11y.rs` keeps a second, invisible copy of the buffer in the
 // page - a `<textarea>` over the editor's text area with the attributes upstream's editor input
 // element carries (`editor/browser/controller/editContext/textArea/textAreaEditContext.ts`:
 // `role="textbox"`, `aria-multiline`, `aria-roledescription="editor"`, an `aria-label` naming the

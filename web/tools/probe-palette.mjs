@@ -5,7 +5,7 @@
 //   node web/tools/probe-palette.mjs http://127.0.0.1:8090/
 //
 // A canvas has no DOM to read, so the spike mirrors the open palette into
-// `globalThis.__rscodePalette` (web/spike/p0/src/palette.rs, `publish`): the mode, the input's whole
+// `globalThis.__rscodePalette` (web/feasibility/src/palette.rs, `publish`): the mode, the input's whole
 // value, the filter, the selected index and the rows with their keybinding. The rows and their
 // order are asserted as text from there; that the panel is *drawn* - the ">" the command mode opens
 // with, the selection colour behind the active row, the dim right-aligned accelerator - is asserted

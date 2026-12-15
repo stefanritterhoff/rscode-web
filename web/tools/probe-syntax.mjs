@@ -1,4 +1,4 @@
-// Drives the p0 spike in a browser and writes one screenshot per file type, plus a magnified crop
+// Drives the feasibility page in a browser and writes one screenshot per file type, plus a magnified crop
 // of the caret's line and of the status bar for each. `probe.mjs` types into the active buffer and
 // takes one shot of it; this one switches buffers through the explorer instead.
 //

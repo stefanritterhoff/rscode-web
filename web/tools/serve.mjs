@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
-const root = process.argv[2] ?? new URL("../spike/p0/dist", import.meta.url).pathname;
+const root = process.argv[2] ?? new URL("../feasibility/dist", import.meta.url).pathname;
 const port = Number(process.argv[3] ?? 8080);
 const types = {
   ".html": "text/html",

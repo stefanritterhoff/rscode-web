@@ -4,7 +4,7 @@
 //   node web/tools/probe-diff.mjs http://127.0.0.1:8137/ /tmp/diff.png
 //
 // The spike draws on one canvas, so the view mirrors itself into `globalThis.__rscodeDiff`
-// (web/spike/p0/src/diff_view.rs, `publish`): the crate's hunks, the two line counts, the rows
+// (web/feasibility/src/diff_view.rs, `publish`): the crate's hunks, the two line counts, the rows
 // both panes are aligned to and the geometry they are drawn with. This probe reads that and a
 // screenshot, and asserts four things the seam alone cannot:
 //

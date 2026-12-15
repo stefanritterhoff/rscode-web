@@ -1,6 +1,6 @@
-// Proves the p0 spike's file access end to end, on the storage a headless browser has.
+// Proves the feasibility page's file access end to end, on the storage a headless browser has.
 //
-// Two passes, because the two entry points into `web/spike/p0/index.html` differ:
+// Two passes, because the two entry points into `web/feasibility/index.html` differ:
 //   picker: the browser exposes showDirectoryPicker() (as this Chromium does) and cannot
 //           show a real dialog, so "Open Folder" aborts and the page falls through to the
 //           "Use Browser Storage" button. This pass also records that abort as evidence.

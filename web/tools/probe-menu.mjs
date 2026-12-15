@@ -6,7 +6,7 @@
 //   node web/tools/probe-menu.mjs http://127.0.0.1:8083/ /tmp/menu.png
 //
 // A canvas has no DOM to read, so the spike mirrors the open menu into `globalThis.__rscodeMenu`
-// (web/spike/p0/src/menu.rs, `publish`): the surface, the buffer, the rows in drawing order and
+// (web/feasibility/src/menu.rs, `publish`): the surface, the buffer, the rows in drawing order and
 // the label Enter would run. The rows are asserted as text from there; that the popup is also
 // *drawn* is asserted on pixels, and the effect of a row - the tab strip losing three tabs, the
 // clipboard holding the buffer - is asserted the way the other probes assert theirs.

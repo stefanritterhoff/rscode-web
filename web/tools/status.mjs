@@ -8,7 +8,7 @@ const web = path.resolve(new URL(".", import.meta.url).pathname, "..");
 const root = path.resolve(web, "..");
 const native = path.join(root, "native");
 const statusPath = path.join(web, "status.md");
-const distWasm = path.join(web, "spike/p0/dist/rscode-web-p0_bg.wasm");
+const distWasm = path.join(web, "feasibility/dist/rscode-web-feasibility_bg.wasm");
 const target = "wasm32-unknown-unknown";
 
 const args = process.argv.slice(2);

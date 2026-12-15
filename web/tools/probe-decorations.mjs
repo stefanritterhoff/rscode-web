@@ -21,7 +21,7 @@
 //      `editorCursor.foreground` at 0.7 / the selection's mark in
 //      `editorOverviewRuler.selectionHighlightForeground` in the scrollbar's column.
 //
-// The numbers are the ones `web/spike/p0/src/theme.rs` holds, quoted with the key they come from:
+// The numbers are the ones `web/feasibility/src/theme.rs` holds, quoted with the key they come from:
 // the colours are composited onto `BG` because the canvas paints opaque rows, and the geometry is
 // the spike's own chrome - `EDITOR_X` 238, `GUTTER_NUMBER_WIDTH` 52, `LINE_HEIGHT` 20 - which is
 // where the first row starts (y 56) and where the character grid starts (x 290). The advance and

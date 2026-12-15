@@ -2,7 +2,7 @@
 
 ## The web build is a port: pull `crates/app` in, do not reimplement it
 
-`web/spike/p0` was built to answer one question - does the UI stack run on `wasm32-unknown-unknown` at all - and it answered yes. It then kept growing, because each capability row was easier to earn by writing the feature again in the spike than by pulling the module `native/crates/app` already has. That was a misreading of the goal: the goal is to carry rscode into the tab and patch only what a browser cannot do, until the page is roughly at parity with vscode.dev. A spike that reaches that parity by hand is a second editor, not a port of the first, and it inherits none of the port's tests, none of its upstream 1:1 behaviour, and none of the work that continues upstream while the spike is written.
+`web/feasibility` was built to answer one question - does the UI stack run on `wasm32-unknown-unknown` at all - and it answered yes. It then kept growing, because each capability row was easier to earn by writing the feature again in the spike than by pulling the module `native/crates/app` already has. That was a misreading of the goal: the goal is to carry rscode into the tab and patch only what a browser cannot do, until the page is roughly at parity with vscode.dev. A spike that reaches that parity by hand is a second editor, not a port of the first, and it inherits none of the port's tests, none of its upstream 1:1 behaviour, and none of the work that continues upstream while the spike is written.
 
 What the crate looks like when you measure it, which is why the misreading has to be corrected rather than lived with: `native/crates/app` is 871 files and 343,858 lines. 563 of those files (206,760 lines, 60%) make no `std::fs`, `std::process`, `std::thread` or socket call at all, so they need cfg gates and type fixes and nothing else. 261 files (69,256 lines, 20%) are `tests.rs`, which do not build for wasm and are tagged instead of ported. About 70,595 lines (21%, overlapping the tests) are the features v1 cuts: terminal, updates, notebooks, webviews, debug, tasks, SCM, extensions. The seam work is 308 files and roughly 2,300 call sites, and the heaviest of them are tests. This is not a rewrite; it is a large but countable conversion, and every hour spent reimplementing one of those files in the spike is an hour spent twice.
 
@@ -12,7 +12,7 @@ Three rules follow. A spike file that duplicates a `crates/app` module is delete
 
 ## Retained mode is not the blocker: gpui's view API checks for wasm
 
-The risk this effort was planned around was that rscode's view layer is gpui-fast's retained mode while the browser path is upstream `gpui_web`, so if the two disagreed the port was a rendering-layer rewrite and not a conversion. Measured, they do not disagree. `gpui` at the pinned rev and its whole dependency stack - `resvg`, `image`, `taffy`, `accesskit`, `wgpu` and the rest - type-check for `wasm32-unknown-unknown`, because `web/spike/p0` already depends on that same crate at that same rev and renders with it; it is one crate, not a fork of the browser path. What decides the port is then a much smaller question: which of gpui's functions are gated off for wasm, and how many of those does `crates/app` call.
+The risk this effort was planned around was that rscode's view layer is gpui-fast's retained mode while the browser path is upstream `gpui_web`, so if the two disagreed the port was a rendering-layer rewrite and not a conversion. Measured, they do not disagree. `gpui` at the pinned rev and its whole dependency stack - `resvg`, `image`, `taffy`, `accesskit`, `wgpu` and the rest - type-check for `wasm32-unknown-unknown`, because `web/feasibility` already depends on that same crate at that same rev and renders with it; it is one crate, not a fork of the browser path. What decides the port is then a much smaller question: which of gpui's functions are gated off for wasm, and how many of those does `crates/app` call.
 
 The answer is 48 sites, 38 names that are not generic, and **9 of them used by `app/src`**: `open_window` (38 uses, window creation - the web platform opens its own), `block_on` and `block_test` (17, executor helpers), `run_command` (10, process spawn), the four clipboard-format functions `write_to_primary`, `read_from_primary`, `write_clipboard_format` and `read_clipboard_format` (14, the X11 selection APIs), and `guess_compositor` (2, X11). One more shows up only by compiling rather than by grepping: `Window::paint_backdrop_blur` is gated off and is called from `app/src/corner_lab.rs`. Every one of the ten is a host or platform concern that the `Host` seam and a capability flag already cover - not one is part of the element or layout API a view is written against.
 
@@ -42,7 +42,7 @@ caret test anyway, because it lands on an explorer row, opens that file, and res
 
 The owner's order is geometry, fonts, colours, behaviour - and the geometry was the weakest:
 numbers like 238, 52 and 26 written where they were used, a gutter whose line numbers sat flush
-against the sidebar, and no way to change any of it without grepping. `web/spike/p0/src/metrics.rs`
+against the sidebar, and no way to change any of it without grepping. `web/feasibility/src/metrics.rs`
 is now the table: `activity_bar_width`, `sidebar_width`, the four bands (`title_height`,
 `tab_strip_height`, `breadcrumbs_height`, `status_height`), the text metrics (`ui_font_size`,
 `line_height`) and the gutter model, with `editor_x()`, `editor_y()` and `chrome_height()` derived
@@ -73,7 +73,7 @@ stack here loads a WOFF (cosmic-text, font-kit and gpui all want an sfnt), and C
 sparsely with no extension tree and no font-conversion tool, so a build script that read the
 `woff` would be the codicon mistake again: a panic in a build script and a publish that doesn't
 run. `web/tools/seti-icons.mjs` inflates the tables, rebuilds the sfnt and re-checksums it once,
-and the 56,592-byte `seti.ttf` is committed beside `web/spike/p0/build.rs` with the theme's
+and the 56,592-byte `seti.ttf` is committed beside `web/feasibility/build.rs` with the theme's
 `ThirdPartyNotices.txt` as `seti.LICENSE`. The same script generates `file_icons.rs` from
 `vs-seti-icon-theme.json`, so the font and its associations cannot drift: regenerating rewrites
 both. The `*_light` definitions are dropped, because the spike draws the dark theme.
@@ -92,7 +92,7 @@ the storage-buffer-less one that Pages runs - which decodes the same record layo
 `invalidator.wake_platform`, and `gpui_web`'s `frame_waker` is `wake_frame_loop` scheduling a real
 `requestAnimationFrame`.
 
-Measured, not argued: `web/tools/probe-visual.mjs` builds `web/spike/visual` and asserts pixels. A
+Measured, not argued: `web/tools/probe-visual.mjs` builds `web/visual` and asserts pixels. A
 40px-blur shadow dims the sheet below its square 174.8, 202.0, 225.5, 245.8 against a 255.0 control
 - a ramp, which is what separates a shadow from a 1px border - and bleeds to 212.4 beside it; a
 `with_animation` fade with no input moved its patch 177 -> 43 in 1.4 s. Exit 0, no console errors.
@@ -136,8 +136,8 @@ VS Code does not track it: `src/vs/base/browser/ui/codicons/codicon/codicon.ttf`
 `microsoft/vscode`'s `.gitignore`, and their build writes it from `node_modules/@vscode/codicons`.
 CI clones `src/vs` sparsely with no pnpm install, so the file cannot exist there. A build
 script that read it panicked, cargo exited 101, `Build the p0 spike` failed, and two pushes to
-`web/p0` published nothing (gh-pages stayed on `f5ed563`). The 158,364-byte font now sits in
-`web/spike/p0/codicon.ttf` with `codicon.LICENSE`, and the spike needs no VS Code tree at all.
+`web` published nothing (gh-pages stayed on `f5ed563`). The 158,364-byte font now sits in
+`web/feasibility/codicon.ttf` with `codicon.LICENSE`, and the spike needs no VS Code tree at all.
 
 ## Closing a tab hides it; it never removes the file
 
@@ -162,6 +162,6 @@ answer is a Worker, and it is not on the roadmap.
 ## No branch-per-task, no pull requests
 
 Agents get a worktree only because two concurrent edits to `workbench.rs`/`editor.rs` would
-otherwise clobber each other. The coordinator merges `task/<ID>` into `web/p0` directly,
+otherwise clobber each other. The coordinator merges `task/<ID>` into `web` directly,
 reconciles overlapping edits by hand, runs the probes and pushes; no PR is opened for a
 three-commit task.

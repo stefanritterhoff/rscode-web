@@ -9,7 +9,7 @@
 //   node web/tools/probe-find.mjs http://127.0.0.1:8091/ /tmp/find.png
 //
 // A canvas has no DOM to read, so the spike mirrors the search state into `globalThis.__rscodeFind`
-// (web/spike/p0/src/find.rs, `publish`): whether the widget is open, where the caret and the
+// (web/feasibility/src/find.rs, `publish`): whether the widget is open, where the caret and the
 // selection are, and the widget's own mode, field, query, replace text, case flag, match count,
 // current index and match ranges. The buffer's text is read the way probe-menu.mjs reads it - Select
 // All and Copy through the shortcuts - so what a replace and an undo actually did to the file is
@@ -18,7 +18,7 @@
 // The layout, in CSS pixels at deviceScaleFactor 1: the editor's text starts at x=238, y=56 (48px
 // activity bar, 190px sidebar, 26px title bar, 30px tab strip), the rows are 20px, and the widget is
 // 320px wide, 6px below the editor's top and 12px in from its right edge - the geometry
-// web/spike/p0/src/find.rs lays out, so a region here is the region the code draws.
+// web/feasibility/src/find.rs lays out, so a region here is the region the code draws.
 import { chromium } from "playwright";
 import { readPng } from "./png.mjs";
 

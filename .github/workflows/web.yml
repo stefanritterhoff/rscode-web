@@ -2,8 +2,8 @@ name: Web
 
 # The web tracker in web/status.md, on every pull request.
 #
-# One question: does web/status.md still describe the code? The job builds the p0 spike with
-# web/tools/build.sh, because the page weight row reads web/spike/p0/dist, then runs
+# One question: does web/status.md still describe the code? The job builds the feasibility page with
+# web/tools/build.sh, because the page weight row reads web/feasibility/dist, then runs
 # `node web/tools/status.mjs --check`, which re-checks every crate in native/crates for
 # wasm32-unknown-unknown and exits 1 when a crate's pass/fail no longer matches the committed file.
 #
@@ -17,11 +17,11 @@ on:
   pull_request:
     # The branch the web work lands on, and the only one with a web/ tree to check. A pull request into
     # main would fail on a missing web/tools/build.sh, which is a wrong reason to be red.
-    branches: [web/p0]
+    branches: [web]
   push:
-    # Warms the caches: a pull request restores caches from its base branch, so the runs on web/p0 are what
+    # Warms the caches: a pull request restores caches from its base branch, so the runs on web are what
     # makes the first run on a new task branch warm. Nothing here needs main.
-    branches: [web/p0]
+    branches: [web]
   workflow_dispatch:
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
     # A 4-core runner is slower, the caches below take most of it off, and 30 minutes leaves room for a cold
     # cache and a runner hiccup without hanging a pull request.
     timeout-minutes: 30
-    # The publish steps below commit web/spike/p0/dist to gh-pages, and only on a push to web/p0.
+    # The publish steps below commit web/feasibility/dist to gh-pages, and only on a push to web.
     permissions:
       contents: write
     steps:
@@ -114,10 +114,10 @@ jobs:
           key: ${{ steps.upstream.outputs.cache-primary-key }}
 
       # The registry and the spike's Cargo.lock together. The lock is gitignored (.gitignore:
-      # /web/spike/p0/Cargo.lock), so a checkout without this cache resolves the spike from scratch and
+      # /web/feasibility/Cargo.lock), so a checkout without this cache resolves the spike from scratch and
       # picks up whatever wasm-bindgen 0.2.x crates.io published that day, which moves the page weight row
       # and turns a pull request red for a release it never touched. Cargo keeps what a restored lock pins
-      # and only resolves what the manifest requires, and a changed web/spike/p0/Cargo.toml changes this
+      # and only resolves what the manifest requires, and a changed web/feasibility/Cargo.toml changes this
       # key, so the pin never hides a dependency change the change itself asked for.
       - id: registry
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -126,24 +126,24 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            web/spike/p0/Cargo.lock
-          key: web-cargo-registry-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/spike/p0/Cargo.toml') }}
+            web/feasibility/Cargo.lock
+          key: web-cargo-registry-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/feasibility/Cargo.toml') }}
           restore-keys: |
             web-cargo-registry-${{ runner.os }}-
 
       - name: Resolve the wasm-bindgen version the spike builds with
         id: wasm-bindgen
         run: |
-          # Resolves the spike's graph and writes web/spike/p0/Cargo.lock if the checkout has none. Unlike
+          # Resolves the spike's graph and writes web/feasibility/Cargo.lock if the checkout has none. Unlike
           # `cargo generate-lockfile` it keeps what a restored lock already pins.
-          cargo metadata --manifest-path web/spike/p0/Cargo.toml --format-version 1 > /dev/null
-          version=$(grep -A1 '^name = "wasm-bindgen"$' web/spike/p0/Cargo.lock \
+          cargo metadata --manifest-path web/feasibility/Cargo.toml --format-version 1 > /dev/null
+          version=$(grep -A1 '^name = "wasm-bindgen"$' web/feasibility/Cargo.lock \
             | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
           if [[ -z $version ]]; then
-            echo "::error::no wasm-bindgen entry in web/spike/p0/Cargo.lock"
+            echo "::error::no wasm-bindgen entry in web/feasibility/Cargo.lock"
             exit 1
           fi
-          echo "web/spike/p0 resolves wasm-bindgen $version; the CLI has to be that version or build.sh fails"
+          echo "web/feasibility resolves wasm-bindgen $version; the CLI has to be that version or build.sh fails"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The CLI is not committed and must match the crate, so it is installed from the lockfile rather than
@@ -168,18 +168,18 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: native/target
-          key: web-cargo-target-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/spike/p0/Cargo.toml', 'native/rust-toolchain.toml') }}
+          key: web-cargo-target-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/feasibility/Cargo.toml', 'native/rust-toolchain.toml') }}
           restore-keys: |
             web-cargo-target-${{ runner.os }}-
 
       # The build the tracker reads: without dist, the headline's page weight reads "not built" and the
       # check fails on a tree that is fine.
-      - name: Build the p0 spike
+      - name: Build the feasibility page
         run: |
           set -o pipefail
           sh web/tools/build.sh | tee "$RUNNER_TEMP/build.log"
           {
-            echo '### The p0 spike built for wasm32-unknown-unknown'
+            echo '### The feasibility page built for wasm32-unknown-unknown'
             echo '```'
             tail -1 "$RUNNER_TEMP/build.log"
             echo '```'
@@ -192,6 +192,13 @@ jobs:
       # still writes web/.status.pending on a failure, which is what the artifact below carries.
       - name: web/status.md is current
         run: node web/tools/status.mjs --check
+
+      # The proofs under web/ are frozen, and this is what makes that true rather than intended: they
+      # answered their question, and the port happens in native/crates/app. A crate here may shrink -
+      # pulling a capability into the port is the direction of travel - and may not grow, so a feature
+      # cannot quietly be built a second time in the page. See web/feasibility/README.md.
+      - name: The proof crates have not grown
+        run: node web/tools/frozen.mjs --check
 
       # Before the publish steps, not after: they replace what gh-pages serves, and a build that cannot
       # paint must not become the live site. `web/tools/probe.mjs` boots the page in Chromium, picks
@@ -206,7 +213,7 @@ jobs:
           set -o pipefail
           npm install --no-save --no-fund --no-audit --no-package-lock playwright
           npx playwright install --with-deps chromium
-          node web/tools/serve.mjs web/spike/p0/dist 8083 &
+          node web/tools/serve.mjs web/feasibility/dist 8083 &
           server=$!
           trap 'kill $server 2>/dev/null || true' EXIT
           for _ in $(seq 30); do
@@ -236,17 +243,17 @@ jobs:
 
       - name: Name the sizes this run built
         id: sizes
-        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web'
         run: |
           set -euo pipefail
-          site=web/spike/p0/dist
+          site=web/feasibility/dist
           # build.sh reports the module cargo produced; wasm-bindgen then rewrites it, so the file the
           # page serves is a different, smaller one. Both numbers are carried to the commit, the run
           # summary and the check below rather than pretending they are the same measurement.
           module_bytes=$(sed -n 's/^wasm \([0-9]*\) bytes, gzip \([0-9]*\) bytes$/\1/p' "$RUNNER_TEMP/build.log")
           module_gzip=$(sed -n 's/^wasm \([0-9]*\) bytes, gzip \([0-9]*\) bytes$/\2/p' "$RUNNER_TEMP/build.log")
-          page_bytes=$(stat -c%s "$site/rscode-web-p0_bg.wasm")
-          page_sha=$(sha256sum "$site/rscode-web-p0_bg.wasm" | cut -d' ' -f1)
+          page_bytes=$(stat -c%s "$site/rscode-web-feasibility_bg.wasm")
+          page_sha=$(sha256sum "$site/rscode-web-feasibility_bg.wasm" | cut -d' ' -f1)
           recorded=$(sed -n 's/^- page weight after `wasm-bindgen`: \([0-9,]*\) bytes.*/\1/p' web/status.md | tr -d ',')
           {
             echo "module_bytes=$module_bytes"
@@ -262,24 +269,24 @@ jobs:
             echo "|---|---:|"
             echo "| module, as \`web/tools/build.sh\` printed it | $module_bytes |"
             echo "| module, gzipped, as the build printed it | $module_gzip |"
-            echo "| \`rscode-web-p0_bg.wasm\` after \`wasm-bindgen\`, which is what the page serves | $page_bytes |"
+            echo "| \`rscode-web-feasibility_bg.wasm\` after \`wasm-bindgen\`, which is what the page serves | $page_bytes |"
             echo "| page weight recorded in \`web/status.md\` | $recorded |"
             echo ""
             echo "\`sha256\` of the served module: \`$page_sha\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stage the page tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web'
         run: |
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/site"
-          cp -R web/spike/p0/dist "$RUNNER_TEMP/site"
+          cp -R web/feasibility/dist "$RUNNER_TEMP/site"
           # Pages serves the branch root, and without this file Jekyll processes it first.
           touch "$RUNNER_TEMP/site/.nojekyll"
           find "$RUNNER_TEMP/site" -type f | sort
 
       - name: Check out gh-pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
@@ -289,8 +296,8 @@ jobs:
       # The whole of dist, snippets/ included, replaced in one commit: gh-pages exists to serve this
       # directory and nothing else, so a file dist stops producing stops being served. A fast-forward
       # on whatever gh-pages holds, never a force push.
-      - name: Publish web/spike/p0/dist to gh-pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+      - name: Publish web/feasibility/dist to gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web'
         working-directory: pages
         env:
           PAGE_BYTES: ${{ steps.sizes.outputs.page_bytes }}
@@ -308,11 +315,11 @@ jobs:
           fi
           git commit --quiet \
             -m "publish: $PAGE_BYTES bytes after wasm-bindgen ($MODULE_BYTES from build.sh)" \
-            -m "web/spike/p0/dist as built by web/tools/build.sh from ${GITHUB_SHA}."
+            -m "web/feasibility/dist as built by web/tools/build.sh from ${GITHUB_SHA}."
           git push --quiet origin HEAD:gh-pages
 
       - name: The commit on gh-pages serves the module this run built
-        if: github.event_name == 'push' && github.ref == 'refs/heads/web/p0'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/web'
         working-directory: pages
         env:
           PAGE_BYTES: ${{ steps.sizes.outputs.page_bytes }}
@@ -325,10 +332,10 @@ jobs:
             git diff --stat FETCH_HEAD HEAD
             exit 1
           fi
-          published_bytes=$(git cat-file -s FETCH_HEAD:rscode-web-p0_bg.wasm)
-          published_sha=$(git cat-file blob FETCH_HEAD:rscode-web-p0_bg.wasm | sha256sum | cut -d' ' -f1)
+          published_bytes=$(git cat-file -s FETCH_HEAD:rscode-web-feasibility_bg.wasm)
+          published_sha=$(git cat-file blob FETCH_HEAD:rscode-web-feasibility_bg.wasm | sha256sum | cut -d' ' -f1)
           served=$(git ls-tree -r --name-only FETCH_HEAD)
-          for file in index.html rscode-web-p0.js rscode-web-p0_bg.wasm .nojekyll; do
+          for file in index.html rscode-web-feasibility.js rscode-web-feasibility_bg.wasm .nojekyll; do
             grep -qx "$file" <<<"$served" || { echo "::error::gh-pages is missing $file"; exit 1; }
           done
           grep -q '^snippets/' <<<"$served" || { echo "::error::gh-pages is missing the snippets/ tree"; exit 1; }
@@ -338,7 +345,7 @@ jobs:
           fi
           {
             echo ""
-            echo "gh-pages serves \`rscode-web-p0_bg.wasm\` at **$published_bytes bytes**, \`sha256 $published_sha\`,"
+            echo "gh-pages serves \`rscode-web-feasibility_bg.wasm\` at **$published_bytes bytes**, \`sha256 $published_sha\`,"
             echo "byte for byte what this run built, with \`snippets/\` and \`.nojekyll\` in the same commit."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -361,7 +368,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            web/spike/p0/Cargo.lock
+            web/feasibility/Cargo.lock
           key: ${{ steps.registry.outputs.cache-primary-key }}
 
       - if: ${{ !cancelled() && steps.target.outputs.cache-hit != 'true' }}

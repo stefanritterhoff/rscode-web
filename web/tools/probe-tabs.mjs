@@ -1,4 +1,4 @@
-// Drives the p0 spike's tab strip: opens files from the explorer, closes one with the tab's X,
+// Drives the feasibility page's tab strip: opens files from the explorer, closes one with the tab's X,
 // closes the active one with Ctrl+W, and closes everything to see the empty workbench.
 //
 //   node web/tools/probe-tabs.mjs http://127.0.0.1:8083/ /tmp

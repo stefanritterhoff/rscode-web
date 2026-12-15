@@ -905,9 +905,9 @@ mod tests {
             [span("[[bin]]", Kind::Keyword)]
         );
         assert_eq!(
-            tokens("name = \"rscode-web-p0\" # the crate", Language::Toml),
+            tokens("name = \"rscode-web-feasibility\" # the crate", Language::Toml),
             [
-                span("\"rscode-web-p0\"", Kind::String),
+                span("\"rscode-web-feasibility\"", Kind::String),
                 span("# the crate", Kind::Comment),
             ]
         );
@@ -950,7 +950,7 @@ mod tests {
         }
         for line in [
             "[package]",
-            "name = \"rscode-web-p0\"",
+            "name = \"rscode-web-feasibility\"",
             "edition = \"2024\"",
             "",
             "# one canvas through WebGL2",

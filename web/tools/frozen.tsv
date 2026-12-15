@@ -1,0 +1,4 @@
+# Lines per frozen proof crate, written by `node web/tools/frozen.mjs --bless`. A crate may
+# shrink and may not grow; see web/tools/frozen.mjs for why.
+web/feasibility	13514
+web/visual	86

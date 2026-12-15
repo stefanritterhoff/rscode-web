@@ -4,7 +4,7 @@
 //   node web/tools/probe-scroll.mjs http://127.0.0.1:8083/
 //
 // A canvas has no DOM to read, so the spike mirrors the viewport into `globalThis.__rscodeScroll`
-// (web/spike/p0/src/editor.rs, `publish_scroll`): the first visible line, how many rows the viewport
+// (web/feasibility/src/editor.rs, `publish_scroll`): the first visible line, how many rows the viewport
 // draws, the buffer's line count, the caret, the two undo stack sizes and the scrollbar's geometry.
 // The rows and the thumb are asserted on pixels, because a scroll position that no pixel moved for
 // is not a scroll.

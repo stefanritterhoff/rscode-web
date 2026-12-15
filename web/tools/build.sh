@@ -1,11 +1,11 @@
 #!/bin/sh
-# Builds the p0 spike for wasm32-unknown-unknown and writes web/spike/p0/dist.
+# Builds the feasibility page for wasm32-unknown-unknown and writes web/feasibility/dist.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
-cd "$here/spike/p0"
+cd "$here/feasibility"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$here/../../target-web}
 cargo build --release --target wasm32-unknown-unknown
-wasm=$(ls -t "$CARGO_TARGET_DIR"/wasm32-unknown-unknown/release/rscode-web-p0.wasm | head -1)
+wasm=$(ls -t "$CARGO_TARGET_DIR"/wasm32-unknown-unknown/release/rscode-web-feasibility.wasm | head -1)
 rm -rf dist
 mkdir dist
 wasm-bindgen --target web --out-dir dist --no-typescript "$wasm"

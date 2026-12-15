@@ -35,7 +35,7 @@
 //
 // The layout, in CSS pixels at deviceScaleFactor 1: the 26px title bar, then the activity bar's 48px
 // cells from y=26 (the explorer's the first, the search view's the second, 44px each) beside the 190px
-// sidebar, which is `web/spike/p0/src/search_view.rs`'s own geometry: a 26px "SEARCH" band, a 26px band
+// sidebar, which is `web/feasibility/src/search_view.rs`'s own geometry: a 26px "SEARCH" band, a 26px band
 // holding the 22px query box at x 56..230, a 22px count message, and then 22px rows from y=100.
 import fs from "node:fs";
 import { chromium } from "playwright";

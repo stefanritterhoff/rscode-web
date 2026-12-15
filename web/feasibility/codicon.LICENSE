@@ -10,4 +10,4 @@ source-only checkout builds the same page as a full one.
 
 The codepoints the spike draws (U+EAF0 files, U+EA6D search, U+EAD8 debug,
 U+EA83 folder, U+EA76 close, U+EA7B file, U+EA68 source control) are read from
-this font; web/spike/p0/src/icons.rs names them.
+this font; web/feasibility/src/icons.rs names them.

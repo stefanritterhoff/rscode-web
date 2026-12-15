@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0" />
-        <title>rscode web p0</title>
+        <title>rscode web</title>
         <style>
             html,
             body {
@@ -78,7 +78,7 @@
             // Two exports of the spike itself, not of `init()`: the drop seam (`drop.rs`) is
             // named exports of the wasm-bindgen module, so they can be imported before the
             // module is initialised and called once it is.
-            import init, { rscodeDragOver, rscodeOpenDropped } from "./rscode-web-p0.js";
+            import init, { rscodeDragOver, rscodeOpenDropped } from "./rscode-web-feasibility.js";
 
             // File access for the spike. Everything asynchronous happens here, before init():
             // the page opens a folder, reads every file in it, and publishes the result as
@@ -91,6 +91,9 @@
             // navigator.storage.getDirectory() everywhere else (the origin private file system,
             // which is what a headless browser has).
 
+            // The database name is deliberately the one this page opened under its old crate name:
+            // it names handles a browser has already stored, so renaming it would drop the folder
+            // a visitor had picked. Code names follow the repository; stored data keeps its own.
             const DATABASE = "rscode-web-p0:handles";
             const STORE = "folders";
             const HANDLE = "folder";
