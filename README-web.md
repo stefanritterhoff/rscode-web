@@ -19,7 +19,7 @@ The goal is not to write a browser editor. It is to carry rscode into a tab: tak
 | Path | What it is | May it grow? |
 |---|---|---|
 | `native/` | rscode itself, as forked: the thing being ported, and where the port's work lands | yes - this is the product |
-| `native/crates/app` | the workbench, 343,858 lines; not yet in the wasm build | yes |
+| `native/crates/app` | the workbench, 346,238 lines; in the wasm build, with the terminal and every process-backed feature gated out | yes |
 | `web/feasibility/` | the page that proved the UI stack runs on wasm, and the page published from this repo | **no** - frozen, `web/tools/frozen.mjs` fails CI if it grows |
 | `web/app/` | the port's own page shell: `native/crates/app` built for wasm and served at `/app/`, beside the feasibility page while the workbench is pulled back in | yes - this is the port's page |
 | `web/visual/` | a pixel probe behind the `box-shadow` finding | **no** - frozen |
@@ -36,13 +36,71 @@ The port boots in a tab. `web/app/` serves `native/crates/app` built for `wasm32
 
 A folder opens: `showDirectoryPicker()` where the browser has one, the origin private file system otherwise, walked once at boot and published to the crate as a synchronous file system (`files::browser`, `files::fs`). Typing, every editing key, undo and redo, `Ctrl+S` writing back through the page's folder, find and replace, `Ctrl+B`, the command palette with its modes, tabs and split groups, the menus, the settings editor, the keybindings editor, selection by pointer and by keyboard, the wheel and the scrollbar, the context menu, `Alt` mnemonics, chord sequences and IME composition all work.
 
-Three things do not, each for one browser fact: paste (`navigator.clipboard` is a promise, and `gpui_web`'s synchronous read answers `None`), token colours (`Languages::new(&[])` - the grammars are read from a folder a page does not have), and searching the folder (the engine is ripgrep and a page spawns no process). A fourth is a bug rather than a fact: something subtracts a multi-second `Duration` from `Instant::now()` at boot and two boots in seventeen die in `web-time`. All four are `web/briefs.md`'s N5-N8 with their shapes; `web/decisions.md` has the reasons.
+Three things do not, each for one browser fact: paste (`navigator.clipboard` is a promise, and `gpui_web`'s synchronous read answers `None`), token colours (`Languages::new(&[])` - the grammars are read from a folder a page does not have), and searching the folder (the engine is ripgrep and a page spawns no process). A fourth did not work and was a bug rather than a fact: `KeybindingsEditor::new` back-dated a 200 ms fade with `Instant::now() - 200ms`, and a page's clock is the document's age, so a boot that finished inside 200 ms subtracted past the epoch and died in `web-time` (`d0cd85d`). The three are `web/briefs.md`'s N5-N7 with their shapes; `web/decisions.md` has the reasons.
 
 The page at `web/feasibility/` answers the question the rest of the plan waited behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
 The editing is real but narrow: typing, backspace and delete, arrows, up and down keep the column, Home and End, Enter, Tab, undo with Ctrl or Cmd Z, a dirty marker with Ctrl or Cmd S, and a click in the text that puts the caret where you clicked. Everything else a VS Code user types by reflex, selection and clipboard among them, is not there yet.
 A folder opens through `showDirectoryPicker()` where the browser has it, and through OPFS (`navigator.storage.getDirectory()`) where it does not; the handle is remembered in IndexedDB, `Ctrl` or `Cmd` `S` writes back through the file handle, and a reload re-reads the folder rather than a copy. `Ctrl` or `Cmd` with `Shift` and `P` opens a command palette, filtered as you type, and Enter runs the highlighted entry.
 
 The page served from `gh-pages` is that page, built once and committed, so a visitor needs no toolchain.
+
+## How it compares
+
+For orientation: where the port stands against VS Code, against `vscode.dev` (the v1 target in "The goal" above) and against rscode, whose code this is. rscode's column is its own ledger - `port/ledger.md` counts 442 of 442 upstream parts matching 1:1 and 41 rows `removed` on purpose - so its `no`s are decisions, not gaps. This repo's column is `sh web/tools/port-batch.sh` at zero errors plus the page probes; `vscode.dev`'s is Microsoft's documented web limits and the only column not measured here, so re-read it from the docs before quoting it.
+
+Legend: **yes**; **partial**, with the gap named; **no**.
+
+### Editor
+
+| | VS Code desktop | vscode.dev | rscode | rscode-web |
+|---|---|---|---|---|
+| Typing, keys, selection, undo/redo, multi-cursor, folding, word-based suggest, minimap | yes | yes | yes | yes |
+| Syntax colours | yes | yes | yes - textmate and tree-sitter | no - plain text, N5 |
+| Find and replace in the file | yes | yes | yes | yes |
+| Find in files | yes - ripgrep | yes - in the workspace | yes - `crates/search` over rg | no - N6 |
+| Large files | yes | partial - DOM text degrades | yes - 21,627 files ready in 1.9 s, 199 MiB peak | partial - GPU canvas, not measured on big files |
+
+### Files and clipboard
+
+| | VS Code desktop | vscode.dev | rscode | rscode-web |
+|---|---|---|---|---|
+| Open a local folder | yes | partial - File System Access, Chromium only | yes | partial - File System Access in Chromium, OPFS otherwise |
+| Save | yes | partial - same limit | yes | yes - through the page's handle |
+| Paste | yes | yes | yes | no - the clipboard is a promise, N7 |
+| Drag files in from the OS | yes | partial | yes | no |
+
+### Workbench
+
+| | VS Code desktop | vscode.dev | rscode | rscode-web |
+|---|---|---|---|---|
+| Palette, quick open, menus, context menus | yes | yes | yes | yes |
+| Keybindings | yes | yes | yes | partial - upstream's defaults; `keybindings.json` unread and `Cmd` unmatched on a Mac, N10 |
+| Settings and keybindings editors | yes | yes | yes | yes - settings writes the folder's `settings.json` |
+| Icons and themes | yes - every theme | yes | yes | partial - Dark Modern and Seti compiled in, no theme picker |
+| Terminal | yes | no | yes - ghostty, real PTYs | no |
+| Tasks, debugging, testing | yes | no | yes - DAP and the built-in extensions | no - each needs a process |
+| Source control (git) | yes | partial - GitHub repositories only | yes - the built-in git extension | no |
+| Notebooks | yes | partial - web kernels only | yes - no notebook diff view | no - outputs need webviews |
+| Webviews | yes | yes - iframes | yes - native views | no - `supported()` is false |
+| Windows | yes | partial - browser tabs | yes - multi-window, restored | no - one page |
+
+### Extensions and platform
+
+| | VS Code desktop | vscode.dev | rscode | rscode-web |
+|---|---|---|---|---|
+| Extension host | yes - Node | partial - web extensions only | yes - VS Code's own, unchanged, on Bun | no - none in the page |
+| Gallery | Marketplace | Marketplace, web extensions only | Open VSX, plus stores | - |
+| Remote, tunnels, Codespaces | yes | yes | no - removed on purpose | no |
+| Settings Sync | yes | yes | no - removed on purpose | no |
+| AI, chat, agents | yes | yes | no - removed on purpose | no |
+| Telemetry | yes, on | yes, Microsoft's | no - removed | no |
+| Updates | yes | served | yes - own signed feed | no - a reload is the update |
+| Offline | yes | partial | yes | yes - the module is cached, nothing is fetched |
+| First load | an installer | served, nothing to install | an installer | 13,214,732 bytes gzipped, 2.0 s to a drawn frame |
+
+The editor row is the desktop's editor code taking the same branches in the page: the probes behind `8e2d3fd` covered typing, every editing key, undo and redo, save, find and replace, selection, scroll, the menus, the palette, chords and IME; folding, multi-cursor and the minimap come from the same modules and have not each been probed.
+
+Read the three columns together: rscode's `no`s are product decisions (AI, sync, remote, telemetry), and `vscode.dev`'s are its architecture - it has no process, so no terminal, no debugger, no tasks and no local git, and it makes up for that with a JavaScript extension host and the cloud. `rscode-web`'s are three browser facts (`web/briefs.md` N5-N7) plus everything that needs a process, which is the gap `ferrite` is aimed at (`web/decisions.md`): a WASI host and a virtual file system in the page give the editor the half `vscode.dev` structurally cannot have, and the agent harness gives it something neither VS Code nor `vscode.dev` has.
 
 ## Track it
 
