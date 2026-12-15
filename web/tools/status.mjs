@@ -8,7 +8,7 @@ const web = path.resolve(new URL(".", import.meta.url).pathname, "..");
 const root = path.resolve(web, "..");
 const native = path.join(root, "native");
 const statusPath = path.join(web, "status.md");
-const distWasm = path.join(web, "feasibility/dist/rscode-web-feasibility_bg.wasm");
+const distWasm = path.join(web, "app/dist/rscode_bg.wasm");
 const target = "wasm32-unknown-unknown";
 
 const args = process.argv.slice(2);
@@ -108,13 +108,13 @@ doc = replaceBlock(
   [
     `- editor capabilities in a browser tab: **${percent}%** (${earned} of ${points} points)`,
     `- crates that check for \`${target}\`: **${passing} of ${results.length}**`,
-    `- page weight after \`wasm-bindgen\`: ${size}, ${gzip} gzipped`,
+    `- the port's own page (\`web/app/dist\`) after \`wasm-bindgen\`: ${size}, ${gzip} gzipped`,
   ].join("\n"),
 );
 
 // What `--check` compares: each crate's verdict, and the capability totals row, points and earned.
 // Everything else is informational - the blocker column depends on cargo's build order, the prose is
-// written by hand, and the page weight describes whichever build produced dist.
+// written by hand, and the page weight describes whichever build produced web/app/dist.
 const crateSignature = (document) =>
   document
     .split("\n")

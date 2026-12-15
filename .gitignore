@@ -8,13 +8,8 @@
 /port/results/raw
 /result
 
-# The feasibility page builds into dist/ (web/tools/build.sh) and is served from the gh-pages branch.
-/web/feasibility/dist
-/web/feasibility/Cargo.lock
-
-# The visual probe builds into its own dist/ (web/tools/build-visual.sh).
-/web/visual/dist
-/web/visual/Cargo.lock
+# The feasibility page and the visual probe moved to the `feasibility` branch; their dist/ directories and
+# Cargo.lock files are ignored there, not here.
 /web/target-web
 /web/node_modules
 

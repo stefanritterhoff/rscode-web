@@ -8,7 +8,7 @@ This repository is a fork of rscode that holds the web work: the browser build o
 
 The goal is not to write a browser editor. It is to carry rscode into a tab: take `native/crates/app` and the crates it needs as they are, and patch only what a browser cannot do, until the page is roughly at parity with vscode.dev. Copy first, write second. A file that compiles on `wasm32-unknown-unknown` unchanged is the best outcome and the one to aim for; a rewrite is the last resort, and it is recorded as debt rather than as progress.
 
-`web/feasibility` is not the product. It exists to answer one question - can the UI stack run on `wasm32-unknown-unknown` at all - and the answer is yes: `gpui_web` paints on a canvas, fonts and text render, the keyboard and mouse arrive, and a folder opens through the browser's file system. Everything it grew after that answer, however much of a workbench it now looks like, is a separate and disposable implementation of things `native/crates/app` already has. As pulled code lands, its own versions are replaced by it. `web/feasibility/README.md` states the rule and `web/tools/frozen.mjs` enforces it: that crate may shrink and may not grow, and CI goes red if it does.
+The feasibility page is not the product, and it is not on this branch. It exists to answer one question - can the UI stack run on `wasm32-unknown-unknown` at all - and the answer is yes: `gpui_web` paints on a canvas, fonts and text render, the keyboard and mouse arrive, and a folder opens through the browser's file system. Everything it grew after that answer, however much of a workbench it looked like, is a separate and disposable implementation of things `native/crates/app` already has. It was 13,514 lines of exactly that, and it left `web` for the `feasibility` branch, where its generator scripts and its Playwright probes went with it. The URL serves the port now: `/` is `native/crates/app` built for wasm, with the same tree mirrored under `/app/`, and the proof page is a branch you can check out rather than a site you can visit (`web/decisions.md`).
 
 "Parity with vscode.dev" in this repository means the v1 list and nothing more: open a folder from the disk, edit a file, save it with the colours it has on the desktop, find and replace in the file, search the folder, the command palette, tabs, menus, settings and keybindings. It does not mean the extension host, terminals, debugging, notebooks, webviews, remote targets, updates or a second instance - vscode.dev does not have most of those either, and the ones it does have it gets from a JavaScript extension host that a Rust build cannot host.
 
@@ -20,13 +20,11 @@ The goal is not to write a browser editor. It is to carry rscode into a tab: tak
 |---|---|---|
 | `native/` | rscode itself, as forked: the thing being ported, and where the port's work lands | yes - this is the product |
 | `native/crates/app` | the workbench, 346,238 lines; in the wasm build, with the terminal and every process-backed feature gated out | yes |
-| `web/feasibility/` | the page that proved the UI stack runs on wasm, and the page published from this repo | **no** - frozen, `web/tools/frozen.mjs` fails CI if it grows |
-| `web/app/` | the port's own page shell: `native/crates/app` built for wasm and served at `/app/`, beside the feasibility page while the workbench is pulled back in | yes - this is the port's page |
-| `web/visual/` | a pixel probe behind the `box-shadow` finding | **no** - frozen |
-| `web/tools/` | `build.sh`, `serve.mjs`, the Playwright probes, `status.mjs`, `frozen.mjs` | yes |
-| `web/*.md` | `plan.md` (the plan and the queue), `decisions.md` (the why), `status.md` (the numbers, generated), `env.md` (what a machine needs), the feasibility report | yes |
-| `.github/workflows/web.yml` | builds the page, checks the tracker and the freeze, publishes `dist/` to `gh-pages` | yes |
-| `gh-pages` | the published page, which is what the URL serves | machine-written |
+| `web/app/` | the port's own page shell: `native/crates/app` built for wasm, served at `/app/` | yes - this is the port's page |
+| `web/tools/` | `build-app.sh`, `status.mjs` (the tracker), `port-errors.sh` and `port-batch.sh` (the measurements), the two asset generators | yes |
+| `web/*.md` | `plan.md` (the plan and the queue), `decisions.md` (the why), `status.md` (the numbers, generated), `env.md` (what a machine needs) | yes |
+| `.github/workflows/web.yml` | builds the port, checks the tracker, publishes it to `gh-pages` | yes |
+| `gh-pages` | the published port, at `/` and under `/app/`, which is what the URL serves | machine-written |
 
 The branch that carries the port is `web`. `main` mirrors upstream rscode and takes nothing from here directly; task branches (`task/<id>`) branch off `web` and merge back into it.
 
@@ -38,11 +36,8 @@ A folder opens: `showDirectoryPicker()` where the browser has one, the origin pr
 
 Three things do not, each for one browser fact: paste (`navigator.clipboard` is a promise, and `gpui_web`'s synchronous read answers `None`), token colours (`Languages::new(&[])` - the grammars are read from a folder a page does not have), and searching the folder (the engine is ripgrep and a page spawns no process). A fourth did not work and was a bug rather than a fact: `KeybindingsEditor::new` back-dated a 200 ms fade with `Instant::now() - 200ms`, and a page's clock is the document's age, so a boot that finished inside 200 ms subtracted past the epoch and died in `web-time` (`d0cd85d`). The three are `web/plan.md`'s N5-N7 with their shapes; `web/decisions.md` has the reasons.
 
-The page at `web/feasibility/` answers the question the rest of the plan waited behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
-The editing is real but narrow: typing, backspace and delete, arrows, up and down keep the column, Home and End, Enter, Tab, undo with Ctrl or Cmd Z, a dirty marker with Ctrl or Cmd S, and a click in the text that puts the caret where you clicked. Everything else a VS Code user types by reflex, selection and clipboard among them, is not there yet.
-A folder opens through `showDirectoryPicker()` where the browser has it, and through OPFS (`navigator.storage.getDirectory()`) where it does not; the handle is remembered in IndexedDB, `Ctrl` or `Cmd` `S` writes back through the file handle, and a reload re-reads the folder rather than a copy. `Ctrl` or `Cmd` with `Shift` and `P` opens a command palette, filtered as you type, and Enter runs the highlighted entry.
+The proof page is on the `feasibility` branch: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, a status bar, a command palette and a folder opened through `showDirectoryPicker()` with `Ctrl` or `Cmd` `S` writing back through the file handle. It is what answered the platform question, and it is kept because it is what answered the platform question, and because a page that answered a question should still be buildable from somewhere.
 
-The page served from `gh-pages` is that page, built once and committed, so a visitor needs no toolchain.
 
 ## How it compares
 
@@ -104,27 +99,25 @@ Read the three columns together: rscode's `no`s are product decisions (AI, sync,
 
 ## Track it
 
-`web/status.md` holds the two numbers worth following: how much of a browser editor works, on a weighted capability table, and how many crates check for `wasm32-unknown-unknown`. That first number measures the page, not the port - a hand-written workbench in the spike scores the same as a pulled-in one - so read it together with whether `app` is in the wasm build, which is the measure of the goal above. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/plan.md` is where the work is chosen: a queue of browser facts with a named shape for each, and the order they are taken in.
+`web/status.md` holds the two numbers worth following: how many crates check for `wasm32-unknown-unknown`, and what the port's page weighs once built. It also carries a weighted capability table, and that one measures a page rather than the port - a hand-written workbench in the spike earned the same points - so its rows are the record of what the feasibility page established, cited by that page's module names, and re-earning one against `/app/` is a queue item in `web/plan.md` rather than a line to edit. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/plan.md` is where the work is chosen: a queue of browser facts with a named shape for each, and the order they are taken in.
 
 ## Build it
 
-`web/tools/build.sh` builds the crate for `wasm32-unknown-unknown`, runs `wasm-bindgen` and copies `index.html` into `web/feasibility/dist`, printing the raw and gzip size of the module. It wants Rust 1.100.0, the target installed for that toolchain, and a `wasm-bindgen` whose version matches the `wasm-bindgen` crate the build resolves.
+`web/tools/build-app.sh` builds `native/crates/app` for `wasm32-unknown-unknown`, runs `wasm-bindgen` and writes `web/app/dist`, printing the raw and gzip size of the served module beside the 15 MB budget. It sets `CARGO_PROFILE_RELEASE_OPT_LEVEL=z` in the environment, because the workspace's release profile is tuned for the desktop's speed. It wants Rust 1.100.0, the target installed for that toolchain, and a `wasm-bindgen` CLI whose version matches the `wasm-bindgen` crate `native/Cargo.lock` pins.
 
-`web/tools/serve.mjs` serves that directory on loopback with the two cross-origin isolation headers, and `web/tools/probe.mjs` drives it with Playwright: it waits for the canvas, types into the view, writes a screenshot and exits non-zero when the console logged an error. Both take Playwright from npm.
+A local look needs only a static server for that directory; `web/app/dist/index.html` fetches the module beside it. There is no Playwright probe for the port yet - the probes belong to the feasibility page and went with it - so a change is checked by loading the page.
+
 
 ## The numbers
 
-Measured on the pinned toolchain with `gpui_web` built without its default `multithreaded` feature, so the page needs no shared memory and no cross-origin isolation.
+Measured on the pinned toolchain with `gpui_web` built without its default `multithreaded` feature, so the page needs no shared memory and no cross-origin isolation, and with `opt-level = "z"`:
 
 | Measurement | Value |
 |---|---|
-| cargo output, raw | 17,232,703 bytes |
-| cargo output, gzip | 4,794,995 bytes |
-| after `wasm-bindgen`, raw | 15,077,682 bytes |
-| after `wasm-bindgen`, gzip | 4,448,337 bytes |
-| canvas in the DOM | 233 to 643 ms after load |
-| canvas size | 1000x760 |
-| backend | WebGL2, because WebGPU has no adapter in the test container |
+| the port after `wasm-bindgen`, raw | 41,712,828 bytes |
+| the port after `wasm-bindgen`, gzip | 13,214,732 bytes, against a 15,000,000 ceiling |
+| ready to type | 2,052 ms to a drawn frame |
+| backend | WebGL2 |
 | console errors | none |
 
-`wasm-opt` has not been run on the module yet, so every size above is before it. `web/report-feasibility.md` has the details, including the three findings the planning document did not state.
+`wasm-opt` is measured and deliberately not used: `-Oz` buys 1.3 MB gzipped and drops the name section, and with it the Rust frames a panic prints. `web/status.md` carries the current numbers, and `web/tools/status.mjs` regenerates them from the code.

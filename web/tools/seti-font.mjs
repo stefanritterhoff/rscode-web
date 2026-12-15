@@ -12,7 +12,8 @@
 // eleven tables zlib-compressed inside a container, and `ttf_parser` - which turns each definition's
 // `fontCharacter` into the outline `file_icons.rs` draws - reads an sfnt, so the conversion happens here once.
 //
-// The conversion is the one `web/tools/seti-icons.mjs` made for the spike, and the number it must produce is the
+// The conversion is the one the spike's generator made (it is on the `feasibility` branch now), and the number it
+// must produce is the
 // WOFF's own `totalSfntSize`: the assertion below is that the rebuilt file is exactly that many bytes.
 import fs from "node:fs";
 import path from "node:path";

@@ -2,7 +2,7 @@
 //!
 //! A browser hands a page a *handle*, never a path, and every call on the handle is a promise;
 //! `files::FileSystem` is upstream's `IFileSystemProvider`, which is synchronous. The split follows the
-//! spike that proved the seam (`web/feasibility/src/fs.rs`): `web/app/index.html` owns the browser file
+//! spike that proved the seam (`src/fs.rs` on the `feasibility` branch): `web/app/index.html` owns the browser file
 //! system - it opens the folder with `showDirectoryPicker()` where the browser has it and the origin
 //! private file system otherwise, walks it once before it calls `init()`, and publishes the tree as JSON
 //! on `globalThis.rscode.fs` - and this module reads that tree once, answers every `FileSystem` call from
