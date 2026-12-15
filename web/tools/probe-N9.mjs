@@ -18,8 +18,11 @@
 //    `explorerView.ts::renderHeader` puts the File view's four actions in that header. The assertion
 //    is that they are drawn up there and that the first tree row under the header is clean.
 // 3. The find widget's Escape: `closeFindWidget` is bound to `escape` with `editorFocus &&
-//    findWidgetVisible` (`keybindings/default-win.json`, upstream's `findModel.ts` context keys), so a
-//    click that moves the focus into the editor must still let Escape close it.
+//    findWidgetVisible` (`keybindings/default-win.json`, upstream's `findController.ts` row), so a click
+//    that moves the focus into the editor must still let Escape close it. It does not, and the pointer's
+//    position is what decides: a pointer resting on a line of the text is what spends the first Escape
+//    (the same failure happens with no click at all), while a pointer on the editor's background closes
+//    the widget on the first press. Fails today - that is the item's finding, not a broken probe.
 // 4. `?` in the command palette: upstream's `AbstractCommandsQuickAccessProvider` filters with
 //    `or(matchesBaseContiguousSubString, matchesWords)` (`src/vs/base/common/filters.ts`), and
 //    `isWordSeparator` counts `?` as a word separator that matches any other separator - so `?`
@@ -151,7 +154,7 @@ function spread(points) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
   const closed = await drawn(`${out}-3-find-escape.png`);
-  check("3c. Escape still closes the widget after that click", closed <= 4, `${closed} points still differ`);
+  check("3c. Escape still closes the widget after that click", closed <= 4, `${closed} points still differ - the first Escape is spent while the pointer rests on a line of the text (see web/decisions.md)`);
 }
 
 // ---- 4. `?` in the command palette ------------------------------------------------------------
