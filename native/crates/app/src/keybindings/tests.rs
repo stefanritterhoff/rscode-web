@@ -632,6 +632,7 @@ fn the_pages_table_removes_the_zoom_commands_and_names_the_browsers_chords() {
                 chord.command
             );
             assert!(!chord.browser.is_empty(), "{os:?}: {} names no browser action", chord.key);
+            assert!(chord.instead.as_deref().is_none_or(|instead| !instead.is_empty()), "{os:?}: {} offers an empty answer", chord.key);
         }
     }
     assert!(removed_somewhere.iter().all(|found| *found), "web.json removes a chord that no platform table binds: {removed_somewhere:?}");
