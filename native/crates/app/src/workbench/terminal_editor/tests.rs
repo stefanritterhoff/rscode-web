@@ -443,7 +443,7 @@ fn a_bracketed_paste_does_not_ask(cx: &mut TestAppContext) {
     assert_eq!(pasted(), "a\rb", "the answered paste ignores the mode too");
     workbench.update(cx, |workbench, cx| workbench.update_setting("terminal.integrated.ignoreBracketedPasteMode", serde_json::json!(false), cx));
     // The legacy `false` is `never`, also outside bracketed paste mode.
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", serde_json::json!(false), cx);
         let id = workbench.active_terminal_editor().unwrap();
         let colors = crate::terminal::colors::TerminalColors::new(&workbench.theme);

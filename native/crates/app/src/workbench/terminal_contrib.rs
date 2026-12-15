@@ -66,9 +66,9 @@ impl Workbench {
             workbench.record_terminal_session(window, cx);
             Outcome::done()
         });
-        self.commands.register("workbench.action.terminal.fontZoomIn", |workbench, _, _, _| workbench.zoom_terminal_font(1.));
-        self.commands.register("workbench.action.terminal.fontZoomOut", |workbench, _, _, _| workbench.zoom_terminal_font(-1.));
-        self.commands.register("workbench.action.terminal.fontZoomReset", |workbench, _, _, _| {
+        self.commands.register("workbench.action.terminal.fontZoomIn", |workbench, _, _, cx| workbench.zoom_terminal_font(1., cx));
+        self.commands.register("workbench.action.terminal.fontZoomOut", |workbench, _, _, cx| workbench.zoom_terminal_font(-1., cx));
+        self.commands.register("workbench.action.terminal.fontZoomReset", |workbench, _, _, cx| {
             workbench.update_setting("terminal.integrated.fontSize", json!(DEFAULT_FONT_SIZE), cx);
             Outcome::done()
         });
@@ -133,7 +133,7 @@ impl Workbench {
     }
 
     /// `FontZoomIn` and `FontZoomOut`: the font size setting by one, clamped to 6..100 (`clampTerminalFontSize`).
-    fn zoom_terminal_font(&mut self, delta: f64) -> Outcome {
+    fn zoom_terminal_font(&mut self, delta: f64, cx: &mut Context<Self>) -> Outcome {
         if let Some(size) = self.setting("terminal.integrated.fontSize").as_f64() {
             self.update_setting("terminal.integrated.fontSize", json!(clamp_font_size(size + delta)), cx);
         }
@@ -142,7 +142,7 @@ impl Workbench {
 
     /// `TerminalMouseWheelZoomContribution` with Cmd or Ctrl held: a wheel notch is one point, a trackpad gesture
     /// one point per 5 pixels.
-    pub(super) fn terminal_wheel_zoom(&mut self, delta: ScrollDelta) {
+    pub(super) fn terminal_wheel_zoom(&mut self, delta: ScrollDelta, cx: &mut Context<Self>) {
         let steps = match delta {
             ScrollDelta::Lines(lines) => lines.y.signum(),
             ScrollDelta::Pixels(pixels) => {
@@ -152,7 +152,7 @@ impl Workbench {
             }
         };
         if steps != 0. {
-            let _ = self.zoom_terminal_font(f64::from(steps));
+            let _ = self.zoom_terminal_font(f64::from(steps), cx);
         }
     }
 
@@ -335,7 +335,7 @@ mod tests {
         std::fs::create_dir_all(&user).unwrap();
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), user.join("User"), None)));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), Some(workspace), crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        workbench.update(cx, |workbench, _| {
+        workbench.update(cx, |workbench, cx| {
             workbench.update_setting("terminal.integrated.cwd", serde_json::json!("${workspaceFolder}/src"), cx);
             assert_eq!(workbench.terminal_initial_cwd(), folder.join("src"));
             workbench.update_setting("terminal.integrated.cwd", serde_json::json!("${workspaceFolderBasename}"), cx);

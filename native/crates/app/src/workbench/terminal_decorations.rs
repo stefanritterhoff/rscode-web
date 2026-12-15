@@ -307,7 +307,7 @@ impl Workbench {
         self.flush_quick_input_events(window, cx);
     }
 
-    pub(super) fn decoration_visibility_event(&mut self, event: Event) {
+    pub(super) fn decoration_visibility_event(&mut self, event: Event, cx: &mut Context<Self>) {
         let Event::ChangeSelection(handles) = event else { return };
         let value = match (handles.contains(&0), handles.contains(&1)) {
             (true, true) => "both",

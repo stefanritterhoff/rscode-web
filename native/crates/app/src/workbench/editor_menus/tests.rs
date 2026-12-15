@@ -474,7 +474,7 @@ fn a_drag_into_the_vertical_scrollbar_without_the_minimap_scrolls_right(cx: &mut
     let (dir, workbench, cx) = workbench_with("drag-scroll-right", &["a.txt"], cx);
     std::fs::create_dir_all(dir.join("User")).unwrap();
     let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         *workbench.settings.lock().unwrap() = settings;
         workbench.update_setting("editor.minimap.enabled", json!(false), cx);
         let edit = (Position::new(0, 0), Position::new(1, 11), "x".repeat(2000), false);

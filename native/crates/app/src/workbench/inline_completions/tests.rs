@@ -49,7 +49,7 @@ const PROVIDER: u64 = 9;
 /// `a.txt` holding `text` with the cursor at its end, and one inline completions provider (MockInlineCompletionsProvider).
 fn open_with_provider<'a>(cx: &'a mut TestAppContext, name: &str, text: &str) -> (gpui::Entity<Workbench>, &'a mut VisualTestContext, Receiver<HostMessage>) {
     let (workbench, cx, receiver, _) = open(cx, name, text);
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         workbench.language_features.register(REGISTER, vec![json!(PROVIDER), json!("*"), json!(false), json!("pub.ext"), json!("1.0.0"), Value::Null]);
         // inlineCompletions.test.ts has no suggest model: no quick suggest waits on the answers, nor stops them at 750 ms.
         workbench.update_setting("editor.quickSuggestions", json!(false), cx);
@@ -343,7 +343,7 @@ const COMPLETIONS: u64 = 11;
 /// suggestWidgetModel.test.ts `provider`: suggests "hello" over the word at the cursor, `.` triggers and commits it.
 fn open_with_suggest<'a>(cx: &'a mut TestAppContext, name: &str, text: &str, settings: &[(&str, Value)]) -> (gpui::Entity<Workbench>, &'a mut VisualTestContext, Receiver<HostMessage>) {
     let (workbench, cx, receiver) = open_with_provider(cx, name, text);
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         workbench.language_features.register("$registerCompletionsProvider", vec![json!(COMPLETIONS), json!("*"), json!(["."]), json!(false)]);
         for (key, value) in settings {
             workbench.update_setting(key, value.clone(), cx);

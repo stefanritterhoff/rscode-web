@@ -507,7 +507,7 @@ fn the_verbosity_actions_use_the_focused_part(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keys_scroll_a_focused_hover(cx: &mut TestAppContext) {
     let (workbench, cx, dir, messages) = open_with_provider(cx, "focus-scroll");
-    workbench.update(cx, |workbench, _| workbench.pin_editor_font());
+    workbench.update(cx, |workbench, cx| workbench.pin_editor_font(cx));
     workbench.update_in(cx, |workbench, window, cx| _ = workbench.execute_command("editor.action.showHover", vec![json!({ "focus": true })], window, cx));
     cx.run_until_parked();
     let long = (0..80).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n\n");

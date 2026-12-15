@@ -81,7 +81,7 @@ impl Workbench {
     /// For tests that measure in the editor's font: macOS's default Menlo 12px with 18px lines, on every platform
     /// (elsewhere upstream's default is 14px at a 1.35 ratio). `editor.lineHeight` 1.5 is a multiple of the size, so
     /// a test that changes `editor.fontSize` gets the same line height everywhere.
-    pub(in crate::workbench) fn pin_editor_font(&mut self) {
+    pub(in crate::workbench) fn pin_editor_font(&mut self, cx: &mut Context<Self>) {
         // `default_settings` has no user folder to write to: settings of a folder of the test's own.
         if !self.settings.lock().unwrap().user_home().exists() {
             let home = std::env::temp_dir().join(format!("code-gpui-{}-{}", crate::test_name(), std::process::id()));

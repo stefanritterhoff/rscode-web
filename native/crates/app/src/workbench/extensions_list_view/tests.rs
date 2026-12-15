@@ -205,7 +205,7 @@ fn the_manage_menu_auto_updates_a_publisher_and_toggles_a_workspace_recommendati
     let settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
     let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), Some(folder), Languages::new(&[]), settings, HostSync::new(std::sync::mpsc::channel().0), cx));
     let local = ScannedExtension { id: "pub.ext".into(), location: app_root.clone(), description: json!({ "publisher": "Pub" }).into() };
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         workbench.extensions_viewlet.installed = vec![local];
         workbench.update_setting("extensions.autoUpdate", json!("off"), cx);
     });

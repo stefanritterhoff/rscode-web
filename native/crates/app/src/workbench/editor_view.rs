@@ -3979,7 +3979,7 @@ mod tests {
         workbench.update_in(cx, |workbench, window, cx| _ = workbench.execute_command("workbench.action.toggleZenMode", Vec::new(), window, cx));
         assert!(title(cx).1.is_some(), "leaving zen mode brings back the single tab");
 
-        workbench.update_in(cx, |workbench, _, _| workbench.update_setting("workbench.editor.showTabs", json!("multiple"), cx));
+        workbench.update_in(cx, |workbench, _, cx| workbench.update_setting("workbench.editor.showTabs", json!("multiple"), cx));
         let (strip, single, crumb, keys) = title(cx);
         let (strip, crumb) = (strip.expect("the tab strip"), crumb.expect("the breadcrumbs"));
         assert!(single.is_none());

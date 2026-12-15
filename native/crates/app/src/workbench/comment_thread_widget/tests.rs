@@ -13,7 +13,7 @@ use crate::workbench::goto_symbol::tests::open;
 #[gpui::test]
 fn an_expanded_thread_shows_a_zone_and_replies_run_the_form_actions(cx: &mut TestAppContext) {
     let (workbench, cx, host, dir) = open(cx, "comment-thread-widget", "one\ntwo\nthree\n");
-    workbench.update(cx, |workbench, _| workbench.pin_editor_font());
+    workbench.update(cx, |workbench, cx| workbench.pin_editor_font(cx));
     workbench.update_in(cx, |workbench, _, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("keybindings.json")));
     let resource = exthost::scan::file_uri(&dir.join("a.txt"));
     let request = |method: &str, args: Vec<Value>, cx: &mut VisualTestContext| {
@@ -443,7 +443,7 @@ fn a_reply_takes_no_other_input_while_an_action_of_its_form_runs(cx: &mut TestAp
 #[gpui::test]
 fn additional_actions_show_under_the_body_and_run_with_the_thread(cx: &mut TestAppContext) {
     let (workbench, cx, _host, dir) = open(cx, "comment-additional-actions", "one\ntwo\nthree\n");
-    workbench.update(cx, |workbench, _| workbench.pin_editor_font());
+    workbench.update(cx, |workbench, cx| workbench.pin_editor_font(cx));
     let resource = exthost::scan::file_uri(&dir.join("a.txt"));
     let request = |method: &str, args: Vec<Value>, cx: &mut VisualTestContext| {
         workbench.update_in(cx, |workbench, window, cx| drop(workbench.handle_comments_request(method, &args, window, cx)));

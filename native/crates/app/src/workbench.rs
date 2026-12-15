@@ -2759,7 +2759,7 @@ mod tests {
             workbench
         });
         cx.run_until_parked();
-        workbench.update(cx, |workbench, _| {
+        workbench.update(cx, |workbench, cx| {
             workbench.update_setting("files.trimTrailingWhitespace", json!(true), cx);
             workbench.update_setting("files.trimFinalNewlines", json!(true), cx);
         });

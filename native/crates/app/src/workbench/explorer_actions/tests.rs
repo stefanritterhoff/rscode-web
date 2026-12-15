@@ -1058,7 +1058,7 @@ fn files_that_do_not_resolve_open_editor_placeholders_with_their_actions(cx: &mu
     });
     assert_eq!(active(cx), (None, "code-text-binary".into(), 2));
 
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), Some(Workspace::folder(dir.clone())));
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
         workbench.update_setting("workbench.editorLargeFileConfirmation", serde_json::json!(1), cx);

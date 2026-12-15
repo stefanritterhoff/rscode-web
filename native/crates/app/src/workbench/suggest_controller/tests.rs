@@ -296,7 +296,7 @@ fn the_south_sash_resizes_and_persists_the_height(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton};
     let words: Vec<String> = ('a'..='t').map(|c| format!("f{c}")).collect();
     let (workbench, cx) = open(cx, &format!("{}\n", words.join(" ")));
-    workbench.update(cx, |workbench, _| workbench.pin_editor_font());
+    workbench.update(cx, |workbench, cx| workbench.pin_editor_font(cx));
     let line_height = crate::editor::LINE_HEIGHT;
     let height = |cx: &mut VisualTestContext| {
         cx.update(|window, _| window.refresh());
@@ -410,7 +410,7 @@ fn the_list_and_the_details_scroll_with_scrollbars(cx: &mut TestAppContext) {
     use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, px};
     let words: Vec<String> = (0..40).map(|index| format!("word{index:02}")).collect();
     let (workbench, cx) = open(cx, &format!("{}\n", words.join(" ")));
-    workbench.update(cx, |workbench, _| workbench.pin_editor_font());
+    workbench.update(cx, |workbench, cx| workbench.pin_editor_font(cx));
     run(&workbench, cx, "editor.action.triggerSuggest");
     assert_eq!(shown(&workbench, cx).len(), 40);
     // A list that opens under the pointer: the first move over it is a mouseover.
@@ -449,7 +449,7 @@ const MENTIONS: TestProvider = TestProvider { handle: 20, trigger_characters: &[
 /// each key the suggestions that show, or that they are closed.
 fn record_suggestions(cx: &mut TestAppContext, name: &str, providers: &[TestProvider], settings: &[(&str, Value)], keys: &[&str]) -> Vec<String> {
     let (workbench, cx, receiver, _) = crate::workbench::goto_symbol::tests::open(cx, name, "");
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         for provider in providers {
             workbench.language_features.register("$registerCompletionsProvider", vec![json!(provider.handle), json!("*"), json!(provider.trigger_characters), json!(false)]);
         }

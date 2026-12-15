@@ -1277,7 +1277,7 @@ impl Workbench {
             }
             (Event::Hide, _) => self.quick_inputs.remove(id),
             (Event::Accept(_), TerminalInput::DecorationVisibility) => self.hide_quick_input_by_id(id, window, cx),
-            (event, TerminalInput::DecorationVisibility) => self.decoration_visibility_event(event),
+            (event, TerminalInput::DecorationVisibility) => self.decoration_visibility_event(event, cx),
             (event, input @ (TerminalInput::SendSequence | TerminalInput::WriteData | TerminalInput::Signal | TerminalInput::ManualSignal)) => self.terminal_contrib_input_event(id, event, input, window, cx),
             _ => {}
         }
@@ -2050,7 +2050,7 @@ impl Workbench {
         cx.stop_propagation();
         let modifiers = event.modifiers;
         if (modifiers.platform || modifiers.control) && !modifiers.shift && !modifiers.alt && self.setting("terminal.integrated.mouseWheelZoom") == true {
-            self.terminal_wheel_zoom(event.delta);
+            self.terminal_wheel_zoom(event.delta, cx);
             return;
         }
         let Some(metrics) = self.terminal_view.metrics.clone() else { return };
