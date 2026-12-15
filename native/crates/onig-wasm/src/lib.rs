@@ -9,7 +9,7 @@
 //! - Lookaround and backreferences are not in `regex`. A pattern using them fails to compile, and the call site gets the same `None`/`Err` it would get from a malformed pattern, so a feature that needs them is absent rather than wrong.
 //! - `Syntax` selects an Oniguruma dialect and has no meaning here; it is accepted and ignored, which keeps the call sites identical.
 //! - `RegexOptions` are translated to inline flags (`(?i)`, `(?m)`); `NEGATE_SINGLELINE` is `regex`'s default and maps to nothing.
-//! - Oniguruma's `\G`, `\K` and variable-length lookbehind do not exist; a grammar that needs them loses those rules and keeps the rest.
+//! - Oniguruma's `\K` and variable-length lookbehind do not exist; a grammar that needs them loses those rules and keeps the rest. Oniguruma's `\G` does exist: no `regex` anchor says "where the search started", so the escape is dropped when the pattern is compiled and every match is checked against the offset it was searched from - the same thing `(^|\G)` means in a TextMate grammar, where a rule starts at the line's start and carries on from where the last match ended.
 //! - A name belongs to one group. Oniguruma lets two groups share a name and `foreach_name` reports them together; `regex` rejects the pattern, so a grammar that names two groups the same loses its `group_index` lookup rather than getting one of the two.
 //! - An escaped `<` or `>` is the character, as Oniguruma and JavaScript's `RegExp` read it. `regex` rejects those two escapes inside a character class ("invalid escape sequence found in character class"), and it reads them as the characters everywhere else, so `translated` drops the backslash and the pattern means the same thing in both dialects. `crates/app/src/editor/in_place_replace.rs`'s `DEFAULT_WORD_REGEXP` - wordHelper.ts's own, which escapes every separator - needs it: without it the workbench traps the moment any file opens.
 //!
@@ -150,14 +150,28 @@ impl Region {
 /// `onig::Regex`.
 pub struct Regex {
     inner: regex::Regex,
+    /// The pattern carries Oniguruma's `\G`, which no `regex` anchor spells: the match has to begin exactly where the
+    /// search did. The pattern is compiled without the escape and every match is checked against that, which is what
+    /// `\G` means - `(^|\G)` in a TextMate grammar starts a line's rule at the line's start and continues it at the
+    /// position the last match ended.
+    at_search_start: bool,
+}
+
+impl Regex {
+    /// Whether a match starting at `at` is a match at all: everything starts anywhere, except a `\G` pattern, which
+    /// starts where the search did.
+    fn starts_here(&self, at: usize, search_start: usize) -> bool {
+        !self.at_search_start || at == search_start
+    }
 }
 
 /// The pattern as `regex` reads it: `\<` and `\>` are the characters themselves, which is what Oniguruma and
 /// JavaScript's `RegExp` make of them and the one escape the two dialects disagree on inside a character class
 /// (`[^\<\>]` is a valid Oniguruma class and an invalid `regex` one). Escapes are consumed in pairs, so the
 /// `\\` of a literal backslash is left alone.
-fn translated(pattern: &str) -> String {
+fn translated(pattern: &str) -> (String, bool) {
     let mut out = String::with_capacity(pattern.len());
+    let mut at_search_start = false;
     let mut chars = pattern.chars();
     while let Some(next) = chars.next() {
         if next != '\\' {
@@ -166,6 +180,8 @@ fn translated(pattern: &str) -> String {
         }
         match chars.next() {
             Some(angle @ ('<' | '>')) => out.push(angle),
+            // `\G` is checked against the search start instead, and leaving the escape in would fail to compile.
+            Some('G') => at_search_start = true,
             Some(escape) => {
                 out.push('\\');
                 out.push(escape);
@@ -173,7 +189,7 @@ fn translated(pattern: &str) -> String {
             None => out.push('\\'),
         }
     }
-    out
+    (out, at_search_start)
 }
 
 impl Regex {
@@ -193,14 +209,14 @@ impl Regex {
         if options.contains(RegexOptions::REGEX_OPTION_MULTILINE) {
             flags.push('m');
         }
-        let source = translated(pattern);
+        let (source, at_search_start) = translated(pattern);
         let source = if flags.is_empty() {
             source
         } else {
             format!("(?{flags}){source}")
         };
         regex::Regex::new(&source)
-            .map(|inner| Regex { inner })
+            .map(|inner| Regex { inner, at_search_start })
             .map_err(|error| Error(error.to_string()))
     }
 
@@ -210,7 +226,7 @@ impl Regex {
 
     /// `onig::Regex::find`: the match's byte range; the call sites only ask whether there is one.
     pub fn find(&self, text: &str) -> Option<(usize, usize)> {
-        self.inner.find(text).map(|found| (found.start(), found.end()))
+        self.inner.find(text).filter(|found| self.starts_here(found.start(), 0)).map(|found| (found.start(), found.end()))
     }
 
     /// `onig::Regex::find_iter`: one `(start, end)` pair per match, which
@@ -220,7 +236,11 @@ impl Regex {
     }
 
     pub fn captures<'t>(&self, text: &'t str) -> Option<Captures<'t>> {
-        captured(text, self.inner.captures(text).as_ref())
+        let found = self.inner.captures(text)?;
+        if !self.starts_here(found.get(0)?.start(), 0) {
+            return None;
+        }
+        captured(text, Some(&found))
     }
 
     pub fn captures_iter<'r, 't>(&'r self, text: &'t str) -> CapturesMatches<'r, 't> {
@@ -249,6 +269,9 @@ impl Regex {
         }
         let found = self.inner.captures_at(haystack, start)?;
         let whole = found.get(0)?;
+        if !self.starts_here(whole.start(), start) {
+            return None;
+        }
         if let Some(region) = region {
             region.positions.clear();
             region.positions.extend((0..found.len()).map(|group| {
@@ -379,6 +402,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn g_anchors_a_match_at_the_search_start() {
+        let regex = Regex::with_options(r"(^|\G)([0-9]+)", RegexOptions::REGEX_OPTION_CAPTURE_GROUP, Syntax::default()).unwrap();
+        let mut region = Region::new();
+        let mut search = |from| regex.search_with_options("12 ab 34", from, 10, SearchOptions::SEARCH_OPTION_NONE, Some(&mut region));
+        // From the line's start `(^|\G)` is the line's start, and the match is the first number.
+        assert_eq!(search(0), Some(2));
+        // From 6 - where the last match of a `while` clause would have ended - the pattern matches there.
+        assert_eq!(search(6), Some(8));
+        // From 3 it matches nothing: `\G` is where the search started, not wherever a number happens to be.
+        assert_eq!(search(3), None);
+    }
+
+    #[test]
+    fn g_is_not_a_match_later_in_the_text() {
+        let regex = Regex::new(r"\G[0-9]").unwrap();
+        assert_eq!(regex.find("1"), Some((0, 1)));
+        assert_eq!(regex.find("a1"), None);
+        assert_eq!(regex.captures("a1").map(|captures| captures.pos(0)), None);
+    }
+
+    #[test]
     fn options_become_inline_flags() {
         let regex = Regex::with_options("abc", RegexOptions::REGEX_OPTION_IGNORECASE, Syntax::default()).unwrap();
         assert!(regex.is_match("ABC"));
@@ -483,7 +527,7 @@ mod tests {
         assert_eq!(regex.find("a<b"), Some((0, 1)));
         assert_eq!(regex.find("<"), None);
         // Only the angle brackets lose their backslash; a literal one keeps both.
-        assert_eq!(translated(r"\\"), r"\\");
-        assert_eq!(translated(r"\<"), "<");
+        assert_eq!(translated(r"\\"), (r"\\".to_string(), false));
+        assert_eq!(translated(r"\<"), ("<".to_string(), false));
     }
 }

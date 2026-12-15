@@ -297,11 +297,27 @@ struct CachedSearch {
 impl Scanner {
     fn new<'a>(sources: impl Iterator<Item = &'a str>, rule_ids: Vec<i64>) -> Result<Scanner, onig::Error> {
         let mut patterns = Vec::new();
-        for source in sources {
-            let regex = Regex::with_options(source, RegexOptions::REGEX_OPTION_CAPTURE_GROUP, Syntax::default())?;
-            patterns.push(Pattern { regex, has_g_anchor: source.contains("\\G"), last: RefCell::new(None) });
+        let mut ids = Vec::new();
+        for (source, rule_id) in sources.zip(rule_ids) {
+            match Regex::with_options(source, RegexOptions::REGEX_OPTION_CAPTURE_GROUP, Syntax::default()) {
+                Ok(regex) => {
+                    patterns.push(Pattern { regex, has_g_anchor: source.contains("\\G"), last: RefCell::new(None) });
+                    ids.push(rule_id);
+                }
+                // A browser runs Oniguruma's API over the `regex` crate (`crates/onig-wasm`), and that dialect has no
+                // lookaround and no possessive quantifier: a grammar written with them - `rust.tmLanguage.json`'s block
+                // comments and half its operators, `markdown.tmLanguage.json`'s emphasis - has rules this engine cannot
+                // run. The rule is dropped and the rest of the grammar tokenizes, which is the contract `onig-wasm`
+                // states for the dialect it cannot read: a rule absent rather than wrong, and never the whole
+                // document's colours lost to one pattern. Oniguruma compiles everything upstream ships, so a desktop
+                // build keeps failing a broken grammar exactly as it did.
+                #[cfg(target_family = "wasm")]
+                Err(error) => eprintln!("skipping a grammar pattern this engine cannot run: {error}"),
+                #[cfg(not(target_family = "wasm"))]
+                Err(error) => return Err(error),
+            }
         }
-        Ok(Scanner { patterns, rule_ids })
+        Ok(Scanner { patterns, rule_ids: ids })
     }
 
     /// `line_id` names the text: equal ids promise equal text, so cached searches stay valid.
