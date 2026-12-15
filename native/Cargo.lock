@@ -4926,7 +4926,10 @@ dependencies = [
 name = "onig-wasm"
 version = "0.1.0"
 dependencies = [
+ "onig",
  "regex",
+ "regex-syntax",
+ "serde_json",
 ]
 
 [[package]]
@@ -6916,6 +6919,7 @@ dependencies = [
  "onig",
  "onig-wasm",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]

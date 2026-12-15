@@ -9,3 +9,16 @@ workspace = true
 
 [dependencies]
 regex = "1"
+# The character classes, the Unicode properties and the case folding the engine in `src/engine.rs` needs, from the
+# crate `regex` itself parses with, rather than from a table of our own.
+regex-syntax = "0.8"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+# The real thing, for the conformance tests only: `crates/textmate`'s vendored Oniguruma (`native/vendor/onig`) built
+# from its C sources for the host, so every test can say what Oniguruma does instead of what this crate hopes. A
+# dev-dependency is not built for the crates that depend on this one, and the target gate keeps a wasm test run from
+# trying to compile C at all.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+onig = { version = "6.5", default-features = false }
