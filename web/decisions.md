@@ -1,5 +1,15 @@
 # Decisions
 
+## Two crates crossed into wasm for free, and one of them was supposed to be impossible
+
+`exthost` was listed as "target unsupported by a C dependency" and skipped, and its 239 errors were the largest single cause in the measurement. Both halves of that turned out to be wrong in useful ways. The C dependency was not a C dependency: `crates/exthost` failed because `getrandom` 0.3 has no backend for `wasm32-unknown-unknown` unless one is named, and `gpui` in this same workspace already asks for `wasm_js`, which is why `app` built and `exthost` alone did not. Naming the same feature in `exthost` and `storage` - two lines each - took its 20 errors to 19.
+
+What was left was the host protocol's *transport*, which a browser genuinely has none of: `ExtensionHost` binds a Unix socket or a named pipe and spawns Bun, `session` speaks frames over it, `main_thread_*` are its RPC stubs, `request` shells out to the platform's HTTP client, and `main_thread_secret_state` talks to the OS keychain. Gating those gives a crate that compiles, links and never starts a host - which is exactly what v1 wants, because the workbench reads the *types* (`stores::Stores`, `proposed_api`, `extension_development`, `scan`) and the extension host is out of scope. `CURRENT_TARGET_PLATFORM` becomes `web`, the answer VS Code for the web gives for the same question.
+
+`storage` was the one that genuinely could not be built: `rusqlite` is C, and there is no system SQLite in a browser. But `Storage` is a cache in front of a SQLite file, and the cache path was already written - `connection: None` means "in memory". So the wasm arm is the field gone, `open()` recording the path it would have used, and the writes that reach the database cfg'd out. `check_integrity` answers `ok` because there is no file to check. Nothing survives a reload, which is the decision this was always going to be (`web/briefs.md` B3) and is now a decision with a measurement behind it: **`exthost` 239 errors to 79, `storage` 42 to 12, the whole crate 453 to 286, and 11 of 13 crates now check for `wasm32-unknown-unknown`.**
+
+Both still check on the host - `cargo check -p storage` and `cargo check -p exthost` pass unchanged - because every edit sits inside a `cfg(not(target_family = "wasm"))`.
+
 ## The regex engine is a dependency decision, not a hundred edits
 
 `textmate` was the second-largest cause of wasm errors (51) and `onig` the sixth (7), and both had the same root: Oniguruma's C cannot be built for `wasm32-unknown-unknown`, so the crate that needs it - `crates/textmate`, whose grammar and rule matchers are Oniguruma patterns - was out of the wasm dependency graph entirely, and so were the twenty-five `crates/app` files that match text with it. The obvious fix is a stand-in in `app`, which is what `onig_wasm` was. The non-obvious and correct fix is one crate down: Oniguruma's API over the `regex` crate, published as its own crate (`crates/onig-wasm`), so that the thing swapped per target is the *dependency* and not the call sites.
