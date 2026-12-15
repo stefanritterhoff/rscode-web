@@ -36,11 +36,17 @@ fn constant(key: &str) -> Option<bool> {
     constant_in(crate::keybindings::os(), key)
 }
 
+/// `platform.ts isWeb`: whether this is a page rather than a desktop window, which is what `IsMacNativeContext` turns
+/// on - `isMacintosh && !isWeb` - and the one page fact the File menu's own rows need, so a Mac's browser shows
+/// "Open File..." and "Open Folder..." rather than the macOS "Open...", whose panel a page does not have.
+const IS_WEB: bool = cfg!(target_family = "wasm");
+
 /// `CONSTANT_VALUES` for `os`, the build's own: the compile-time constant on a host, the browser's in a page.
 fn constant_in(os: Os, key: &str) -> Option<bool> {
     match key {
         "true" => Some(true),
-        "isMac" | "isMacNative" => Some(os == Os::Macintosh),
+        "isMac" => Some(os == Os::Macintosh),
+        "isMacNative" => Some(os == Os::Macintosh && !IS_WEB),
         "isWindows" => Some(os == Os::Windows),
         "isLinux" => Some(os == Os::Linux),
         "false" | "isChromeOS" | "isWeb" | "isEdge" | "isFirefox" | "isChrome" | "isSafari" => Some(false),
