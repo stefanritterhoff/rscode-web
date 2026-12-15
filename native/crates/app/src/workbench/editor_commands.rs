@@ -421,11 +421,8 @@ impl Workbench {
             if workbench.edit_blocked(true, cx) {
                 return Outcome::done();
             }
-            let Some((text, metadata, files)) = super::paste_edits::clipboard_contents(cx) else { return Outcome::done() };
-            if workbench.try_paste_with_providers(&text, &metadata, &files, window, cx) {
-                return Outcome::done();
-            }
-            workbench.default_paste(&text, &metadata, cx)
+            // `await clipboardService.readText()`: the read is the platform's, and a page's read is a promise.
+            workbench.paste_from_clipboard(window, cx)
         });
     }
 

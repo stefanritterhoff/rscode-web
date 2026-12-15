@@ -176,6 +176,54 @@ impl Workbench {
         self.paste_edits.copy = Some((handle, operations));
     }
 
+    /// `Handler.Paste` with the clipboard as its source: clipboard.ts `PasteAction`'s `code-editor`
+    /// implementation, whose web half is `await clipboardService.readText()` and then one
+    /// `focusedEditor.trigger('keyboard', Handler.Paste, …)`.
+    ///
+    /// The read is `Platform::read_from_clipboard_async`, gpui's own asynchronous arm: a desktop answers it from
+    /// `read_from_clipboard` in a ready task, so the paste applies in this turn exactly as it always has, and
+    /// `gpui_web` awaits `navigator.clipboard.read()`, which is the only read a page has - `navigator.clipboard` is a
+    /// promise there, so `Platform::read_from_clipboard` answers `None`, and the `ctrl+v` keydown that started this is
+    /// consumed, so the browser's own `paste` never fires either (`web/plan.md`, N7). Either way the text goes through
+    /// `try_paste_with_providers` and then `default_paste`, the edit path a typed paste takes, so multi-line text keeps
+    /// its indentation and one paste is one undo step.
+    pub(super) fn paste_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        let read = cx.read_from_clipboard_async();
+        // A ready read is the desktop's. `now_or_never` must not see a pending task: dropping one cancels the
+        // browser read that would have answered it.
+        if read.is_ready() {
+            let contents = read.now_or_never().and_then(Result::ok).flatten().as_ref().and_then(clipboard_contents_of);
+            return match contents {
+                Some((text, metadata, files)) => self.paste_clipboard_contents(text, metadata, files, window, cx),
+                None => Outcome::done(),
+            };
+        }
+        cx.spawn_in(window, async move |workbench, cx| {
+            let item = match read.await {
+                Ok(item) => item,
+                // `BrowserClipboardService#readText` catches the rejection, logs it and answers `''`: a read the
+                // browser refused pastes nothing rather than panicking or pasting what the buffer held before.
+                Err(error) => {
+                    eprintln!("[clipboard] the read was refused: {error}");
+                    return;
+                }
+            };
+            let Some((text, metadata, files)) = item.as_ref().and_then(clipboard_contents_of) else { return };
+            let _ = workbench.update_in(cx, |workbench, window, cx| workbench.paste_clipboard_contents(text, metadata, files, window, cx));
+        })
+        .detach();
+        Outcome::done()
+    }
+
+    /// What a paste does with the clipboard's text: a `DocumentPasteEditProvider`'s edit where one takes the paste
+    /// over, else `Handler.Paste` itself (`codeEditorWidget.ts` `_paste`).
+    fn paste_clipboard_contents(&mut self, text: String, metadata: Value, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        if self.try_paste_with_providers(&text, &metadata, &files, window, cx) {
+            return Outcome::done();
+        }
+        self.default_paste(&text, &metadata, cx)
+    }
+
     /// `handlePaste` before the default paste: `true` when the providers took the paste over.
     pub(super) fn try_paste_with_providers(&mut self, text: &str, metadata: &Value, files: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.paste_with_providers(text, metadata, files, None, window, cx)
@@ -527,7 +575,11 @@ impl Workbench {
 
 /// The clipboard's text with its metadata and its files (`clipboardData.files`); `None` when it has neither.
 pub(super) fn clipboard_contents(cx: &mut gpui::App) -> Option<(String, Value, Vec<PathBuf>)> {
-    let item = cx.read_from_clipboard()?;
+    clipboard_contents_of(&cx.read_from_clipboard()?)
+}
+
+/// `clipboard_contents` over an item a read answered, synchronous or awaited.
+fn clipboard_contents_of(item: &gpui::ClipboardItem) -> Option<(String, Value, Vec<PathBuf>)> {
     let mut contents = None;
     let mut files = Vec::new();
     for entry in item.entries() {
