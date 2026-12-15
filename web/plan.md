@@ -23,13 +23,18 @@ rscode's documents still govern what is being ported and are not restated here: 
 ## Now
 
 - the workbench, the editor, the menu bar and the status bar are `native/crates/app`'s own code,
-  drawn by the page at `/app/`
+  drawn by the page at `/`
 - `cargo check -p app --target wasm32-unknown-unknown`, default gates: **0 errors**
 - `sh web/tools/port-errors.sh`, every gate lifted: **53 errors**, all of them inside the v1 fence
 - `node web/tools/status.mjs`: **113 of 118** capability points, **11 of 13** crates,
-  **13,214,732** bytes gzipped against a 15,000,000 ceiling
-- next, in the order under "The order": N5 token colours, then N7 paste
-- N8 is fixed (`d0cd85d`) and unproven: it needs 50 reloads in a browser with no panic in the console
+  **13,073,995** bytes gzipped against a 15,000,000 ceiling - measured before N5 landed, which adds
+  113,099 bytes of grammars compiled in
+- N8, N7, N10 and N5 are in: the boot panic proved gone, paste, the page's own OS with the user's
+  `keybindings.json`, and token colours for Rust and Markdown
+- what colours are still missing is the shim's dialect, not the compile-in: line comments and Markdown
+  markup stay default-foreground until `task/onig-shim` lands
+- next, in the order under "The order": the shim's dialect, then N11, then the find widget's `Escape`,
+  then N6
 
 ## The goal
 
@@ -71,6 +76,7 @@ The tools, and the different question each answers:
 | `sh web/tools/port-errors.sh` | how far is the whole crate? | lifts **every** module gate, then restores `main.rs` on the way out, including on Ctrl-C |
 | `sh web/tools/port-batch.sh` | how far is the workbench batch? | opens the workbench and its core, closes the five features v1 cuts |
 | `node web/tools/status.mjs --check` | has a crate or the page weight moved? | exits 1 when `web/status.md` is stale |
+| `node web/tools/probe-*.mjs <url>` | what does the page draw? | Playwright over a served `web/app/dist`; `probe-page.mjs` is the base they share, `probe-boot.mjs` the smoke, and each probe names the files it proves |
 
 `port-errors.sh` is the fence's own number, not a to-do list: it counts the files that are already
 deliberately out of the build. When it falls, a cut feature came into the wasm build; when it does
@@ -96,9 +102,12 @@ What is left is a fence, not a wall: **53 errors**, all of them in files that na
 That is the honest answer to "how far from the whole app", and lifting it is terminal, notebooks,
 debug and grammars coming in - work this plan does not ask for.
 
-The spike's own visual and behaviour lists were written against the hand-written page and were
-deleted when this file replaced them; most of their items the port now gets from
-`native/crates/app` for nothing, and what genuinely survived them is the queue's N9.
+Four of the queue's rows then landed in one push: paste awaits the clipboard read `gpui_web` already
+offered, a page reports its own OS through GPUI's `PlatformInfo` and reads the folder's
+`keybindings.json` through `files::fs`, the two grammars Rust and Markdown need are compiled in, and the
+boot panic was proved gone rather than assumed. The row that taught the most was N9: two of its four
+"bugs" were the row being wrong about upstream, which is why every entry in `web/decisions.md` now names
+the upstream file it follows.
 
 ## Stages
 
@@ -115,9 +124,9 @@ Each stage ended with a check that could fail and a commit that moved the first 
 | S5 | Pure modules | the keybinding cluster only - `keybindings`, `keyboard_mapper`, `keyboard_layout`, `contextkey`; the earlier claim that ~14,000 lines could come in before the workbench was wrong | **done** |
 | S6 | Workbench shell | measured by lifting every gate at once: 476 errors, grouped by *cause*, because the core is one strongly-connected component (`editor` referenced by 509 files, `workbench` by 417) and has no smallest-first order | **done** - the batch's 126 are zero and the VS Code grid draws |
 | S7 | Editor view | `workbench/editor_view`, the text model, gutter, scrolling, selection, caret | **done** - typing edits a buffer in the page |
-| S8 | Explorer, settings, palette, panels, find, search, diff | one module at a time | **partly** - the rows N5, N6 and N7 block: token colours, searching a folder, paste |
-| S9 | Input and accessibility | keyboard, IME, pointer, clipboard, the `a11y` mirror | **partly** - typing, chords, menus and IME work; paste is N7 |
-| S10 | Budget and deploy | size and startup; COOP/COEP only if threads come back | **mostly** - 13,028,211 bytes gzipped, 2,052 ms to a drawn frame; `wasm-opt` is measured and deliberately excluded because `-Oz` drops the name section and with it Rust panic frames. The deploy is manual: a push publishes nothing |
+| S8 | Explorer, settings, palette, panels, find, search, diff | one module at a time | **partly** - N6 searching the folder and N11 settings block; token colours and paste are in |
+| S9 | Input and accessibility | keyboard, IME, pointer, clipboard, the `a11y` mirror | **partly** - typing, chords, menus, IME and paste work; the `a11y` mirror is not in the page's build (`globalThis.rscode` has `fs` and `metrics` and no document), so a probe reads a buffer through the clipboard |
+| S10 | Budget and deploy | size and startup; COOP/COEP only if threads come back | **mostly** - 13,073,995 bytes gzipped, 2,052 ms to a drawn frame; `wasm-opt` is measured and deliberately excluded because `-Oz` drops the name section and with it Rust panic frames. The deploy is manual: a push publishes nothing |
 
 ## The queue
 
@@ -125,14 +134,15 @@ One row per browser fact with a named shape. The order is the section below, not
 
 | # | Work | Why it is next | Done when | State |
 |---|---|---|---|---|
-| N5 | **Token colours**: compile the built-in languages' `contributes.languages`/`grammars` and the grammars into the module, the way `theme/web.rs` compiles the theme | the wasm `main` passes `Languages::new(&[])` and `textmate`'s registry reads each grammar with `std::fs`, so every file opens as Plain Text - it is the difference between a workbench and an editor. The size is not an objection: the checked-out builtins are 1,017,031 bytes of JSON, 74,468 gzipped | a Rust and a Markdown file draw the theme's token colours in the page | open |
+| N5 | **Token colours**: compile the built-in languages' `contributes.languages`/`grammars` and the grammars into the module, the way `theme/web.rs` compiles the theme | the wasm `main` passes `Languages::new(&[])` and `textmate`'s registry reads each grammar with `std::fs`, so every file opens as Plain Text - it is the difference between a workbench and an editor. The size is not an objection: the checked-out builtins are 1,017,031 bytes of JSON, 74,468 gzipped | a Rust and a Markdown file draw the theme's token colours in the page | **done, with a gap** - `crates/app/build.rs` compiles two extensions in (Rust, Markdown; 113,099 bytes, against 53 extensions' 7,049,682) and `textmate` reads them through `Registry::compile_in`. Line comments and Markdown markup wait on `task/onig-shim`: Oniguruma's `$` ends a line where `regex`'s ends the text |
 | N6 | **Search the folder in Rust**: a walk over the files `files::browser` holds, using `crates/search`'s query and `regex` for the matching, with the wasm arm of `spawn_text_search` calling it instead of answering `Err` | the engine is ripgrep and `std::process::Command` is `Unsupported`; the page now says so rather than claiming the path is missing | `Ctrl+Shift+F` returns hits for a query in the page | open |
-| N7 | **Paste** through an awaited clipboard read in the paste action (upstream's `await clipboardService.readText()`), not a second paste path | `gpui_web`'s `Platform::read_from_clipboard` answers `None` because `navigator.clipboard` is a promise, and the consumed keydown stops the browser's own `paste` | `Ctrl+V` and the context menu's Paste both put the clipboard in the buffer, multi-line and with indentation | open |
-| N8 | **The `web-time` panic** | it was `KeybindingsEditor::new`'s `Instant::now() - TABLE_BORDER_FADE`, the tree's only production `Instant - Duration`, run at boot; `checked_sub` now | 50 reloads with no panic in the console - needs a browser | **fixed, unproven** |
-| N9 | **Small surfaces**: the four `workbench.action.zoom*` commands are registered nowhere, the sidebar's title actions wrap onto the first tree row, the find widget's `Escape` stops closing after a click moves the focus, and the palette's `?` filters to nothing where upstream shows "No matching commands" | found while walking the v1 list; each is one small fix in a file nobody has open | each behaves as upstream does, proved by a probe | open |
-| N10 | **The user's own files**: `keybindings::OS` is Linux on every page, and `keybindings::user_keybindings` reads through `std::fs` instead of `files::fs` | a Mac page's `Cmd` chord matches nothing, and a `keybindings.json` in the page's folder is never read | a rebound key works in the page, on a page that says it is a Mac | open |
+| N7 | **Paste** through an awaited clipboard read in the paste action (upstream's `await clipboardService.readText()`), not a second paste path | `gpui_web`'s `Platform::read_from_clipboard` answers `None` because `navigator.clipboard` is a promise, and the consumed keydown stops the browser's own `paste` | `Ctrl+V` and the context menu's Paste both put the clipboard in the buffer, multi-line and with indentation | **done** - `Workbench::paste_from_clipboard` awaits `cx.read_from_clipboard_async()`, which the pinned `gpui_web` already overrode: the port had no caller, so no vendor change was owed |
+| N8 | **The `web-time` panic** | it was `KeybindingsEditor::new`'s `Instant::now() - TABLE_BORDER_FADE`, the tree's only production `Instant - Duration`, run at boot; `checked_sub` now | 50 reloads with no panic in the console | **done** - 50 reloads, 50 boots, no panic, and every one built the workbench inside the 163 ms the old `Instant - Duration` needed (`web/tools/probe-n8.mjs`) |
+| N9 | **Small surfaces**: the four `workbench.action.zoom*` commands are registered nowhere, the sidebar's title actions wrap onto the first tree row, the find widget's `Escape` stops closing after a click moves the focus, and the palette's `?` filters to nothing where upstream shows "No matching commands" | found while walking the v1 list; each is one small fix in a file nobody has open | each behaves as upstream does | **partly** - two of the four were the row being wrong: the side bar's title actions *are* the File view's header, which upstream draws too, and `?` is a word separator, so the palette filters nothing in upstream either (`web/decisions.md`). The zoom chords are the Electron host's page zoom, which a page cannot set: they need a workbench zoom factor or a per-target keybinding table (N10). The find widget's first `Escape` is spent while the pointer rests on text - open |
+| N10 | **The user's own files**: `keybindings::OS` is Linux on every page, and `keybindings::user_keybindings` reads through `std::fs` instead of `files::fs` | a Mac page's `Cmd` chord matches nothing, and a `keybindings.json` in the page's folder is never read | a rebound key works in the page, on a page that says it is a Mac | **done** - `keybindings::os()` is GPUI's `PlatformInfo` in a page and the compile-time constant on a host; the user's file is read through `files::fs` at the root of the folder the page opened |
+| N11 | **Settings reach nothing**: a folder's `settings.json` is never read, and the View menu's toggles for the minimap, breadcrumbs and sticky scroll draw, run and change nothing | `Workbench::update_setting` hands the change to the extension host and applies it when a host echoes it back, and a folder's settings files are read through the same seam - a page has no host, so the editor always opens on the defaults | a folder whose `settings.json` sets `editor.minimap.enabled: false` opens without a minimap, and the View menu's toggles change what is drawn | open |
 
-Two of these are decisions as much as work, and they are the only ones left open:
+Three of these are decisions as much as work:
 
 - **Where `user_data` points.** The wasm `AppState` needs one field (`user_data`, which the workspace
   mtime and the recent list write through) and it needs a path under OPFS to point at. `Path::new("")`
@@ -149,17 +159,20 @@ Two of these are decisions as much as work, and they are the only ones left open
 
 Written down because it is otherwise only in a conversation. Each line says why it sits there.
 
-1. **Settle.** N8's proof (50 reloads), the unprobed rows in `README-web.md` (folding, multi-cursor,
-   minimap, breadcrumbs, sticky scroll), then N10 and N9. Cheap, and everything after this is easier
-   to judge on a page whose console is quiet and whose keys match the platform.
-2. **N5 token colours.** The single biggest gap between "the workbench draws" and "this is an
-   editor", and it is a compile-time copy of files that already exist rather than new behaviour.
-3. **N7 paste.** A page that cannot paste is not an editor, and the fix is upstream's own awaited
-   read rather than a mechanism of our own.
-4. **The ferrite seam probe.** One applet over the open folder, printing into the output panel. It
+1. **Settle, done.** N8's proof, the five unprobed editor rows, N10 and N9 are in, and N9 answered
+   more than it fixed: two of its four items were the row being wrong.
+2. **The shim's dialect (`task/onig-shim`).** N5's grammars are compiled in and tokenize; what is
+   left is `regex` standing in for Oniguruma where the two differ - `$` meaning end of line, and the
+   escaped placeholder `rule.rs` emits for a disabled anchor. Until it lands, comments and Markdown
+   markup draw in the default foreground, which is the one colour a reader notices first.
+3. **N11 settings.** The toggles draw, run and change nothing, which reads as a broken editor rather
+   than a missing host; it is the same seam N10 just opened for `keybindings.json`.
+4. **The find widget's `Escape`,** once instrumented: the first press is spent while the pointer rests
+   on text, and the resolved command names the guard.
+5. **The ferrite seam probe.** One applet over the open folder, printing into the output panel. It
    is the only item here that changes what the *product* can be, and it decides N6.
-5. **N6 searching the folder.** After the probe, so the decision has evidence.
-6. **The phone budget pass, then ferrite as a product.** Both are large and both want the editor
+6. **N6 searching the folder.** After the probe, so the decision has evidence.
+7. **The phone budget pass, then ferrite as a product.** Both are large and both want the editor
    settled first; the phone pass is the one that changes a number a user feels.
 
 ## Ferrite
@@ -179,6 +192,14 @@ above.
   workspace's desktop release profile is tuned for speed: that one knob is 18.8 MB gzipped to 13.2.
 - First load is the budget: 15 MB gzip, ready in 3 s, key to pixel in 50 ms. The build prints the
   ceiling beside the number it judges.
+- **The script runs cargo from `native/` for a reason**: rustup resolves a toolchain by walking up from
+  the working directory, and the file that pins it is one level below the root - from the root the build
+  answers with the default toolchain and dies in `cfg-if` with "can't find crate for `core`", which reads
+  as a missing target on a machine that has it.
+- **One target dir, one lock.** Several worktrees building at once share
+  `CARGO_TARGET_DIR=.../target-release` under `flock /tmp/rscode-web-target.lock`, because a second
+  `build-app.sh` would otherwise `wasm-bindgen` the first one's module. A per-worktree copy of that dir
+  costs a full dependency rebuild, so the lock is the cheaper serialization.
 - **Local, many worktrees**: give each its own `CARGO_TARGET_DIR`, not a shared one - cargo locks
   `target/`, so parallel worktrees wait on each other. [`trucker`](https://github.com/alfredjeanlab/trucker)
   (`RUSTC_WRAPPER`) keeps compiled crates in `~/.cache/trucker` and restores them by reflink, with
