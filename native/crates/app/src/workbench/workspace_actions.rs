@@ -30,9 +30,13 @@ pub enum Openable {
 
 impl Openable {
     /// `doResolveFilePath`: the sanitized path, a folder or workspace file as on disk.
+    ///
+    /// "On disk" is `files::fs` and not `Path::is_dir`: upstream asks the file service (`fileService.resolve`), and
+    /// on `wasm32-unknown-unknown` `std::fs` answers `Unsupported` for everything, which filed every folder a page
+    /// picked as a text file (`web/decisions.md`, the File menu's dialogs).
     pub(super) fn of(path: PathBuf) -> Openable {
         let path = sanitized(&path);
-        let folder = files::unc::is_unc_access_allowed(&path) && path.is_dir();
+        let folder = files::unc::is_unc_access_allowed(&path) && is_folder(&path);
         match folder || path.extension().is_some_and(|extension| extension == "code-workspace") {
             true => Openable::Workspace(path),
             false => Openable::File(path),
@@ -118,7 +122,7 @@ impl Workbench {
                     "file" if index == 0 => Openable::of(uri.fs_path().into()),
                     // `forceOpenWorkspaceAsFile`: a workspace file among the files is a file, a folder still a folder.
                     "file" => match Openable::of(uri.fs_path().into()) {
-                        Openable::Workspace(path) if !path.is_dir() => Openable::File(path),
+                        Openable::Workspace(path) if !is_folder(&path) => Openable::File(path),
                         openable => openable,
                     },
                     // fileCommands.ts `openWindowCommand`: an untitled workspace is its file in `untitledWorkspacesHome`.
@@ -177,7 +181,7 @@ impl Workbench {
             let picked = workbench.show_save_dialog(FileDialog { title: Some("Create File".into()), button_label: Some("Create File".into()), default_path, ..FileDialog::default() }, cx);
             cx.spawn_in(window, async move |workbench, cx| {
                 let Ok(Some(file)) = picked.await else { return };
-                let _ = workbench.update_in(cx, |workbench, window, cx| match std::fs::write(&file, "") {
+                let _ = workbench.update_in(cx, |workbench, window, cx| match files::fs::write(&file, "") {
                     Ok(()) => workbench.open_file(file, true, window, cx),
                     Err(error) => workbench.notify_error(&format!("Unable to create '{}': {error}", file.display())),
                 });
@@ -243,7 +247,7 @@ impl Workbench {
         let mut files = FilesToOpen::default();
         let mut workspaces = Vec::new();
         for openable in openables {
-            if !openable.path().exists() {
+            if !files::fs::exists(openable.path()) {
                 let detail = format!("The path '{}' does not exist on this computer.", path_label(openable.path(), None));
                 let _ = dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Info, "Path does not exist", Some(&detail), &["OK"], None, cx);
                 continue;
@@ -318,7 +322,7 @@ impl Workbench {
                         // (a workspace file among the files) stay.
                         for openable in &mut openables {
                             if let Openable::File(path) = openable
-                                && path.is_dir()
+                                && is_folder(path)
                             {
                                 *openable = Openable::Workspace(path.clone());
                             }
@@ -441,6 +445,12 @@ impl Workbench {
         })
         .detach();
     }
+}
+
+/// Whether a path is a folder, asked of `files::fs` - the port's `std::fs`, which a page answers from the tree it
+/// published (`files::browser`) and the standard library answers on a host.
+fn is_folder(path: &Path) -> bool {
+    files::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
 pub fn recent_openable(entry: &Value) -> Openable {
