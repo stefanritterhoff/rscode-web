@@ -4,7 +4,10 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// `std::time::Instant` is not implemented on `wasm32-unknown-unknown` and panics the moment a line is tokenized, so the
+// clock comes from `web-time`, which is `std::time` on a desktop and `performance.now()` in a page (`native/Cargo.toml`).
+use web_time::Instant;
 
 use crate::matcher::{Matcher, create_matchers};
 use crate::raw::{RawCaptures, RawGrammar, RawRule, Repository};

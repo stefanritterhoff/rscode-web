@@ -20,6 +20,10 @@ grammar = ["dep:onig", "dep:onig_wasm"]
 
 [dependencies]
 serde_json.workspace = true
+# The clock `grammar.rs` stops a pathological line with: `std::time::Instant` panics with "time not implemented on this
+# platform" on `wasm32-unknown-unknown`, and `web-time` is `std::time` everywhere else, so one name works for both
+# (the workspace's own comment, `crates/app/src/clock.rs`).
+web-time.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 onig = { version = "6.5", default-features = false, optional = true }
