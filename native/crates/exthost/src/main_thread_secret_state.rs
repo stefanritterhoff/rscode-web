@@ -23,6 +23,11 @@ use futures::executor::block_on;
 use oo7::Error as KeychainError;
 #[cfg(target_os = "windows")]
 use std::io::Error as KeychainError;
+/// A page has no keychain, so the secrets live in memory for as long as it is open - the variant the
+/// extension tests already use. The error type is only ever named in a signature the memory path
+/// never fills.
+#[cfg(target_family = "wasm")]
+type KeychainError = std::io::Error;
 
 #[cfg(target_os = "windows")]
 mod windows;
@@ -49,6 +54,14 @@ enum Secrets {
 }
 
 impl MainThreadSecretState {
+    /// The memory store's own keys: a browser has no keychain to enumerate.
+    #[cfg(target_family = "wasm")]
+    fn accounts(&self) -> Result<Vec<String>, KeychainError> {
+        match &self.secrets {
+            Secrets::Memory(secrets) => Ok(secrets.keys().cloned().collect()),
+        }
+    }
+
     /// The default collection of the Secret Service (gnome-keyring, KWallet), unlocked.
     #[cfg(target_os = "linux")]
     pub fn keychain() -> Result<Self, KeychainError> {

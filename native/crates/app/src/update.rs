@@ -5,6 +5,9 @@
 //! (updateService.win32.ts) downloads the setup, and Restart to Update runs it. The feed format is in port/notes.md
 //! ("Update feed").
 
+// Replacing the running bundle is a file-system operation on the app itself: a page is fetched from a
+// static host, so what an update means there is a reload, and the updater has nothing to do.
+#[cfg(not(target_family = "wasm"))]
 pub mod install;
 pub mod unattended_restart;
 
@@ -175,6 +178,15 @@ struct Config {
 }
 
 impl Config {
+    /// A browser has no bundle to replace: the page is whatever the host serves, and reloading it is
+    /// the update. So the service disables itself with the reason upstream uses for a build that was
+    /// not packaged (`NotBuilt`), and the title bar shows no update affordance.
+    #[cfg(target_family = "wasm")]
+    fn current() -> Result<Config, DisablementReason> {
+        Err(DisablementReason::NotBuilt)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     fn current() -> Result<Config, DisablementReason> {
         let bundle = install::running_bundle().ok_or(DisablementReason::NotBuilt)?;
         let update_url = crate::product::get("updateUrl").as_str().filter(|url| !url.is_empty()).ok_or(DisablementReason::MissingConfiguration)?;
@@ -491,6 +503,11 @@ impl UpdateService {
     fn install_on_quit(&mut self) {
         let (State::Ready { app, .. } | State::Restarting { app, .. }, Ok(config)) = (&self.state, &self.config) else { return };
         let relaunch = matches!(self.state, State::Restarting { .. });
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = (app, config, relaunch);
+        }
+        #[cfg(not(target_family = "wasm"))]
         if let Err(error) = install::spawn_helper(app, &config.bundle, relaunch) {
             eprintln!("[update] could not start the update helper: {error:#}");
         }
@@ -536,9 +553,19 @@ async fn download_and_verify(this: &WeakEntity<UpdateService>, update: &Update, 
         bail!("Could not download the update: {}", stderr.trim());
     }
     let (sha256hash, bundle) = (update.sha256hash.clone(), config.bundle.clone());
+    // Unreachable in a browser - `Config::current` answers `NotBuilt` there - but it has to compile
+    // without the installer, and the honest answer to "download an update" is that there is nothing
+    // to download.
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = (sha256hash, bundle, zip, staging);
+        anyhow::bail!("the web build downloads no update: reloading the page is the update")
+    }
+    #[cfg(not(target_family = "wasm"))]
     if cfg!(windows) {
         return cx.background_spawn(async move { install::check_sha256(&zip, &sha256hash).map(|()| zip) }).await;
     }
+    #[cfg(not(target_family = "wasm"))]
     cx.background_spawn(async move { install::verify_download(&zip, &sha256hash, &staging, &bundle) }).await
 }
 

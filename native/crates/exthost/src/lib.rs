@@ -4,32 +4,23 @@
 pub mod activation_events;
 pub mod console;
 pub mod extension_development;
-#[cfg(not(target_family = "wasm"))]
 pub mod extension_management;
 pub mod extension_validator;
 pub mod frame;
 mod inside;
 pub mod language_packs;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_bulk_edits;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_configuration;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_files;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_secret_state;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_storage;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_workspace;
 pub mod proposed_api;
 pub mod proxy_ids;
 pub mod request;
 pub mod rpc;
 pub mod scan;
-#[cfg(not(target_family = "wasm"))]
 pub mod main_thread;
-#[cfg(not(target_family = "wasm"))]
 pub mod session;
 pub mod settings_file_system;
 pub mod sign;
@@ -190,6 +181,25 @@ impl<T> Clone for WakingSender<T> {
 impl<T> From<Sender<T>> for WakingSender<T> {
     fn from(sender: Sender<T>) -> Self {
         WakingSender { sender, waker: None }
+    }
+}
+
+/// A started extension host is a process on the far end of a socket, and a browser has neither. The
+/// type exists so `session`'s signatures compile; its `incoming` field is private and nothing
+/// constructs it, so no call can reach these two bodies. What the session would send goes nowhere
+/// because there is no session to build.
+#[cfg(target_family = "wasm")]
+pub struct ExtensionHost {
+    pub child: std::process::Child,
+    incoming: Receiver<Incoming>,
+}
+
+#[cfg(target_family = "wasm")]
+impl ExtensionHost {
+    pub fn send(&self, _bytes: Vec<u8>) {}
+
+    pub fn recv_timeout(&self, _timeout: std::time::Duration) -> Option<Incoming> {
+        None
     }
 }
 
