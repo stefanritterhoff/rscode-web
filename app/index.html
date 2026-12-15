@@ -28,6 +28,13 @@
                 color: #f48771;
                 font: 12px/1.5 ui-monospace, monospace;
             }
+            /* Once the workbench is drawing, a log line must not take the screen: the same text becomes a strip
+               along the bottom, where it is still loud and still scrollable. */
+            #error[data-running="true"] {
+                inset: auto 0 0 0;
+                max-height: 40vh;
+                border-top: 1px solid #3c3c3c;
+            }
             #error[hidden] {
                 display: none;
             }
@@ -61,9 +68,23 @@
             // A panic or a failed instantiation must not look like a blank page: the panic hook puts
             // the message in the console, and this puts it on screen too.
             const error = document.getElementById("error");
+            // Whether the workbench has drawn. Until it has, a failure takes the whole page, because a blank canvas
+            // is the one thing the message has to beat; after it has, the message is a strip and the frame stays.
+            let running = false;
+            // A log line per frame used to paint the screen and grow this element without bound, so both the
+            // screen and the memory are capped: the console keeps every message.
+            const LIMIT = 64 * 1024;
+            let dropped = 0;
             const fail = (what, detail) => {
                 error.hidden = false;
-                error.textContent += `${what}\n${detail ?? ""}\n\n`;
+                error.dataset.running = running ? "true" : "false";
+                const text = `${what}\n${detail ?? ""}\n\n`;
+                if (error.textContent.length + text.length > LIMIT) {
+                    dropped += 1;
+                    return;
+                }
+                error.textContent += dropped > 0 ? `(${dropped} earlier messages are in the console)\n\n${text}` : text;
+                dropped = 0;
             };
             window.addEventListener("error", (event) => fail(event.message, event.error?.stack));
             window.addEventListener("unhandledrejection", (event) =>
@@ -356,6 +377,11 @@
             try {
                 const { default: init } = await import("./rscode.js");
                 await init();
+                // `init()` returns once `main` has built the workbench and handed the window to the platform's
+                // frame loop, so two frames later the canvas has been painted and the overlay's job is done.
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                running = true;
+                error.dataset.running = "true";
             } catch (thrown) {
                 fail("the wasm module did not load", thrown?.stack ?? String(thrown));
             }
