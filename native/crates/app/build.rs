@@ -42,9 +42,15 @@ fn main() {
     }
 }
 
-/// The built-in extensions' `contributes.languages` and `contributes.grammars`, and every file those name, for the
+/// The built-in languages' `contributes.languages` and `contributes.grammars`, and every file those name, for the
 /// wasm build: a page has no extension folder to scan and no file system to read a grammar from, so
 /// `src/languages/web.rs` gets both as data at compile time, the way `web/theme.rs` gets the color theme's files.
+///
+/// Two extensions, not the fifty-three that contribute a language (`LANGUAGES`): the grammars are the seam where
+/// upstream's Oniguruma rules meet the dialect a browser can run (`crates/onig-wasm`), so a language whose rules that
+/// dialect cannot run opens in the default foreground and would be a promise this build cannot keep. Rust and Markdown
+/// are the ones `web/plan.md`'s N5 row checks by drawing them, and the two files are 110 KB of the 7.0 MB the whole
+/// set weighs compiled in. A third is one name in `LANGUAGES` the day a check draws it.
 ///
 /// What it writes into `OUT_DIR`:
 ///
@@ -66,6 +72,11 @@ fn emit_languages(vscode: &Path) {
     }
     // crates/exthost/src/scan.rs `REMOVED_BUILTINS` and `TEST_BUILTINS`: what a built-in scan leaves out.
     const SKIPPED: [&str; 9] = ["copilot", "github-authentication", "microsoft-authentication", "prompt-basics", "tunnel-forwarding", "vscode-api-tests", "vscode-colorize-tests", "vscode-colorize-perf-tests", "vscode-test-resolver"];
+    // The extensions this build carries, by folder: `extensions/rust` contributes `rust` and `source.rust`,
+    // `extensions/markdown-basics` contributes `markdown` and `text.html.markdown`. A language's folder is not its id
+    // (`markdown-basics`), which is why the folders are what is named. Upstream ships no TOML language
+    // (`extensions/*/package.json` `contributes.languages`), so a `.toml` file is Plain Text in VS Code 1.150 too.
+    const LANGUAGES: [&str; 2] = ["markdown-basics", "rust"];
     let extensions = vscode.join("extensions");
     println!("cargo::rerun-if-changed={}", extensions.display());
     let Ok(entries) = std::fs::read_dir(&extensions) else {
@@ -77,7 +88,7 @@ fn emit_languages(vscode: &Path) {
     let mut files = Vec::new();
     for folder in folders {
         let name = folder.file_name().unwrap().to_string_lossy().into_owned();
-        if SKIPPED.contains(&name.as_str()) {
+        if SKIPPED.contains(&name.as_str()) || !LANGUAGES.contains(&name.as_str()) {
             continue;
         }
         println!("cargo::rerun-if-changed={}", folder.join("package.json").display());
