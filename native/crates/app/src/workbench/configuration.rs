@@ -45,6 +45,19 @@ pub(crate) fn read_settings_file(path: &std::path::Path) -> Option<String> {
     files::fs::read(path).ok().and_then(|bytes| String::from_utf8(bytes).ok())
 }
 
+/// A settings layer's save through this port's own `std::fs` (`files::fs`), the writer half of `read_settings_file`:
+/// `write_file`'s folder and then the bytes, which a page answers from the folder it published. `write_user_data_file`
+/// writes a temporary file and renames it over the target (`enforceAtomicWriteFile`), which a page has nothing to do
+/// with: its write is one operation through the file service, and a rename there would be a write-then-remove of the
+/// same bytes.
+#[cfg(target_family = "wasm")]
+pub(crate) fn save_settings_file(path: &std::path::Path, content: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        files::fs::create_dir_all(parent)?;
+    }
+    files::fs::write(path, content)
+}
+
 /// A page's settings layers, read before the first frame. `std::fs` answers `Unsupported` on
 /// `wasm32-unknown-unknown`, so the `Settings::load` of `main.rs` reads no file at all and the folder's
 /// `.vscode/settings.json` was never asked for: the minimap, sticky scroll and `editor.fontSize` were the registry's
@@ -58,6 +71,7 @@ pub(crate) fn read_settings_file(path: &std::path::Path) -> Option<String> {
 pub(super) fn load_page_settings(settings: &std::sync::Arc<std::sync::Mutex<config::service::Settings>>, workspace: &config::workspace::Workspace) {
     let mut settings = settings.lock().unwrap();
     let user_files = config::service::UserFiles { settings: user_settings_file(settings.user_files().settings.clone()), ..settings.user_files().clone() };
+    settings.set_writer(save_settings_file);
     drop(settings.load_page(workspace.clone(), user_files, read_settings_file));
 }
 
