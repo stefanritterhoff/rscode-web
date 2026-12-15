@@ -207,6 +207,20 @@ impl Workbench {
     }
 
     /// `_doDispatch`: runs the command bound to the key and keeps the key from the focused element.
+    ///
+    /// "Keeps it from the focused element" is also what keeps it from the **browser**. `cx.stop_propagation()` clears
+    /// GPUI's `propagate_event`, `Window::dispatch_event` answers it as `DispatchEventResult::propagate`, and
+    /// `gpui_web`'s `register_key_down` (`crates/gpui_web/src/events.rs`) calls `preventDefault()` on the keydown
+    /// exactly when that answer is false - for a keystroke that inserted text, and otherwise for nothing else. So this
+    /// function is the whole of a browser's default: the keystrokes it stops are the keystrokes the browser does not
+    /// act on, and the ones it leaves propagating are the ones the browser keeps, which is upstream's
+    /// `shouldPreventDefault` in `abstractKeybindingService.ts` `_doDispatch`. `gpui_web` is a git dependency, so there
+    /// is no version of this in one place on the platform side: `finish_dispatch` is where the four cases of
+    /// `_doDispatch` are answered.
+    ///
+    /// The one keystroke upstream does not have a case for is a keybinding whose command does nothing in a page - the
+    /// `workbench.action.zoom*` family - which would claim the chord and give nothing back: `keybindings/web.json`
+    /// removes those rules from a page's table so the chord reaches the browser (`web/decisions.md`).
     pub(super) fn dispatch_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         if self.keybindings.hold_mode.is_some() {
             // A lone modifier keystroke is that modifier's key up (see below), and every key up ends hold mode.
@@ -314,6 +328,11 @@ impl Workbench {
 
     /// The end of `_doDispatch`: enters or continues multi-chord mode, runs the command found, or leaves multi-chord
     /// mode when nothing is bound to the sequence; false when the key does none of these.
+    ///
+    /// Every stop here is a `shouldPreventDefault = true` upstream, and every fall-through is a false one
+    /// (`dispatch_key`'s doc): `MoreChordsNeeded`, a command that ran and does not bubble, and the end of a chord
+    /// sequence are the browser's key no longer; a rule with an empty command and a key that matched nothing are the
+    /// browser's own, unless a chord sequence was in progress.
     fn finish_dispatch(&mut self, resolution: Resolution, chord: Chord, in_chord_mode: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match resolution {
             Resolution::MoreChordsNeeded => {

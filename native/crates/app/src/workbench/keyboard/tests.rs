@@ -292,3 +292,48 @@ fn a_single_modifier_chord_is_not_dispatched_while_an_ime_composition_is_in_prog
     assert_eq!(tap(gpui::Modifiers::shift(), cx, &calls), Vec::<String>::new());
     assert_eq!(tap(gpui::Modifiers::shift(), cx, &calls), Vec::<String>::new());
 }
+
+/// A key down through the window, as the platform delivers it: the answer is `DispatchEventResult::propagate`, which
+/// is `cx.propagate_event`, and that is what `gpui_web`'s `register_key_down` reads to decide `preventDefault()`. The
+/// commands the key ran come back with it.
+fn dispatch_key_event(key: &str, cx: &mut VisualTestContext, calls: &Calls) -> (bool, Vec<String>) {
+    let keystroke = crate::parse_keystroke(key).unwrap();
+    let propagate = cx.update(|window, cx| {
+        let event = gpui::PlatformInput::KeyDown(gpui::KeyDownEvent { keystroke, is_held: false, prefer_character_input: false });
+        window.dispatch_event(event, cx).propagate
+    });
+    cx.run_until_parked();
+    (propagate, calls.borrow_mut().drain(..).map(|(id, _)| id).collect())
+}
+
+/// `abstractKeybindingService.ts` `_doDispatch`'s `shouldPreventDefault`, which is the answer the browser gets: the
+/// command that ran keeps the browser's default away from the key, a chord that is still incomplete keeps it too, and
+/// a keybinding whose `when` is false or a key that matched nothing leaves the browser its default.
+#[gpui::test]
+fn the_browsers_default_is_prevented_where_upstream_prevents_it(cx: &mut TestAppContext) {
+    let (workbench, cx, calls) = workbench_with(
+        vec![
+            kb_item("ctrl+p", "quickOpen", None),
+            kb_item("ctrl+k ctrl+s", "keys", None),
+            kb_item("ctrl+d", "addSelectionToNextFindMatch", Some("searchViewletVisible")),
+        ],
+        cx,
+    );
+    cx.run_until_parked();
+    // ResultKind.KbFound, no `when`: the command runs and the browser keeps nothing - `Ctrl+P` is quick open, not print.
+    assert_eq!(dispatch_key_event("ctrl-p", cx, &calls), (false, vec!["quickOpen".to_string()]));
+    // ResultKind.MoreChordsNeeded: a second keystroke is coming, and the first is the workbench's too.
+    assert_eq!(dispatch_key_event("ctrl-k", cx, &calls), (false, vec![]));
+    assert_eq!(dispatch_key_event("ctrl-s", cx, &calls), (false, vec!["keys".to_string()]));
+    // ResultKind.NoMatchingKb because the only entry's `when` clause is false: the key is the browser's.
+    assert_eq!(dispatch_key_event("ctrl-d", cx, &calls), (true, vec![]));
+    // The same chord once its `when` holds is the workbench's.
+    set_context(&workbench, "searchViewletVisible", Some(true), cx);
+    assert_eq!(dispatch_key_event("ctrl-d", cx, &calls), (false, vec!["addSelectionToNextFindMatch".to_string()]));
+    set_context(&workbench, "searchViewletVisible", None, cx);
+    // ResultKind.NoMatchingKb on a key no rule names: no listener of the page stops it, so the browser's default runs.
+    assert_eq!(dispatch_key_event("ctrl-j", cx, &calls), (true, vec![]));
+    // And a key down that no workbench rule answers is not claimed by the port's text input either, because GPUI
+    // names a chord with a modifier (`gpui_web`'s `keystroke_inserts_text`).
+    assert_eq!(dispatch_key_event("ctrl-shift-f5", cx, &calls), (true, vec![]));
+}
