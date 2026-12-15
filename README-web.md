@@ -101,6 +101,11 @@ Read the three columns together: rscode's `no`s are product decisions (AI, sync,
 
 `web/status.md` holds the two numbers worth following: how many crates check for `wasm32-unknown-unknown`, and what the port's page weighs once built. It also carries a weighted capability table, and that one measures a page rather than the port - a hand-written workbench in the spike earned the same points - so its rows are the record of what the feasibility page established, cited by that page's module names, and re-earning one against `/app/` is a queue item in `web/plan.md` rather than a line to edit. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/plan.md` is where the work is chosen: a queue of browser facts with a named shape for each, and the order they are taken in.
 
+**Startup measures itself.** Every load writes one line to the console and one object on `globalThis.rscode.metrics`:
+`readyMs`, split into `folderMs` (reading the folder), `moduleMs` (fetching, compiling and instantiating the module)
+and `mainMs` (the workbench's own first paint), plus what the module cost on the wire from the resource timeline.
+Which of the three dominates tells you which thing to work on, and no external service can see inside a canvas.
+
 ## Build it
 
 `web/tools/build-app.sh` builds `native/crates/app` for `wasm32-unknown-unknown`, runs `wasm-bindgen` and writes `web/app/dist`, printing the raw and gzip size of the served module beside the 15 MB budget. It sets `CARGO_PROFILE_RELEASE_OPT_LEVEL=z` in the environment, because the workspace's release profile is tuned for the desktop's speed. It wants Rust 1.100.0, the target installed for that toolchain, and a `wasm-bindgen` CLI whose version matches the `wasm-bindgen` crate `native/Cargo.lock` pins.
