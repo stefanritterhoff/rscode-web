@@ -10,7 +10,7 @@ use gpui::{Bounds, Context, FocusHandle, HighlightStyle, Keystroke, Modifiers, P
 use serde_json::Value;
 
 use super::{custom_menu_actions, menubar_visibility};
-use crate::keybindings::{OS, Os};
+use crate::keybindings::{Os, os};
 use crate::menus::{MenuAction, MenuId, menu_actions};
 use crate::workbench::Workbench;
 
@@ -122,7 +122,7 @@ impl Workbench {
 
     /// The main window's custom menu bar takes the keys, off macOS; `compact` (its overflow button) and `hidden` not.
     fn menubar_takes_keys(&self, window: &Window) -> bool {
-        OS != Os::Macintosh && self.auxiliary_part_of_window(window).is_none() && !matches!(menubar_visibility(&self.setting("window.menuBarVisibility")), "compact" | "hidden")
+        os() != Os::Macintosh && self.auxiliary_part_of_window(window).is_none() && !matches!(menubar_visibility(&self.setting("window.menuBarVisibility")), "compact" | "hidden")
     }
 
     /// `shouldAltKeyFocus`.

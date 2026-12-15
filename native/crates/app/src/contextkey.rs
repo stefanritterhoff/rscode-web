@@ -33,10 +33,10 @@ impl Context for HashMap<String, Value> {
 }
 
 fn constant(key: &str) -> Option<bool> {
-    constant_in(crate::keybindings::OS, key)
+    constant_in(crate::keybindings::os(), key)
 }
 
-/// `CONSTANT_VALUES` on the native build for `os`.
+/// `CONSTANT_VALUES` for `os`, the build's own: the compile-time constant on a host, the browser's in a page.
 fn constant_in(os: Os, key: &str) -> Option<bool> {
     match key {
         "true" => Some(true),

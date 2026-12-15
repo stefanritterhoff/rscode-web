@@ -339,7 +339,7 @@ use serde_json::Value;
 
 use crate::commands::Commands;
 use crate::contextkey;
-use crate::keybindings::{OS, Os};
+use crate::keybindings::{Os, os};
 use crate::menus::MenuId;
 use crate::editor::EditorGroup;
 use crate::explorer::FileTree;
@@ -842,6 +842,9 @@ impl Render for Workbench {
 
 impl Workbench {
     pub fn new(theme: Theme, app_root: PathBuf, workspace: Option<Workspace>, languages: Languages, settings: Arc<Mutex<Settings>>, host: HostSync, cx: &mut Context<Self>) -> Self {
+        // The OS the workbench follows, before anything asks: the platform's answer in a page, a no-op on a host,
+        // where it is compiled in (`keybindings::os`, `web/plan.md` N10).
+        crate::keybindings::init_os(cx.platform_info());
         let accessibility = accessibility::AccessibilityState::new(&app_root, cx);
         let mut workbench = Workbench {
             theme,
@@ -1490,7 +1493,7 @@ impl Workbench {
         match (command_center_visible, is_tahoe_or_newer()) {
             (true, _) => 35.,
             // titlebarPart.ts `minimumHeight`.
-            (false, _) if OS == Os::Windows || cfg!(target_os = "linux") => 30.,
+            (false, _) if os() == Os::Windows || cfg!(target_os = "linux") => 30.,
             (false, true) => 32.,
             (false, false) => 28.,
         }
@@ -1585,7 +1588,7 @@ impl Workbench {
         // On macOS a right-click or a Cmd+click on the title shows the title's own menu (titlebarPart.ts).
         let title = title
             // Windows hit-tests the drag area before any listener runs: the command center blocks it.
-            .when(OS == Os::Windows && command_center_visible, |title| title.occlude())
+            .when(os() == Os::Windows && command_center_visible, |title| title.occlude())
             .on_mouse_down(MouseButton::Right, cx.listener(|workbench, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 workbench.show_title_bar_context_menu(MenuId::TitleBarTitleContext, event.position, window, cx);
@@ -1699,11 +1702,11 @@ impl Workbench {
             .absolute()
             .top(px(7.5 - lift))
             // On Windows and in a frameless Linux window the toolbar ends at the window controls.
-            .right(px(if OS == Os::Windows || linux_controls { 138. + 12. } else { 12. }))
+            .right(px(if os() == Os::Windows || linux_controls { 138. + 12. } else { 12. }))
             .opacity(opacity)
             .flex()
             .gap(px(4.))
-            .when(OS == Os::Windows, |right| right.occlude())
+            .when(os() == Os::Windows, |right| right.occlude())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!compact, |right| right.children(self.update_title_bar_entry(update_bar, !auxiliary, cx)))
             .child(title_bar_toolbar(actions_bar, div().flex().gap(px(4.)).children(actions), cx));
@@ -1719,10 +1722,10 @@ impl Workbench {
             .child(center)
             .child(right)
             // titlebarPart.ts `createContentArea` off macOS: the app icon and the custom menu bar (`title_bar_left`).
-            .when(OS != Os::Macintosh, |bar| bar.child(self.title_bar_left(auxiliary, foreground, window, cx).absolute().left_0().top_0().h_full().opacity(opacity)))
+            .when(os() != Os::Macintosh, |bar| bar.child(self.title_bar_left(auxiliary, foreground, window, cx).absolute().left_0().top_0().h_full().opacity(opacity)))
             // titlebarPart.ts on Windows: the window controls at the right, and the rest of the bar Windows' caption,
             // which moves, snaps and maximizes the window.
-            .when(OS == Os::Windows, |bar| {
+            .when(os() == Os::Windows, |bar| {
                 bar.window_control_area(gpui::WindowControlArea::Drag)
                     .child(div().absolute().right_0().top_0().h_full().child(self.window_controls(foreground, background, window, cx)))
             })

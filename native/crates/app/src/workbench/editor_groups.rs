@@ -1168,7 +1168,7 @@ impl Workbench {
     /// editorDropTarget.ts `dropIntoPromptElement` over the whole group's overlay, as 1.148's dnd.css
     /// `.drop-overlay-label`: body1 type, 4px by 8px padding, the small radius and the `dropIntoPrompt` colors.
     fn drop_into_prompt(&self) -> Div {
-        let key = if matches!(crate::keybindings::OS, crate::keybindings::Os::Macintosh) { "⇧" } else { "Shift" };
+        let key = if matches!(crate::keybindings::os(), crate::keybindings::Os::Macintosh) { "⇧" } else { "Shift" };
         // dnd.css `.drop-overlay-label i`: the key as a keybinding.
         let key = div().px(px(8.)).mx(px(1.)).border_1().border_color(gpui::hsla(0., 0., 0.8, 0.4)).rounded(px(5.)).bg(gpui::rgba(0xffffff0d)).child(key);
         div()

@@ -277,7 +277,7 @@ fn commands_table(contributes: &Value) -> FeatureData {
     for rule in keybindings {
         // menusExtensionPoint.ts `resolveKeybinding`: `resolveUserBinding(win, linux or mac ?? key)[0]`; a key that
         // does not parse resolves to nothing.
-        let platform_key = match crate::keybindings::OS {
+        let platform_key = match crate::keybindings::os() {
             crate::keybindings::Os::Macintosh => "mac",
             crate::keybindings::Os::Windows => "win",
             crate::keybindings::Os::Linux => "linux",

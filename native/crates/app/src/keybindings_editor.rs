@@ -110,7 +110,7 @@ pub struct Model {
 
 impl Default for Model {
     fn default() -> Model {
-        Model { rows: Vec::new(), rows_by_precedence: Vec::new(), os: keybindings::OS }
+        Model { rows: Vec::new(), rows_by_precedence: Vec::new(), os: keybindings::os() }
     }
 }
 
