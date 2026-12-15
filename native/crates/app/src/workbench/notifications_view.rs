@@ -3,7 +3,8 @@
 //! of notificationsCommands.ts, over the model of notifications.rs.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use futures::channel::oneshot;
 use gpui::{

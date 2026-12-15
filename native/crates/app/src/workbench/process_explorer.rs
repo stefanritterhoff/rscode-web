@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, FocusHandle, FontWeight, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Render, Role,

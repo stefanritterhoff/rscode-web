@@ -2,7 +2,8 @@
 //! folds by the extension `FoldingRangeProvider`s registered for it (`editor.defaultFoldingRangeProvider` picks
 //! one extension), else by its indentation and markers.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use config::configuration::Overrides;
 use gpui::{AppContext, Context};

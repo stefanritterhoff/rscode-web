@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use exthost::extension_management::{UserExtensions, WindowExtensions};
 use exthost::frame::{Frame, FrameReader, FrameType, encode_frame};

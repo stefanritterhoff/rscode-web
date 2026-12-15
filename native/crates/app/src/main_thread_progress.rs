@@ -1,7 +1,8 @@
 //! The main-thread side of `window.withProgress`: workbench/api/browser/mainThreadProgress.ts with the notification
 //! and window locations of workbench/services/progress/browser/progressService.ts.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use futures::channel::oneshot;
 use gpui::{Context, Window};

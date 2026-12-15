@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use gpui::{Animation, AnimationExt, AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement, Styled, Transformation, Window, div, percentage, prelude::FluentBuilder, px, relative, svg};
 use serde_json::Value;

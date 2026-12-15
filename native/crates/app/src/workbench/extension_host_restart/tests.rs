@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use exthost::proposed_api::{Environment, ProposedApi};
 use exthost::scan::{ScannedExtension, scan_extension};

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use crate::clock::Instant;
 
 use config::registry::Registry;
 use config::service::Settings;

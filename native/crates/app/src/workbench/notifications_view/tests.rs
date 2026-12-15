@@ -154,7 +154,8 @@ fn window_progress_is_a_silent_notification_shown_in_the_status_bar(cx: &mut Tes
 #[test]
 fn the_purge_timeout_runs_in_the_background_and_waits_for_focus_only_once_it_ends() {
     use super::{PurgeTimer, next_purge_timer};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+use crate::clock::Instant;
     let timeout = Duration::from_secs(10);
     let shown = Instant::now();
     let running = PurgeTimer::Running(shown + timeout);

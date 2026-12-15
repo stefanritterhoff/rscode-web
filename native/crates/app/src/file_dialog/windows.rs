@@ -139,7 +139,7 @@ mod tests {
             run(&dialog, None)
         });
         let window = crate::dialog::wait_for_dialog(&title);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(20);
         let mut label = [0u16; 64];
         // The dialog fills its controls after it is created: OK gets its label, then takes IDOK, a little later.
         let length = loop {
@@ -148,11 +148,11 @@ mod tests {
             if length > 0 {
                 break length;
             }
-            assert!(std::time::Instant::now() < deadline, "no OK label in {title}");
+            assert!(crate::clock::Instant::now() < deadline, "no OK label in {title}");
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
         while !shown.is_finished() {
-            assert!(std::time::Instant::now() < deadline, "{title} stays open");
+            assert!(crate::clock::Instant::now() < deadline, "{title} stays open");
             // SAFETY: a posted message, also to a window closed meanwhile.
             let _ = unsafe { PostMessageW(Some(window), WM_COMMAND, WPARAM(IDOK.0 as usize), LPARAM(0)) };
             std::thread::sleep(std::time::Duration::from_millis(200));

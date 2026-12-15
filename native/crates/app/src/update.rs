@@ -38,7 +38,7 @@ pub enum State {
     /// An update found on a metered connection, downloaded when asked or once the connection is not metered.
     AvailableForDownload { update: Update },
     /// `started_at` is `startTime`, for the tooltip's speed and time remaining.
-    Downloading { update: Update, explicit: bool, downloaded_bytes: u64, total_bytes: Option<u64>, started_at: std::time::Instant },
+    Downloading { update: Update, explicit: bool, downloaded_bytes: u64, total_bytes: Option<u64>, started_at: crate::clock::Instant },
     Downloaded { update: Update },
     /// `app` is the verified bundle in the staging folder, on Windows the verified setup.
     Ready { update: Update, app: PathBuf },
@@ -435,7 +435,7 @@ impl UpdateService {
 
     fn download(&mut self, update: Update, explicit: bool, cx: &mut Context<Self>) {
         let Ok(config) = self.config.clone() else { return };
-        self.set_state(State::Downloading { update: update.clone(), explicit, downloaded_bytes: 0, total_bytes: None, started_at: std::time::Instant::now() }, cx);
+        self.set_state(State::Downloading { update: update.clone(), explicit, downloaded_bytes: 0, total_bytes: None, started_at: crate::clock::Instant::now() }, cx);
         cx.spawn(async move |this, cx| {
             // App Nap throttles a background app's timers and the processes it starts; the download and its
             // verification must not wait for the window to come to front.

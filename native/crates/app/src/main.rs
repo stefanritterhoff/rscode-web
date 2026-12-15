@@ -118,6 +118,7 @@ mod main_thread_quick_open;
 mod main_thread_status_bar;
 mod markdown;
 mod mime;
+mod clock;
 mod terminal_text;
 #[cfg(not(target_family = "wasm"))]
 mod ansi;
@@ -881,7 +882,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                     .detach();
                 }
                 perf::mark("code/didStartWorkbench");
-                workbench.restored_at = Some(std::time::Instant::now());
+                workbench.restored_at = Some(crate::clock::Instant::now());
                 workbench
             })
         })?

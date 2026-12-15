@@ -355,7 +355,7 @@ impl Workbench {
             let Some(grammar) = workbench.languages.grammars.grammar(language) else {
                 return Outcome::error(format!("Cannot resolve tokenizer for language {language}"));
             };
-            let started = std::time::Instant::now();
+            let started = crate::clock::Instant::now();
             let mut state = None;
             for line in lines {
                 if let Ok((_, next)) = grammar.tokenize_line(line, state.as_ref()) {
@@ -391,7 +391,7 @@ impl Workbench {
         });
         self.commands.register("editor.action.forceRetokenize", |workbench, _, _, cx| {
             let Some(editor) = workbench.editors.active_mut() else { return Outcome::done() };
-            let started = std::time::Instant::now();
+            let started = crate::clock::Instant::now();
             let mut document = editor.document_mut();
             let document = &mut *document;
             document.tokens.force_retokenize(&document.lines);

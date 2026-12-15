@@ -199,7 +199,7 @@ impl Workbench {
         }
         let origin = grid::grid_origin(*pane, instance) - pane.origin;
         let color = self.color("focusBorder");
-        let outlined = std::time::Instant::now() < highlight.outline_until;
+        let outlined = crate::clock::Instant::now() < highlight.outline_until;
         let element = gpui::div()
             .absolute()
             .left(origin.x - px(20.))

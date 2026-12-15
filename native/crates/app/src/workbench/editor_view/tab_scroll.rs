@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
+use crate::clock::Instant;
 
 use gpui::{Context, Div, MouseButton, MouseDownEvent, ScrollDelta, ScrollHandle, ScrollEvent, Window, canvas, div, point, prelude::*, px};
 

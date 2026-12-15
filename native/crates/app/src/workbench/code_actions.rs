@@ -6,7 +6,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use futures::channel::oneshot;
 use gpui::{AnyElement, AnyWindowHandle, Bounds, Context, Div, MouseButton, MouseDownEvent, Task, Window, div, point, prelude::*, px};

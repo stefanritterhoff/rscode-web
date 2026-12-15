@@ -2,7 +2,7 @@
 //! mainThreadEditor.ts. `main_thread_commands.rs::route` names them; they arrive through `main_thread.rs`.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use crate::clock::Instant;
 
 use config::configuration::Overrides;
 use config::indentation::creation_options;

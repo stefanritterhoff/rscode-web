@@ -375,7 +375,7 @@ pub struct Workbench {
     /// `--wait` of command lines that opened files here, until their editors close.
     wait_files: Vec<command_line::WaitFiles>,
     /// When the window finished restoring (`LifecyclePhase.Restored`).
-    pub restored_at: Option<std::time::Instant>,
+    pub restored_at: Option<crate::clock::Instant>,
     /// The blockers `can_restart_unattended` logged last.
     unattended_restart_logged: String,
     /// The group and path of each editor `release_closed_wait_files` saw last, to tell a close from a move.
@@ -599,7 +599,7 @@ pub struct Workbench {
     /// The custom menu bar's focus state.
     menubar_focus: menubar::MenubarFocus,
     /// `BoundModelReferenceCollection`'s timeout: the next host reference to expire, and the task that releases it.
-    host_model_release: Option<(std::time::Instant, Task<()>)>,
+    host_model_release: Option<(crate::clock::Instant, Task<()>)>,
     /// StorageScope.PROFILE of the current profile, shared with the extension host's MainThreadStorage.
     pub(crate) profile_storage: Arc<Mutex<Storage>>,
     /// StorageScope.APPLICATION: the default profile's storage, the same as `profile_storage` in that profile.

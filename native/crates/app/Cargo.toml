@@ -15,6 +15,7 @@ workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+web-time.workspace = true
 color_theme = { path = "../color_theme" }
 config = { path = "../config" }
 diff = { path = "../diff" }

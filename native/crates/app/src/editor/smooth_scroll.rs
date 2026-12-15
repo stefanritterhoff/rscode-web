@@ -1,7 +1,8 @@
 //! Smooth scrolling animation, as scrollable.ts `SmoothScrollingOperation` runs it. Plain data: the
 //! caller passes `Instant`s in and applies the returned scroll position.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SmoothScroll {

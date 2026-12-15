@@ -123,7 +123,7 @@ fn file_results_over_the_limit_are_the_best_of_a_full_sort() {
 #[ignore]
 fn quick_open_keystroke_time() {
     let files = large_workspace(100_000);
-    let start = std::time::Instant::now();
+    let start = crate::clock::Instant::now();
     let filters = ["c", "co", "con", "cont", "contr", "file12"];
     for filter in filters {
         file_search_results(&files, &prepare_query(filter));

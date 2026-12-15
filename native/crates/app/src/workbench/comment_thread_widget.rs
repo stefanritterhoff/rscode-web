@@ -65,7 +65,7 @@ pub(super) struct Reply {
     /// a file dialog, without it collapsing (#350755).
     pub running_actions: usize,
     /// `_isRunningFormAction` (#350396): when an action of the form started running; the form takes no other input.
-    pub busy: Option<std::time::Instant>,
+    pub busy: Option<crate::clock::Instant>,
     /// The busy form's progress bar shows, `FORM_ACTION_PROGRESS_DELAY` after the action started.
     pub progress_shown: bool,
 }

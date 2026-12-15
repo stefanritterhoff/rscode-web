@@ -1078,7 +1078,8 @@ mod tests {
         use exthost::scan::scan_builtin_extensions;
         use exthost::session::{Session, SessionPaths, init_data, workspace_data};
         use exthost::{ExtensionHost, HostOptions, Runtime};
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+use crate::clock::Instant;
 
         let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
         let folder = std::env::temp_dir().join(format!("code-gpui-live-{}", std::process::id()));

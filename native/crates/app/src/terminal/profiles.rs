@@ -172,7 +172,8 @@ pub fn wsl_distros() -> Vec<String> {
 fn list_wsl_distros() -> Vec<String> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+use crate::clock::Instant;
     // terminalProfiles.ts `allowWslDiscovery`: the `-d` the profiles launch with came with build 19041.
     let version = windows_registry::LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
     let build = version.and_then(|key| key.get_string("CurrentBuildNumber")).ok().and_then(|build| build.parse::<u32>().ok());

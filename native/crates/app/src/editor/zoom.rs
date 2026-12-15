@@ -1,7 +1,8 @@
 //! editorZoom.ts and mouseHandler.ts `_setupMouseWheelZoomListener`: one zoom level for every editor, from -5
 //! to 20, each level adding 10% to the font size and line height (fontInfo.ts).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 #[derive(Default)]
 pub struct EditorZoom {

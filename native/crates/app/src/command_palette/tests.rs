@@ -306,7 +306,7 @@ fn command_palette_keystroke_time() {
     let history = CommandsHistory::new(DEFAULT_HISTORY_LENGTH);
     let mut tf_idf = CommandsTfIdf::default();
     let query = "toggle word wrap";
-    let start = std::time::Instant::now();
+    let start = crate::clock::Instant::now();
     for end in 1..=query.len() {
         command_picks(&commands, &query[..end], &history, &mut tf_idf);
     }

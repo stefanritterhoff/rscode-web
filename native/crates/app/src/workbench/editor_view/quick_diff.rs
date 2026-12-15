@@ -594,7 +594,7 @@ impl Workbench {
         }
         let left = metrics.glyph_margin_width() + metrics.line_numbers_width + 5.;
         // dirtydiffDecorator.css: `.margin:hover` shows the glyphs with the fold controls' 0.5s opacity fade.
-        let opacity = if self.setting("scm.diffDecorationsGutterVisibility") == json!("hover") { self.fold_controls.opacity(std::time::Instant::now()) } else { 1. };
+        let opacity = if self.setting("scm.diffDecorationsGutterVisibility") == json!("hover") { self.fold_controls.opacity(crate::clock::Instant::now()) } else { 1. };
         let action = self.setting("scm.diffDecorationsGutterAction") != json!("none");
         let key = (editor.model_id, index);
         // quickDiffWidget.ts: the hovered glyph's `:before` grows from 0 to 6px wide, `left` from -2px to -6px, 80ms linear.

@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use ghostty_vt::{Column, Line, Point};
 
@@ -261,12 +262,12 @@ fn clear_keeps_the_cursor_line_as_the_first_line() {
 fn a_ctrl_d_exit_shows_no_exit_alert() {
     let launch = ShellLaunchConfig { executable: "/bin/cat".into(), cwd: std::env::temp_dir(), ..Default::default() };
     let (mut instance, _receiver) = TerminalInstance::new(1, launch, 20, 3, Config { scrolling_history: 100, ..Config::default() });
-    instance.launched = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    instance.launched = crate::clock::Instant::now() - std::time::Duration::from_secs(1);
     instance.input("a");
     assert_eq!((instance.shows_exit_alert(true), instance.shows_exit_alert(false)), (true, false));
     instance.input("\x04");
     assert!(!instance.shows_exit_alert(true), "Ctrl+D ended the process");
-    instance.launched = std::time::Instant::now();
+    instance.launched = crate::clock::Instant::now();
     assert!(instance.shows_exit_alert(false), "a failed launch always alerts");
 }
 
@@ -275,7 +276,7 @@ fn exit_messages_follow_parse_exit_result() {
     let launch = ShellLaunchConfig { executable: "/bin/zsh".into(), args: vec!["-l".into(), "-i".into()], cwd: std::env::temp_dir(), ..Default::default() };
     let (mut instance, _receiver) = TerminalInstance::new(1, launch, 20, 3, Config { scrolling_history: 100, ..Config::default() });
     // A loaded `cargo test` can take longer than ERROR_LAUNCH_THRESHOLD to spawn the login shell.
-    instance.launched = std::time::Instant::now();
+    instance.launched = crate::clock::Instant::now();
     assert_eq!(instance.exit_message(0), None);
     assert_eq!(instance.exit_message(1).as_deref(), Some("The terminal process \"/bin/zsh '-l', '-i'\" failed to launch (exit code: 1)."));
     instance.kill();

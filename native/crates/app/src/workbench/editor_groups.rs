@@ -139,7 +139,7 @@ pub(super) struct EditorGroups {
     /// Each group's tab widths as laid out, for wrapping its tabs.
     pub(super) tab_wraps: std::cell::RefCell<HashMap<u32, super::editor_view::tab_wrap::TabWrap>>,
     /// multiEditorTabsControl.ts `lastMouseWheelEventTime`.
-    pub(super) last_tab_wheel: Cell<Option<std::time::Instant>>,
+    pub(super) last_tab_wheel: Cell<Option<crate::clock::Instant>>,
     /// The group whose title `...` opened the context menu: its button keeps `.monaco-dropdown.active` while it shows.
     pub(super) title_menu_group: Option<u32>,
     /// modalEditorPart.ts `previousMainWindowActiveElement`: the focus before the modal part opened, back when it closes.
@@ -1194,7 +1194,7 @@ impl Workbench {
             }
             return None;
         };
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         let animate = !self.is_motion_reduced();
         let mut transition = match shown.take() {
             Some((shown_key, transition)) if shown_key == key => transition,

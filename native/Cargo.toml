@@ -44,6 +44,10 @@ gpui_platform = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91c
 # Benchmarks: Criterion with gpui-fast's metrics (.agents/skills/gpui-bench), never with a test-support feature.
 bench_metrics = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd" }
 criterion = "0.8.2"
+# The clock GPUI's executor reads (`scheduler::Instant` is `web_time::Instant`): `std::time::Instant` is not
+# implemented on `wasm32-unknown-unknown`, and `web-time` is `std::time` everywhere else, so one name works
+# for both (`crates/app/src/clock.rs`).
+web-time = "1.1.0"
 
 # The GPUI crates the port changes, copied from that commit (vendor/README.md); every gpui-fast crate uses them.
 [patch."https://github.com/longbridge/gpui-fast"]

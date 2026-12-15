@@ -30,7 +30,8 @@ pub mod skip_shell;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::clock::Instant;
 
 use base64::Engine;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};

@@ -262,6 +262,7 @@ dependencies = [
  "treesitter",
  "ttf-parser",
  "url",
+ "web-time",
  "webkit2gtk",
  "webview2-com",
  "windows 0.61.3",
