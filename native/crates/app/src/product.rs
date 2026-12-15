@@ -15,8 +15,17 @@ pub const BUNDLED_APP: &str = "Contents/Resources/app";
 pub const BUNDLED_APP: &str = "resources/app";
 
 /// Whether `app_root` is a packaged app's, not the VS Code tree a checkout run reads.
+#[cfg(not(target_family = "wasm"))]
 pub fn is_bundled(app_root: &Path) -> bool {
     app_root.ends_with(BUNDLED_APP)
+}
+
+/// A page is never inside a packaged app: it is served from the network, and what it reads arrives as
+/// a wasm module and a folder it opened (`web/port-plan.md`). There is no bundle path to compare
+/// against, which is why `BUNDLED_APP` has no wasm arm.
+#[cfg(target_family = "wasm")]
+pub fn is_bundled(_: &Path) -> bool {
+    false
 }
 
 static PRODUCT: OnceLock<Value> = OnceLock::new();

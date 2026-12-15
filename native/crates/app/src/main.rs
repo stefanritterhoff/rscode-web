@@ -51,7 +51,6 @@ mod editor;
 mod editor_grid;
 #[cfg(not(target_family = "wasm"))]
 mod navigation;
-#[cfg(not(target_family = "wasm"))]
 mod editor_history;
 #[cfg(not(target_family = "wasm"))]
 mod explorer;
@@ -145,19 +144,16 @@ mod power;
 // The process explorer (milestone 19 handoff) is its first caller; until then only its tests build it.
 #[cfg(not(target_family = "wasm"))]
 mod ps;
-#[cfg(not(target_family = "wasm"))]
 mod product;
 #[cfg(not(target_family = "wasm"))]
 mod update;
 #[cfg(not(target_family = "wasm"))]
 mod profile_template;
-#[cfg(not(target_family = "wasm"))]
 mod timer;
 #[cfg(not(target_family = "wasm"))]
 mod walkthroughs;
 #[cfg(not(target_family = "wasm"))]
 mod policy;
-#[cfg(not(target_family = "wasm"))]
 mod quick_input;
 #[cfg(not(target_family = "wasm"))]
 mod recently_opened;
@@ -205,7 +201,6 @@ mod tf_idf;
 #[cfg(not(target_family = "wasm"))]
 mod theme;
 mod timeline;
-#[cfg(not(target_family = "wasm"))]
 mod trusted_domains;
 #[cfg(not(target_family = "wasm"))]
 mod undo_redo;
