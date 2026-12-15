@@ -23,8 +23,10 @@
 //! `registerDirectoryHandle`/`registerFileHandle` does. Every call finds the root that holds its resource, which is
 //! why a pick needs neither a reload nor a second provider - `files::fs` already asked this module for every path.
 //!
-//! One export goes the other way: the page answers a pick with `crate::file_dialog::page_answer`, the single
-//! function the coordinator exports from the module (`web/app/index.html` calls it `rscode_open_dialog`).
+//! One export goes the other way: the page answers a pick with `rscode_open_dialog`, the single function this
+//! module exports, which registers the roots and resolves the dialog that asked (`wait_for_pick`). It lives here
+//! because this is the seam the page owns and the only crate on the path that depends on `wasm-bindgen`: `app` does
+//! not, so an export from `main.rs` would have needed a coordinator change to `crates/app/Cargo.toml`.
 //!
 //! Nothing here is `unsafe` in the sense `docs/memory-safety.md` means: the one `unsafe extern` block is
 //! edition 2024's spelling for *every* foreign declaration, and it declares no pointer, no `Send`/`Sync`
@@ -402,8 +404,55 @@ pub fn dialogs() -> bool {
 /// `showOpenDialog`'s picker: the page shows the browser's own, for `files` or for `folders`
 /// (`showOpenFilePicker`/`showDirectoryPicker`), and calls `rscode_open_dialog` with the roots it registered when
 /// the user settles it. Answers whether a picker started: `false` where the page has none, or no dialog seam.
+///
+/// The answer itself goes to `wait_for_pick`'s function, because the only party that can answer a dialog is the
+/// dialog service and it is the app's; the roots are this module's, and they land here (`rscode_open_dialog`).
 pub fn open_dialog(files: bool, folders: bool, multiple: bool) -> bool {
     page_open_dialog(files, folders, multiple).unwrap_or(0) != 0
+}
+
+thread_local! {
+    /// The dialog waiting on a picker: what `rscode_open_dialog` resolves, once, with the paths it registered.
+    static WAITING: RefCell<Option<Box<dyn FnOnce(Vec<PathBuf>)>>> = const { RefCell::new(None) };
+}
+
+/// Arms the answer to the picker `open_dialog` is about to show: `answer` takes the paths the page registered, and
+/// none when the user cancelled. Answers `false` when a picker is already showing, which is upstream's
+/// `FileDialogLock` - the request it belongs to answers nothing rather than stacking a second picker on the first.
+pub fn wait_for_pick(answer: Box<dyn FnOnce(Vec<PathBuf>)>) -> bool {
+    WAITING.with(|waiting| {
+        let mut waiting = waiting.borrow_mut();
+        if waiting.is_some() {
+            // The dialog already showing keeps its place: the new request answers nothing, as `FileDialogLock` does.
+            return false;
+        }
+        *waiting = Some(answer);
+        true
+    })
+}
+
+/// Drops the answer waiting on a picker that will not show, so the next dialog is not turned away by a pick that
+/// never started: what `open_dialog` answering `false` leaves behind.
+pub fn forget_pick() {
+    WAITING.with(|waiting| waiting.borrow_mut().take());
+}
+
+/// The page's answer to the picker it was asked for: the roots it has already walked or read, shaped as `register`
+/// takes them, or `""` for a cancelled pick. The one function this module exports for the page
+/// (`web/app/index.html` imports it as `rscode_open_dialog`), because it is the one place a page's answer and this
+/// cache's ownership of the handle meet: upstream's `registerDirectoryHandle`/`registerFileHandle` returning the
+/// URI the dialog resolves with.
+#[wasm_bindgen]
+pub fn rscode_open_dialog(answer: &str) {
+    let Some(resolve) = WAITING.with(|waiting| waiting.borrow_mut().take()) else { return };
+    let paths = match answer.is_empty() {
+        true => Vec::new(),
+        false => register(answer).unwrap_or_else(|error| {
+            eprintln!("[DialogMainService]: the page's answer to a pick did not parse: {error}");
+            Vec::new()
+        }),
+    };
+    resolve(paths);
 }
 
 /// The tree the page published at boot, or `None` when it opened nothing: the window's workspace root on the page
