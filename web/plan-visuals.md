@@ -5,6 +5,8 @@ either landed or in flight. This is what is left, ordered by what a screenshot s
 what RSCode already implements for each - the native port is the reuse target, as it was for
 menus (2,140 lines of model with no OS coupling) and for the theme engine.
 
+Behaviour - what a click, a keystroke or a window size does - has its own note, `web/plan-behaviour.md`.
+
 Costs are the coordinator's estimate for one agent with a probe: S is an afternoon, M is a day or
 two, L is a week of agent time. Every item ends the same way: a probe that fails before the change,
 pixels asserted rather than intent described.
