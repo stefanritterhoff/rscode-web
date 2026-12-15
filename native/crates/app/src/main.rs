@@ -15,9 +15,7 @@ mod argv;
 mod cli;
 #[cfg(not(target_family = "wasm"))]
 mod cli_process;
-#[cfg(not(target_family = "wasm"))]
 mod backups;
-#[cfg(not(target_family = "wasm"))]
 mod brackets;
 mod bulk_edit_preview;
 #[cfg(not(target_family = "wasm"))]
@@ -28,30 +26,21 @@ mod codicons;
 mod corner_lab;
 #[cfg(test)]
 mod retained_check;
-#[cfg(not(target_family = "wasm"))]
 mod command_palette;
-#[cfg(not(target_family = "wasm"))]
 mod commands;
 mod custom_tree;
 mod decorations;
 mod contextkey;
 #[cfg(not(target_family = "wasm"))]
 mod debug;
-#[cfg(not(target_family = "wasm"))]
 mod default_settings;
-#[cfg(not(target_family = "wasm"))]
 mod diff_editor;
-#[cfg(not(target_family = "wasm"))]
 mod dialog;
-#[cfg(not(target_family = "wasm"))]
 mod file_dialog;
-#[cfg(not(target_family = "wasm"))]
 mod editor;
 mod editor_grid;
-#[cfg(not(target_family = "wasm"))]
 mod navigation;
 mod editor_history;
-#[cfg(not(target_family = "wasm"))]
 mod explorer;
 #[cfg(not(target_family = "wasm"))]
 mod extension_enablement;
@@ -70,15 +59,12 @@ mod product_icons;
 mod filters;
 mod history;
 mod fuzzy_scorer;
-#[cfg(not(target_family = "wasm"))]
 mod hierarchy_model;
 #[cfg(not(target_family = "wasm"))]
 mod host_sync;
 mod input_box;
-#[cfg(not(target_family = "wasm"))]
 mod keybinding_editing;
 mod keybindings;
-#[cfg(not(target_family = "wasm"))]
 mod keybindings_editor;
 mod keyboard_layout;
 #[cfg(target_family = "wasm")]
@@ -90,7 +76,6 @@ mod keyboard_mapper;
 mod system_wide_keybindings;
 mod language_feature_debounce;
 mod language_features;
-#[cfg(not(target_family = "wasm"))]
 mod languages;
 #[cfg(not(target_family = "wasm"))]
 mod launch;
@@ -98,7 +83,6 @@ mod launch;
 mod diagnostics;
 mod list_tree;
 mod link_computer;
-#[cfg(not(target_family = "wasm"))]
 mod local_history;
 #[cfg(not(target_family = "wasm"))]
 mod main_thread;
@@ -112,35 +96,28 @@ mod main_thread_errors;
 mod main_thread_message;
 #[cfg(not(target_family = "wasm"))]
 mod main_thread_output;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_progress;
 #[cfg(not(target_family = "wasm"))]
 mod main_thread_quick_open;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_status_bar;
 mod markdown;
 mod markers;
 mod markers_filter;
 #[cfg(not(target_family = "wasm"))]
 mod menus;
-#[cfg(not(target_family = "wasm"))]
 mod merge_editor;
-#[cfg(not(target_family = "wasm"))]
 mod multi_diff_editor;
 mod nls;
 mod outline_model;
-#[cfg(not(target_family = "wasm"))]
 mod metered_connection;
 #[cfg(not(target_family = "wasm"))]
 mod notebook;
 mod notifications;
-#[cfg(not(target_family = "wasm"))]
 mod output;
 mod perf;
 #[cfg(not(target_family = "wasm"))]
 mod power;
 // The process explorer (milestone 19 handoff) is its first caller; until then only its tests build it.
-#[cfg(not(target_family = "wasm"))]
 mod ps;
 mod product;
 #[cfg(not(target_family = "wasm"))]
@@ -154,38 +131,27 @@ mod policy;
 mod quick_input;
 #[cfg(not(target_family = "wasm"))]
 mod recently_opened;
-#[cfg(not(target_family = "wasm"))]
 mod references_model;
-#[cfg(not(target_family = "wasm"))]
 mod search_editor;
 mod scm;
 mod scm_history;
-#[cfg(not(target_family = "wasm"))]
 mod search_model;
-#[cfg(not(target_family = "wasm"))]
 mod semantic_tokens;
-#[cfg(not(target_family = "wasm"))]
 mod default_document_colors;
-#[cfg(not(target_family = "wasm"))]
 mod ghost_text;
 mod language_detection;
 #[cfg(not(target_family = "wasm"))]
 mod encoding_guess;
-#[cfg(not(target_family = "wasm"))]
 mod settings_editor;
 #[cfg(unix)]
 mod shell_env;
 #[cfg(not(target_family = "wasm"))]
 mod settings_import;
-#[cfg(not(target_family = "wasm"))]
 mod smart_snippet_inserter;
-#[cfg(not(target_family = "wasm"))]
 mod snippets;
 mod split_view;
 mod symbol_kinds;
-#[cfg(not(target_family = "wasm"))]
 mod suggest;
-#[cfg(not(target_family = "wasm"))]
 mod symbol_icons;
 #[cfg(not(target_family = "wasm"))]
 mod syntax;
@@ -195,13 +161,10 @@ mod terminal;
 mod testing;
 mod testing_coverage;
 mod tf_idf;
-#[cfg(not(target_family = "wasm"))]
 mod theme;
 mod timeline;
 mod trusted_domains;
-#[cfg(not(target_family = "wasm"))]
 mod undo_redo;
-#[cfg(not(target_family = "wasm"))]
 mod untitled;
 mod variables;
 #[cfg(not(target_family = "wasm"))]
@@ -218,7 +181,6 @@ mod workbench;
 #[cfg(not(target_family = "wasm"))]
 mod workspace_trust;
 #[cfg(target_os = "linux")]
-#[cfg(not(target_family = "wasm"))]
 mod x11;
 
 use std::path::{Path, PathBuf};

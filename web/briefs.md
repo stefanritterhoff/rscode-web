@@ -6,7 +6,7 @@ The goal is to pull `native/crates/app` into the wasm build and patch what a bro
 
 Every brief is aimed at one number: what `sh web/tools/port-errors.sh` reports. It lifts every module gate in `main.rs`, compiles for `wasm32-unknown-unknown`, prints the total, the same total grouped by *cause*, the worst files and the first errors, and writes the whole list to `/tmp/port-errors.txt`. It restores `main.rs` on the way out, including on Ctrl-C, so a run never leaves the tree lifted. `sh web/tools/port-errors.sh --filter workbench` narrows the file tables to one path. The gates that survive the run are the port's current answer; the errors are what the gates are hiding.
 
-Today: **539 errors**, in 158 files. 51 of 126 top-level modules are in the wasm build.
+Today: **476 errors**, in 152 files. 51 of 126 top-level modules are in the wasm build, `textmate` and `onig` are at **zero** (B2 landed), and the next increment is not a cause but a batch - see "What is left" below.
 
 ## Open briefs, one per cause
 
@@ -15,7 +15,7 @@ The order of the work is the order of this table, not the order of the file tree
 | # | Cause | Errors | The decision it needs |
 |---|---|---:|---|
 | B1 | `exthost` | 245 | hide the extension surface, or stand the types up |
-| B2 | `textmate` + `onig` | 51 + 7 | a grammar engine, or colours gated |
+| B2 | `textmate` + `onig` | **0** | **done** - a per-target dependency, `crates/onig-wasm` |
 | B3 | `storage` | 42 | a store, or persistence gated |
 | B4 | platform functions | 45 + 32 | wasm arms, as `keyboard_layout/web.rs` |
 | B5 | `ghostty_vt` + `treesitter` | 22 + 14 | terminal and folding gated as features |
@@ -34,7 +34,7 @@ Check: `sh web/tools/port-errors.sh`, then `cargo check -p app --target wasm32-u
 
 Report: the before and after total, the modules that came out, and every place you had to touch a file you did not own.
 
-## B2 `textmate` and `onig`: a grammar engine, or colours gated
+## B2 `textmate` and `onig`: a grammar engine, or colours gated - **done**
 
 Owns `crates/app/src/syntax.rs`, `syntax/tree_sitter.rs`, `crates/app/src/onig_wasm.rs`, and `workbench/inspect_tokens.rs`.
 
@@ -83,6 +83,16 @@ Done when: both causes are gone from the error table and the wasm build has no t
 Check: `sh web/tools/port-errors.sh --filter terminal` and `--filter tree_sitter`.
 
 Report: the count, the modules gated, and the entry points hidden.
+
+## What is left, and why it is a batch and not a cause
+
+The causes are answered. What remains is per-file work in the core, and the useful numbers are now these, all measured with `sh web/tools/port-errors.sh`:
+
+- **34 of the 75 gated modules are already clean** when every gate is lifted: `theme`, `commands`, `output`, `explorer`, `snippets`, `suggest`, `undo_redo`, `semantic_tokens`, `brackets`, `dialog`, `diff_editor`, `merge_editor`, `navigation`, `symbol_icons` and the rest of that list in `web/port-plan.md`. They cannot be un-gated one at a time, because each imports another gated module - un-gating them together is the only way.
+- With those 34 plus `editor`, `languages`, `command_palette` and `main_thread_status_bar` in, the crate is **52 errors in about twenty files**. That is one agent's session, and it is the increment that turns "the core compiles for wasm" into a fact.
+- The shell is not the wall. With every submodule of `workbench.rs` gated and the file itself in, `workbench.rs` is 28 errors and all of them are imports of the core.
+
+The order inside those 52: gate `syntax/tree_sitter.rs` and `languages/grammars.rs`'s tree-sitter half (B5, the grammar loader is out of scope), gate `extension_point_messages`' call sites in `snippets.rs` and `languages.rs` (B1), then the per-file `str`-sizedness errors in `main_thread_progress.rs` and `editor/comment.rs`, which are real wasm bugs rather than missing crates - a `Deref` that does not resolve on the target is worth understanding, not cfg-ing.
 
 ## The residue, by file
 
