@@ -12,6 +12,8 @@ The goal is not to write a browser editor. It is to carry rscode into a tab: tak
 
 "Parity with vscode.dev" in this repository means the v1 list and nothing more: open a folder from the disk, edit a file, save it with the colours it has on the desktop, find and replace in the file, search the folder, the command palette, tabs, menus, settings and keybindings. It does not mean the extension host, terminals, debugging, notebooks, webviews, remote targets, updates or a second instance - vscode.dev does not have most of those either, and the ones it does have it gets from a JavaScript extension host that a Rust build cannot host.
 
+`web/port-plan.md` is the plan the work follows: stages S0-S10, the invariant that a file compiling unchanged is the best outcome, and the order modules are pulled in. The spike-era plan (M0-M5, P0-P8, waves) is history, kept only as the record of how the `wasm32-unknown-unknown` question was answered.
+
 ## Where things live
 
 | Path | What it is | May it grow? |
