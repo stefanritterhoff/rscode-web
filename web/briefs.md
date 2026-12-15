@@ -86,13 +86,14 @@ Report: the count, the modules gated, and the entry points hidden.
 
 ## What is left, and why it is a batch and not a cause
 
-The causes are answered. What remains is per-file work in the core, and the useful numbers are now these, all measured with `sh web/tools/port-errors.sh`:
+The causes are answered - `onig` and `textmate` are at zero. What remains is the workbench and the core it shares references with, and these are the numbers, all from `sh web/tools/port-errors.sh` unless said otherwise:
 
-- **34 of the 75 gated modules are already clean** when every gate is lifted: `theme`, `commands`, `output`, `explorer`, `snippets`, `suggest`, `undo_redo`, `semantic_tokens`, `brackets`, `dialog`, `diff_editor`, `merge_editor`, `navigation`, `symbol_icons` and the rest of that list in `web/port-plan.md`. They cannot be un-gated one at a time, because each imports another gated module - un-gating them together is the only way.
-- With those 34 plus `editor`, `languages`, `command_palette` and `main_thread_status_bar` in, the crate is **52 errors in about twenty files**. That is one agent's session, and it is the increment that turns "the core compiles for wasm" into a fact.
-- The shell is not the wall. With every submodule of `workbench.rs` gated and the file itself in, `workbench.rs` is 28 errors and all of them are imports of the core.
+- **34 of the 75 gated modules are already clean** when every gate is lifted: `theme`, `commands`, `output`, `explorer`, `snippets`, `suggest`, `undo_redo`, `semantic_tokens`, `brackets`, `dialog`, `diff_editor`, `merge_editor`, `navigation`, `symbol_icons` and the rest of that list in `web/port-plan.md`. They cannot be un-gated one at a time, because each imports another gated module.
+- **With `mod workbench;` in and its submodules as upstream, the crate is 848 errors, 799 of them inside `workbench/`** - all `cannot find module or crate`, none of them retained-mode problems. Closing the submodules instead does not help: the pieces outside the workbench reference them, which is 809 the other way.
+- **Opening the modules the shell needs takes that to 409**: `menus` alone is 150 of the 848, then `main_thread_quick_open` 39, `host_sync` 19, `file_icons`, `product_icons`, `recently_opened`, `policy`, `workspace_trust`, `update`, `webview`, `notebook`, `terminal`, `debug`, `storage`.
+- What is left of the 409 is five cut features the workbench names: `exthost` 170, `debug` 77, `terminal` 62, `notebook` 49, `storage` 29, plus `clipboard` 13, `webview` 15, `update` 10 and `ghostty_vt` 8. Each is gated out of the file that names it, not ported.
 
-The order inside those 52: gate `syntax/tree_sitter.rs` and `languages/grammars.rs`'s tree-sitter half (B5, the grammar loader is out of scope), gate `extension_point_messages`' call sites in `snippets.rs` and `languages.rs` (B1), then the per-file `str`-sizedness errors in `main_thread_progress.rs` and `editor/comment.rs`, which are real wasm bugs rather than missing crates - a `Deref` that does not resolve on the target is worth understanding, not cfg-ing.
+So the next increment is one batch: open `menus` and the core, gate the five cut features out of `extension_management`, `extensions_view`, `debug_service`, `terminal_view`, `notebook_editor` and the entry points that open them, and walk 409 to zero. That is the commit after which the workbench draws.
 
 ## The residue, by file
 
