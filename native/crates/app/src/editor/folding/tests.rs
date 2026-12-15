@@ -4,6 +4,10 @@
 use super::*;
 use crate::editor::edit::end_of;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 fn lines(text: &[&str]) -> Vec<String> {
     text.iter().map(|line| line.to_string()).collect()
 }

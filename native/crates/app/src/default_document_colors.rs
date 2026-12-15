@@ -5,6 +5,10 @@
 
 use crate::editor::Position;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// One found color: its range on one line (char columns) and its channels from 0 to 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorInformation {

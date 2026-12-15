@@ -13,6 +13,10 @@ use crate::host_sync::HostSync;
 use crate::languages::Languages;
 use crate::theme::load_theme;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 #[test]
 fn quick_suggestions_read_bools_and_kinds() {
     assert!(quick_suggestions_all_off(&json!(false)));

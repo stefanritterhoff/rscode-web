@@ -5,6 +5,10 @@ use serde_json::json;
 use super::*;
 use crate::editor::edit::tests::editor;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 type Expected = (usize, usize, usize, usize);
 
 const OPTIONS: Options = Options { select_leading_and_trailing_whitespace: true, select_subwords: true };

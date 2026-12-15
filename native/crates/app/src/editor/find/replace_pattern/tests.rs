@@ -3,6 +3,10 @@
 use super::*;
 use ReplacePiece::{Group, Static};
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 fn s(value: &str) -> ReplacePiece {
     Static(value.to_string())
 }

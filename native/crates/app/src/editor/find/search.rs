@@ -4,10 +4,17 @@
 
 use std::ops::Range;
 
+#[cfg(not(target_family = "wasm"))]
 use onig::{Region, RegexOptions, SearchOptions, Syntax};
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm::{Region, RegexOptions, SearchOptions, Syntax};
 
 use crate::editor::Position;
 use crate::editor::cursor::last_position;
+
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
 
 /// `LIMIT_FIND_COUNT`.
 const LIMIT_FIND_COUNT: usize = 999;

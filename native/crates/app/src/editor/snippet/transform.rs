@@ -1,6 +1,13 @@
 //! snippetParser.ts `Transform` and `FormatString`: `${1/regex/format/options}` and `${NAME/regex/format/options}`.
 
+#[cfg(not(target_family = "wasm"))]
 use onig::{Regex, RegexOptions, Syntax};
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm::{Regex, RegexOptions, Syntax};
+
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transform {

@@ -18,6 +18,10 @@ use crate::editor::in_place_replace::DEFAULT_WORD_REGEXP;
 use crate::language_feature_debounce::FeatureDebounce;
 use crate::language_features::Candidate;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 const REGISTER: &str = "$registerLinkedEditingRangeProvider";
 
 #[derive(Default)]

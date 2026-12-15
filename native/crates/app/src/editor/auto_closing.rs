@@ -11,6 +11,10 @@ use super::cursor::{Position, Selection};
 use super::edit::{ContentChanged, CursorEdit, EditKind, EditReason, Replace, TYPED};
 use super::word_operations::{CharClass, DEFAULT_WORD_SEPARATORS, WordClassifier};
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// characterPair.ts `DEFAULT_AUTOCLOSE_BEFORE_LANGUAGE_DEFINED_QUOTES` and `..._BRACKETS`.
 const AUTO_CLOSE_BEFORE_QUOTES: &str = ";:.,=}])> \n\t";
 const AUTO_CLOSE_BEFORE_BRACKETS: &str = "'\"`;:.,=}])> \n\t";

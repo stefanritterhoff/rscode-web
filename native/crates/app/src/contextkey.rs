@@ -16,6 +16,10 @@ use serde_json::Value;
 
 use crate::keybindings::Os;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// A lookup of context key values (`IContext`); `None` is JavaScript's `undefined`.
 pub trait Context {
     fn value(&self, key: &str) -> Option<&Value>;

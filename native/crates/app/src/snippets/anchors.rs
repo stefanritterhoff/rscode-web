@@ -8,6 +8,10 @@ use crate::editor::smart_select::pattern_word_at;
 use crate::editor::{TextDocument, word_definition, word_definition_source};
 use crate::languages::Languages;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// `getWordAtTextMaxLength`.
 const MAX_LEN: usize = 1000;
 /// `maxRecoveryLookups`: recovering a resume point for word patterns with assertions needs a full word lookup per

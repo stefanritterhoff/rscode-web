@@ -7,6 +7,10 @@ use super::folding::{
 };
 use super::{OpenEditor, Reveal};
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 impl OpenEditor {
     /// `triggerFoldingModelChanged`: the indentation provider's regions merged into the model, then the
     /// cursors leave the lines it hides. While extension providers fold the model their regions stay, moved by

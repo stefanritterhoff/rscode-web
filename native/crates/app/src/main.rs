@@ -83,6 +83,8 @@ mod keybindings_editor;
 mod keyboard_layout;
 #[cfg(target_family = "wasm")]
 mod no_extensions;
+#[cfg(target_family = "wasm")]
+mod onig_wasm;
 mod keyboard_mapper;
 #[cfg(not(target_family = "wasm"))]
 mod system_wide_keybindings;

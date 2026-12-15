@@ -13,6 +13,10 @@ use super::in_place_replace::DEFAULT_WORD_REGEXP;
 use crate::brackets::PairBracket;
 use crate::languages::Languages;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// A range from its start to its end, columns 1-based.
 pub type Span = (Position, Position);
 

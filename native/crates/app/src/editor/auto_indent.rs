@@ -17,6 +17,10 @@ use crate::brackets::{bracket_pattern, character_pairs, escape_regex};
 use crate::languages::{Languages, marker_pattern};
 use crate::syntax::Tokenization;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// `EditorAutoIndentStrategy`, ordered as upstream compares it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Strategy {

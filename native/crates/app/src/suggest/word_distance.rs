@@ -7,6 +7,10 @@ use super::{CompletionItem, KIND_KEYWORD};
 use crate::editor::{Position, TextDocument, pattern_words, word_definition};
 use crate::languages::Languages;
 
+// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
+#[cfg(target_family = "wasm")]
+use crate::onig_wasm as onig;
+
 /// A range with 0-based lines and 1-based columns, as smart_select.rs's `Span`.
 pub type Span = (Position, Position);
 
