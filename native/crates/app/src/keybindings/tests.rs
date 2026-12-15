@@ -588,3 +588,65 @@ fn menu_key_equivalents_follow_the_macos_layout() {
     assert_eq!(keystroke("cmd+a").as_deref(), Some("cmd-a"));
     assert_eq!(keystroke("cmd+a"), parse_keybinding("cmd+a")[0].gpui_keystroke());
 }
+
+/// `keybindings/web.json`: a page's table is its platform's table without the rules whose commands the web build has
+/// no handler for, and the chords WebKit, Gecko and Blink act on themselves are named there rather than removed.
+#[test]
+fn the_pages_table_removes_the_zoom_commands_and_names_the_browsers_chords() {
+    let zoom = ["workbench.action.zoomIn", "workbench.action.zoomOut", "workbench.action.zoomReset"];
+    for os in [Os::Macintosh, Os::Windows, Os::Linux] {
+        let host = super::build_default_keybindings_for(os, &[], false);
+        let page = super::build_default_keybindings_for(os, &[], true);
+        // The platform's table binds every zoom command: `src/vs/workbench/electron-browser/actions/windowActions.ts`.
+        for command in zoom {
+            assert!(host.iter().any(|item| item.command == command), "{os:?}: the platform table lost {command}");
+        }
+        // The page's has none of them left, which is what lets the chord reach the browser's own zoom.
+        let left: Vec<&str> = page.iter().filter(|item| zoom.contains(&item.command.as_str())).map(|item| item.command.as_str()).collect();
+        assert!(left.is_empty(), "{os:?}: the page's table still binds {left:?}");
+        // Every rule web.json removes names a chord the platform table really binds to that command: a stale
+        // removal would silently do nothing.
+        let removals = super::web_keybindings(os);
+        assert_eq!(removals.len(), 7, "{os:?}: web.json's removals");
+        for removal in &removals {
+            let command = removal.command.strip_prefix('-').expect("a web rule removes a command");
+            assert!(zoom.contains(&command), "{os:?}: web.json removes {command}");
+            assert!(
+                host.iter().any(|item| item.command == command && item.keybinding == removal.keybinding),
+                "{os:?}: web.json removes {} from {command}, which the platform table does not bind",
+                user_settings_label(&removal.keybinding)
+            );
+        }
+        // The browser's chords are the platform table's own, named with what the browser does and what is left.
+        let reserved = super::web_reserved(os);
+        assert_eq!(reserved.len(), 8, "{os:?}: web.json's reserved chords");
+        for chord in &reserved {
+            let keybinding = parse_keybinding(&chord.key);
+            assert!(!keybinding.is_empty(), "{os:?}: {} does not parse", chord.key);
+            assert!(
+                host.iter().any(|item| item.command == chord.command && item.keybinding == keybinding),
+                "{os:?}: the platform table does not bind {} to {}", chord.key, chord.command
+            );
+            assert!(!chord.browser.is_empty(), "{os:?}: {} names no browser action", chord.key);
+        }
+    }
+}
+
+/// The page's table resolves the chords it must not keep: `Ctrl+=` matches nothing, so the keystroke reaches the
+/// browser and Chromium zooms, where the same chord on a host is `workbench.action.zoomIn`. `Ctrl+0` stays the
+/// table's `workbench.action.focusSideBar`, as upstream's web build has it (`src/vs/workbench/browser/parts/sidebar/sidebarActions.ts`),
+/// so a page keeps the editor's chord and loses Chromium's reset-zoom (`web/decisions.md`).
+#[test]
+fn the_pages_zoom_chords_resolve_to_nothing_and_ctrl_0_stays_the_side_bar() {
+    let page = Resolver::new(super::build_default_keybindings_for(Os::Linux, &[], true), vec![]);
+    let host = Resolver::new(super::build_default_keybindings_for(Os::Linux, &[], false), vec![]);
+    let resolved = |resolver: &Resolver, key: &str| resolver.resolve(&context(&[]), &[], chord(key));
+    assert_eq!(resolved(&page, "ctrl+="), Resolution::NoMatchingKb);
+    assert_eq!(resolved(&page, "ctrl+-"), Resolution::NoMatchingKb);
+    assert_eq!(resolved(&page, "ctrl+numpad0"), Resolution::NoMatchingKb);
+    assert_eq!(resolved(&host, "ctrl+="), Resolution::KbFound { command: "workbench.action.zoomIn".into(), args: None, bubble: false });
+    // A page keeps everything else the platform table binds.
+    assert_eq!(resolved(&page, "ctrl+shift+p"), Resolution::KbFound { command: "workbench.action.showCommands".into(), args: None, bubble: false });
+    assert_eq!(resolved(&page, "ctrl+0"), Resolution::KbFound { command: "workbench.action.focusSideBar".into(), args: None, bubble: false });
+    assert_eq!(resolved(&page, "ctrl+k"), Resolution::MoreChordsNeeded);
+}
