@@ -25,6 +25,11 @@ export CARGO_INCREMENTAL=0
 # (CARGO_PROFILE_RELEASE_OPT_LEVEL=3 sh web/tools/build-app.sh is the profile native/Cargo.toml names).
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=${CARGO_PROFILE_RELEASE_OPT_LEVEL:-z}
 
+# Run from `native/`, not from the root: rustup picks the toolchain by walking up from the working directory, and the
+# file that pins it (`native/rust-toolchain.toml`) is one level below the root. From the root cargo answers with the
+# default toolchain, which has no `wasm32-unknown-unknown`, and the build fails in `cfg-if` with "can't find crate for
+# `core`" - a message about a missing target on a machine where the target is installed.
+cd "$root/native"
 cargo build -p app --release --target wasm32-unknown-unknown --manifest-path "$root/native/Cargo.toml"
 
 wasm=$(ls -t "$CARGO_TARGET_DIR"/wasm32-unknown-unknown/release/rscode.wasm | head -1)
