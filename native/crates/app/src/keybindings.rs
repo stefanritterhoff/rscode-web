@@ -34,7 +34,12 @@ pub enum Os {
     Linux,
 }
 
-/// platform.ts `OS`: this build's, Linux for every OS that is neither macOS nor Windows.
+/// platform.ts `OS` on a host: this build's, Linux for every OS that is neither macOS nor Windows.
+///
+/// A host knows its OS when it is compiled, and this constant is that answer, unchanged. A page is the module built
+/// for `wasm32-unknown-unknown` running in every browser, so it cannot: in the wasm build the OS is the platform's
+/// answer, recorded once (`init_os`) and read through `os()`, which is the one name both targets use.
+#[cfg(not(target_family = "wasm"))]
 pub const OS: Os = if cfg!(target_os = "macos") {
     Os::Macintosh
 } else if cfg!(target_os = "windows") {
@@ -42,6 +47,53 @@ pub const OS: Os = if cfg!(target_os = "macos") {
 } else {
     Os::Linux
 };
+
+/// The operating system the workbench follows (`platform.ts` `OS`): the compile-time constant on a host, the
+/// browser's own answer in a page. Everything derived from it reads this - the default keybinding table, the
+/// modifiers' labels, the chords' labels and Electron accelerators, the `isMac`-family context keys, the menus'
+/// accelerators and the title bar's controls.
+#[cfg(not(target_family = "wasm"))]
+pub const fn os() -> Os {
+    OS
+}
+
+/// The page's OS, recorded once by `init_os`.
+#[cfg(target_family = "wasm")]
+static PLATFORM_OS: std::sync::OnceLock<Os> = std::sync::OnceLock::new();
+
+/// `platform.ts` `OS` in a page: `init_os`'s answer, or `Os::Linux` - what `platform.ts` answers for every OS that is
+/// neither macOS nor Windows - until the workbench has asked the platform.
+#[cfg(target_family = "wasm")]
+pub fn os() -> Os {
+    PLATFORM_OS.get().copied().unwrap_or(Os::Linux)
+}
+
+/// Records the operating system the platform reports.
+///
+/// A browser knows its host and tells the platform layer: `gpui_web` derives it from `navigator.platform` with the
+/// user agent as the corroboration (`crates/gpui_web/src/events.rs` `platform_info`, which reads both because
+/// `navigator.userAgentData` is not universally there). `gpui::PlatformInfo` exists for exactly this case - "a browser
+/// on macOS follows Mac keyboard conventions without native Mac APIs" (`crates/gpui/src/platform/platform_info.rs`). The
+/// mapping is `platform.ts`'s: macOS is `Macintosh` (including an iPad, which advertises a Mac platform and a
+/// hardware keyboard's `Meta` key), Windows is `Windows`, and everything else - Linux, FreeBSD, Android, an
+/// unidentified host - is `Linux`.
+///
+/// It is read once, from `Workbench::new`, because the tables, the labels and the menus ask for it without a
+/// `Context` from then on. A host passes the same information and changes nothing: there the OS is the constant.
+pub fn init_os(info: gpui::PlatformInfo) {
+    #[cfg(target_family = "wasm")]
+    {
+        use gpui::OperatingSystem;
+        let os = match info.os {
+            OperatingSystem::Mac | OperatingSystem::Ios => Os::Macintosh,
+            OperatingSystem::Windows => Os::Windows,
+            OperatingSystem::Linux | OperatingSystem::FreeBsd | OperatingSystem::Android | OperatingSystem::Unknown => Os::Linux,
+        };
+        let _ = PLATFORM_OS.set(os);
+    }
+    #[cfg(not(target_family = "wasm"))]
+    let _ = info;
+}
 
 /// GPUI's `secondary`: cmd on macOS, ctrl elsewhere, as `KeyMod.CtrlCmd`.
 #[cfg(test)]
@@ -132,7 +184,7 @@ impl Chord {
     }
 
     pub fn label(&self) -> String {
-        self.label_in(OS)
+        self.label_in(os())
     }
 
     /// `UILabelProvider` on `os`: macOS symbols without a separator and arrows as arrows, else names joined by `+`.
@@ -156,7 +208,7 @@ impl Chord {
     }
 
     pub fn key_caps(&self) -> Vec<String> {
-        self.key_caps_in(OS)
+        self.key_caps_in(os())
     }
 
     /// The boxes `KeybindingLabel.renderChord` draws: one per modifier, then the key.
@@ -179,7 +231,7 @@ impl Chord {
     }
 
     pub fn aria_label(&self) -> String {
-        self.aria_label_in(OS)
+        self.aria_label_in(os())
     }
 
     /// `AriaLabelProvider` on `os`.
@@ -197,17 +249,17 @@ impl Chord {
     /// `keyAriaLabel` of a `ResolvedChord`.
     pub fn key_aria_label(&self) -> String {
         let modifierless = |chord: ScanCodeChord| ScanCodeChord { ctrl: false, shift: false, alt: false, meta: false, ..chord };
-        if let Some(label) = self.mapped(OS).and_then(|(mapper, chord)| mapper.aria_label(&[modifierless(chord)])) {
+        if let Some(label) = self.mapped(os()).and_then(|(mapper, chord)| mapper.aria_label(&[modifierless(chord)])) {
             return label;
         }
-        if let Some((mapper, chord)) = self.windows_mapped(OS) {
+        if let Some((mapper, chord)) = self.windows_mapped(os()) {
             return mapper.key_label(chord.key).to_string();
         }
         KEY_CODES[self.key].0.to_string()
     }
 
     pub fn user_settings_label(&self) -> String {
-        self.user_settings_label_in(OS)
+        self.user_settings_label_in(os())
     }
 
     /// `UserSettingsLabelProvider` on `os`: the Meta key is `cmd`, `win` or `meta`.
@@ -401,7 +453,7 @@ pub fn user_settings_label(chords: &[Chord]) -> String {
 /// the plain key), else `toElectronAccelerator`'s key name after the modifiers; on the layout's keyboard mapper
 /// when there is one.
 pub fn electron_accelerator(chords: &[Chord]) -> Option<String> {
-    electron_accelerator_in(OS, chords)
+    electron_accelerator_in(os(), chords)
 }
 
 /// `ElectronAcceleratorLabelProvider` on `os`: the Meta key is `Cmd` on macOS, `Super` elsewhere.
@@ -926,7 +978,7 @@ fn parse_default_table(os: Os) -> (Vec<Item>, Vec<Weighted>) {
 }
 
 pub fn default_keybindings(extensions: &[ScannedExtension]) -> Vec<Item> {
-    default_keybindings_in(OS, extensions)
+    default_keybindings_in(os(), extensions)
 }
 
 /// `KeybindingsRegistry.getDefaultKeybindings()` plus the extensions' `contributes.keybindings` on `os`, sorted as

@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::keybindings::key_codes::KEY_CODES;
 use crate::keybindings::scan_codes::SCAN_CODE_INFO;
-use crate::keybindings::{Chord, OS, Os, aria_modifier_labels, electron_key, ui_modifier_labels, user_settings_modifier_labels, with_modifiers};
+use crate::keybindings::{Chord, Os, aria_modifier_labels, electron_key, os, ui_modifier_labels, user_settings_modifier_labels, with_modifiers};
 use crate::keyboard_layout::KeyEvent;
 use self::windows::WindowsKeyboardMapper;
 
@@ -137,7 +137,7 @@ pub fn refresh(dispatch_key_code: bool, map_alt_gr_to_ctrl_alt: bool) -> bool {
         return false;
     }
     let raw_mapping = crate::keyboard_layout::current_raw_mapping();
-    match OS {
+    match os() {
         Os::Windows => install_windows((!dispatch_key_code).then(|| WindowsKeyboardMapper::new(signature.0["name"] == "00000409", &raw_mapping, map_alt_gr_to_ctrl_alt))),
         _ => install(for_layout(&signature.0, &raw_mapping, dispatch_key_code, map_alt_gr_to_ctrl_alt)),
     }
@@ -198,7 +198,7 @@ fn windows_event_chord(keystroke: &gpui::Keystroke, fallback: Chord) -> Chord {
 pub struct KeyboardMapper {
     /// The mapper's `_OS` is Linux, for Electron's OEM key accelerators.
     linux: bool,
-    /// The `_OS` its labels are in: this build's `OS`.
+    /// The `_OS` its labels are in: `keybindings::os()`.
     os: Os,
     is_us_standard: bool,
     map_alt_gr_to_ctrl_alt: bool,
@@ -216,7 +216,7 @@ impl KeyboardMapper {
         let count = SCAN_CODE_INFO.len();
         let mut mapper = KeyboardMapper {
             linux: cfg!(target_os = "linux"),
-            os: OS,
+            os: os(),
             is_us_standard,
             map_alt_gr_to_ctrl_alt,
             code_info: HashMap::new(),

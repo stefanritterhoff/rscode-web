@@ -216,7 +216,7 @@ impl Workbench {
         let native_event = crate::keyboard_layout::current_key_event();
         // Windows has no native event to read; its layout check is one GetKeyboardLayout per key. Tests keep the
         // US key codes, as macOS tests have no native event.
-        if native_event.is_some() || (keybindings::OS == keybindings::Os::Windows && cfg!(not(test))) {
+        if native_event.is_some() || (keybindings::os() == keybindings::Os::Windows && cfg!(not(test))) {
             self.refresh_keyboard_mapper();
         }
         let chord = crate::keyboard_mapper::event_chord(keystroke);
