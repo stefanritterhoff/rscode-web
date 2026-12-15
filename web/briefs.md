@@ -1,65 +1,113 @@
 # Briefs for one agent each
 
-Five briefs for parallel work on the web target. Each owns a disjoint set of files, so two agents can run at once without touching each other; the shared files (`Cargo.toml`, `main.rs`, `web/status.md`) belong to whoever merges, and a brief says so where it matters. Every brief ends with the same reporting line: what changed, the check output, which row of `web/status.md` moved, and what it unblocks.
+A brief is one agent's whole job: the files it owns, what to do, the check it must show, and the number it moves. Two agents can run at once when their file sets do not overlap; the coordinator files (`native/Cargo.toml`, `native/Cargo.lock`, `crates/app/Cargo.toml`, `crates/app/src/main.rs`, `crates/host/src/lib.rs`, `native/vendor/*`) belong to whoever merges, and the briefs below say so where it matters.
 
-Before starting, an agent needs the toolchain the briefs assume: Rust 1.100.0, `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, and a `wasm-bindgen` whose version matches the one the build resolves. `web/tools/build.sh` builds and prints the size; `web/tools/serve.mjs` serves the output on loopback; `web/tools/probe.mjs` drives it in a browser and fails on a console error.
+The goal is to pull `native/crates/app` into the wasm build and patch what a browser cannot do, not to grow `web/feasibility` (`README-web.md`, "The goal"; the first entry of `web/decisions.md`). A brief that asks for a feature to be written again in the spike has to say why the module in `native/crates/app` cannot be pulled instead, and the owner agrees before that work starts.
 
-The goal is to pull `native/crates/app` into the wasm build and patch what a browser cannot do, not to grow `web/feasibility` (`README-web.md`, "The goal"; `web/decisions.md`, the first entry). A brief that asks for a feature to be written again in the spike has to say why the module in `native/crates/app` cannot be pulled instead, and the owner agrees before that work starts.
+Every brief is aimed at one number: what `sh web/tools/port-errors.sh` reports. It lifts every module gate in `main.rs`, compiles for `wasm32-unknown-unknown`, prints the total, the same total grouped by *cause*, the worst files and the first errors, and writes the whole list to `/tmp/port-errors.txt`. It restores `main.rs` on the way out, including on Ctrl-C, so a run never leaves the tree lifted. `sh web/tools/port-errors.sh --filter workbench` narrows the file tables to one path. The gates that survive the run are the port's current answer; the errors are what the gates are hiding.
 
-## W1 File access
+Today: **539 errors**, in 158 files. 51 of 126 top-level modules are in the wasm build.
 
-Owns `web/feasibility/src/fs.rs` (new) and `web/feasibility/index.html`. Do not touch `main.rs` beyond the two lines that call into the new module, and do not touch `native/`.
+## Open briefs, one per cause
 
-Do: give the spike a real file system. Open a folder with `showDirectoryPicker()` where the browser has it and fall back to OPFS through `navigator.storage.getDirectory()`, list the folder's files into the explorer, load one when it is clicked, and write it back on `Ctrl` or `Cmd` `S` through a `FileSystemFileHandle`. Keep the async in JavaScript: the page prepares the listing before `init()` and hands the contents over as strings, so Rust never needs a future.
+The order of the work is the order of this table, not the order of the file tree: the core of `app` is one strongly-connected component (`editor` is referenced by 509 files, `workbench` by 417), so there is no smallest-first order inside it and what orders the work is what has to be *decided* — one removed crate at a time.
 
-Done when: a folder opens, its files list in the explorer, editing one and saving writes the file, and a reload re-reads it from the folder rather than from local storage.
+| # | Cause | Errors | The decision it needs |
+|---|---|---:|---|
+| B1 | `exthost` | 245 | hide the extension surface, or stand the types up |
+| B2 | `textmate` + `onig` | 51 + 7 | a grammar engine, or colours gated |
+| B3 | `storage` | 42 | a store, or persistence gated |
+| B4 | platform functions | 45 + 32 | wasm arms, as `keyboard_layout/web.rs` |
+| B5 | `ghostty_vt` + `treesitter` | 22 + 14 | terminal and folding gated as features |
 
-Check: `CARGO_TARGET_DIR=... sh web/tools/build.sh`, then `node web/tools/serve.mjs web/feasibility/dist 8080` and `node web/tools/probe.mjs`. Report the numbers the build prints and the row it moves: `open a real folder` and `save to disk`, 20 points together.
+## B1 `exthost`: hide the extension surface
 
-## W2 Selection and clipboard
+Owns the extension files: `crates/app/src/extensions_model.rs`, `extension_enablement.rs`, `extension_point_messages.rs`, `extension_host_start.rs`, `extension_host_restart.rs`, `host_sync.rs`, `cli_process.rs`, and under `workbench/`: `extension_management.rs`, `extensions_view.rs`, `extensions_list_view.rs`, `extension_editor.rs`, `manage_stores.rs`. Do not touch `editor/`, `syntax.rs`, or any crate outside `app`.
 
-Owns `web/feasibility/src/selection.rs` (new). Do not touch `fs.rs`, the palette, or the explorer.
+Do: the extension host is out of scope for v1 (`web/port-plan.md`), so these files come *out* of the wasm build rather than being ported. Gate the `mod` declarations that reach them, in `main.rs` for the top-level ones and in `workbench.rs` for its own, and then follow the compiler into the files that stay: `workbench.rs` itself carries 8 `exthost` errors from extension-related fields, methods and view registration, and each of those becomes either a `#[cfg(not(target_family = "wasm"))]` item or a capability flag that hides the entry point (the Extensions icon in the activity bar, its palette commands, its keybindings).
 
-Do: hold an anchor and a caret so `Shift` with the arrows or a click extends a selection, draw it as a background behind the selected range on each row, and wire `Ctrl` or `Cmd` `C` and `X` to `navigator.clipboard.writeText`. Paste needs `read_text`, which is async and needs a user gesture, so a key handler may have to hand the request to JavaScript and apply the result through a callback; if that proves awkward, land copy and cut first and say so in the report.
+Do not stand up a fake `exthost` crate. The rule from the port plan is hide, not stub: a stand-in type compiles the extension UI that then has nothing behind it, which is a worse state than the UI being absent, and it is the shape of change that turns a port into a rewrite. Where a *type* is all that a surviving file needs — an extension id, a description — this crate already has the pattern: `no_extensions::ScannedExtension` is `extensions`' own struct with the same fields, gated to wasm.
 
-Done when: shift-click and shift-arrows select, copy puts the selection on the system clipboard, cut removes it, and paste either works or is documented as blocked with the reason.
+Done when: `sh web/tools/port-errors.sh` loses the `exthost` cause, `cargo check -p app --target wasm32-unknown-unknown` still passes with the gates that are left, and the extension entry points are gone from the wasm build rather than disabled at runtime.
 
-Check: build, serve and probe as in W1, with a probe step that selects a known range and reads the clipboard back. Report the two rows it moves: `selection` and `clipboard`.
+Check: `sh web/tools/port-errors.sh`, then `cargo check -p app --target wasm32-unknown-unknown` (with the default gates, which must stay at 0 errors), then `sh web/tools/build-app.sh` and load `/app/` in a browser to confirm nothing about the extension surface is drawn.
 
-## W3 Syntax colours
+Report: the before and after total, the modules that came out, and every place you had to touch a file you did not own.
 
-Owns `web/feasibility/src/syntax.rs` (new). Do not touch the editor row rendering beyond what it takes to draw coloured spans, and do not touch `native/`.
+## B2 `textmate` and `onig`: a grammar engine, or colours gated
 
-Do: colour Rust, Markdown and TOML with a small tokenizer written for this, not with `textmate` or `treesitter`: `textmate` cannot build for the browser (`onig_sys` is C) and `treesitter` drags `wasmtime` in. Split each line into spans with a keyword, string, comment, number or plain kind and draw the spans with the theme colours the native port uses.
+Owns `crates/app/src/syntax.rs`, `syntax/tree_sitter.rs`, `crates/app/src/onig_wasm.rs`, and `workbench/inspect_tokens.rs`.
 
-Done when: keywords, strings and comments are visibly distinct in all three file types, and the caret still lands on the right character inside a coloured line.
+Do: `syntax.rs` carries 25 of the 51 `textmate` errors and the theme's token colours go through it, so this is the difference between a monochrome editor and a coloured one. `crates/app/src/onig_wasm.rs` already is the seam: Oniguruma's API over the `regex` crate, with `use crate::onig_wasm as onig;` aliasing every call site on wasm, and 74 `onig` errors went to 7 when it landed. The 7 that are left are the API it does not implement yet — `Region`, `SearchOptions`, and whatever `editor/find/search.rs`, `editor/section_headers.rs` reach for — so the first half of this brief is finishing that shim.
 
-Check: build, serve and probe with a screenshot per file type. Report the `syntax colours` row, 8 points, and note in the report that this is a temporary tokenizer that a real grammar engine will replace.
+The second half is the question the shim does not answer: `textmate`'s own grammar and theme loading, which is the layer *above* Oniguruma. Oniguruma itself cannot be linked (`onig_sys` needs libc headers, and `vscode-oniguruma`'s `onig.wasm` is an emscripten build the page loads as a peer, not something cargo links), so the options are the ones in `web/decisions.md`: a wasm grammar engine that reads the same `.tmLanguage.json` files `textmate` reads, an `onig.wasm` runtime bridge behind the `onig_wasm` seam, or no colours in v1. Write which one and why in `web/decisions.md` before writing the code, and prefer the option that keeps `syntax.rs` compiling unchanged.
 
-## W4 Crate triage: files, then search
+Done when: either the `textmate` cause is gone and a Rust file in the browser has the native theme's colours, or the decision is written and `syntax.rs` is gated so the cause is gone and the editor draws monochrome.
 
-Owns `native/crates/files` only, and only on its own branch. Do not touch `web/`, `native/Cargo.toml`, or any other crate.
+Check: `sh web/tools/port-errors.sh --filter syntax`, then the same for `onig`, then the page.
 
-Do: make `files` check for `wasm32-unknown-unknown`. Its build script reads the VS Code tree through `VSCODE_SRC`, which a browser build cannot do, so the generated data has to become something checked in, and `notify` and `trash` have to be dropped from the wasm build behind a `cfg`. Keep the native build and its tests exactly as they are; the check for both is in the brief.
+Report: the before and after counts, the decision, and what the mechanism you chose does not provide that `textmate` would have.
 
-Done when: `cargo check -p files --target wasm32-unknown-unknown` passes, `cargo test -p files` still passes on the host, and `node web/tools/status.mjs` counts one more crate. Do not start `search` until `files` is merged, and do not change any trait to make the call sites fit.
+## B3 `storage`: a store, or persistence gated
 
-Check: `cargo check --workspace`, `cargo test -p files`, `cargo check -p files --target wasm32-unknown-unknown`, then the status script. Report the new count against the old one, `2 of 11`.
+Owns `crates/app/src/user_data_profile.rs`, `profile_template.rs`, `settings_import.rs`, `workbench/profiles_editor_view.rs`, `workbench/testing_profiles.rs`, and the `storage` call sites in `workbench/workspace_editing.rs`.
+
+Do: `storage` is system SQLite, and the port's answer is `sqlite-wasm-rs` over OPFS. That is a whole provider and it needs the OPFS seam that is not written yet, so the cheaper correct move is the one that matches v1's scope: gate persistence out of the wasm build for now — profiles, workspace storage, the state database — and keep the in-memory state the app already builds at boot, so the editor works and forgets. Say in `web/decisions.md` what a reload loses, so nothing silently claims to persist.
+
+Done when: the `storage` cause is gone from the error table, the app still compiles for wasm, and `web/decisions.md` has the entry that says which state does not survive a reload.
+
+Check: `sh web/tools/port-errors.sh --filter storage`, then `cargo check -p app --target wasm32-unknown-unknown`.
+
+Report: the count before and after, and the list of state that does not persist.
+
+## B4 platform functions: wasm arms
+
+Owns `crates/app/src/power.rs`, `system_wide_keybindings.rs`, `webview.rs`, `crates/app/src/workbench/process_explorer.rs`, `workbench/host.rs`, `workbench/localization.rs`, and `crates/app/src/cli.rs`.
+
+Do: these are the sites where the code calls something the platform crate does not offer on wasm — the 45 "not found in this scope" errors — plus the 32 "no such item in `crate::`" that follow from a module being gated. The pattern is already proven twice: `keyboard_layout/web.rs` is a wasm arm behind the same three public functions, and `product.rs` has a wasm `is_bundled` that answers `false`. Each of these becomes a wasm arm returning the honest answer — no power state, no global hotkey, no webview, no process to explore — never a `panic!` or `unimplemented!`, and never a native-only module pulled back in for one call.
+
+Done when: the "not found in this scope" and `crate::` causes are gone, and every capability the arms declare is a capability the UI hides.
+
+Check: `sh web/tools/port-errors.sh --filter power` (and each other file), then the page.
+
+Report: each site, what it called, and what the wasm arm answers.
+
+## B5 `ghostty_vt` and `treesitter`: terminal and folding as features
+
+Owns `crates/app/src/terminal*`, `workbench/terminal_view*`, `workbench/terminal_*.rs`, `workbench/inspect_tokens.rs`'s tree-sitter half, `languages/grammars.rs`, `syntax/tree_sitter.rs`.
+
+Do: both crates are already out of the wasm dependency graph, and both features are out of scope for v1 — the terminal needs `ghostty_vt` fed by something with a pty, and folding needs grammars the port does not load. Gate the modules that reach them and hide the entry points (the Terminal panel and its palette command, the folding commands and the outline), rather than leaving them present and broken.
+
+Done when: both causes are gone from the error table and the wasm build has no terminal or folding entry point.
+
+Check: `sh web/tools/port-errors.sh --filter terminal` and `--filter tree_sitter`.
+
+Report: the count, the modules gated, and the entry points hidden.
+
+## The residue, by file
+
+After B1–B5 the remaining errors are per-file work, not per-cause work. The queue, worst first, as measured: `syntax.rs` 28, `workbench.rs` 19, `workbench/extension_management.rs` 19, `workbench/extensions_view.rs` 18, `workbench/profiles_editor_view.rs` 16, `cli_process.rs` 15, `workbench/workspace_editing.rs` 13, `extension_host_start.rs` 13, `workbench/inspect_tokens.rs` 12, `workbench/extension_editor.rs` 10, `workbench/configuration.rs` 10, `webview_panels.rs` 9, `manage_stores.rs` 9, `extension_host_restart.rs` 9, `host_sync.rs` 9, `process_explorer.rs` 8, `workbench/host.rs` 8, `power.rs` 8, `launch.rs` 8. A brief that takes one of these owns exactly that file and nothing else.
+
+## A rule every brief inherits
+
+Do not re-gate a module that `main.rs` deliberately brought into the wasm build. Bringing one back in is the work; taking one out to make a number smaller is not, and the measurement only means something because the gates on the way in were each a decision recorded in `web/status.md` or `web/decisions.md`.
+
+## Merged briefs
+
+The five spike-era briefs, kept as the record of what the feasibility page earned. Each is one row of the capability table in `web/status.md`, which is the authoritative account.
+
+| Brief | Outcome |
+|---|---|
+| W1 file access | `showDirectoryPicker()` where the browser has it, OPFS otherwise; a dropped folder opens through the same path; Ctrl or Cmd S writes back through the `FileSystemFileHandle` |
+| W2 selection and clipboard | an anchor and a caret with shift-click, shift-arrows and drag, painted per row; copy, cut and paste through `navigator.clipboard` |
+| W3 syntax colours | Rust, Markdown and TOML through a tokenizer written for the page, in the native theme's colours — the temporary engine B2 replaces |
+| W4 crate triage | `files` and `search` check for wasm; the blocker was `trash`'s per-OS module, not the build script |
+| W5 tracker in CI | `status.mjs --check` in the workflow, comparing each crate's pass/fail only, because the blocker column depends on which dependency cargo reports first |
 
 ## Follow-ups found while merging
 
 Two things the first four briefs left behind, each small enough to ride along with the next change in its area.
 
-The explorer lists files in the reverse of the order the page publishes them, so row 0 opens `main.rs` rather than `Cargo.toml`. A list that depends on `enumerate` order will keep doing this; sort by name with folders first and assert it in the probe that W1 added.
+The explorer lists files in the reverse of the order the page publishes them, so row 0 opens `main.rs` rather than `Cargo.toml`. A list that depends on `enumerate` order will keep doing this; sort by name with folders first and assert it in the probe.
 
 `main.rs` needed a real merge, not the two lines W1 and W2 assumed: the line renderer now cuts a syntax span wherever a selection or caret background starts or stops, so a selected keyword keeps its colour. Anyone else adding a highlight goes through that one function, or colour and selection will disagree again.
-
-## W5 Tracker in CI
-
-Owns `.github/workflows/web.yml` (new). Do not touch `web/status.md`'s prose or the spike.
-
-Do: a job that installs the pinned toolchain with the wasm target, builds the spike with `web/tools/build.sh`, runs `node web/tools/status.mjs --check`, and fails when either the build or the tracker drifts. Do not edit `web/tools/status.mjs` or rewrite `web/status.md`: `--check` now compares only each crate's pass/fail, because the blocker column depends on which dependency cargo happens to report first and cannot be compared. If the check still flakes, report it with both runs. Cache the cargo registry and the target directory, because the job is useless if it takes longer than the change it checks. Keep it off the native CI workflows; they run on a Mac Studio and this one does not need one.
-
-Done when: the workflow runs on a pull request to this fork, goes green on a current branch, and goes red when a row of `web/status.md` is stale, which is easy to prove by editing one by hand.
-
-Check: push a branch and read the run. Report the run time and the failure message a stale row produces.
