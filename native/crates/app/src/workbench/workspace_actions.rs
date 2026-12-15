@@ -293,8 +293,17 @@ impl Workbench {
                 } else {
                     self.relaunch_with(ShutdownReason::Load, Some(config::workspace::Workspace::unread(path)), files.take().unwrap_or_default(), &config, window, cx);
                 }
+                // A page has one window and nothing to relaunch, so a workspace opens by becoming this window's -
+                // `setRootFolder`, which is upstream's command for exactly this, and the file service already answers
+                // for the folder the dialog picked (`files::browser::register`).
                 #[cfg(target_family = "wasm")]
-                let _ = (&path, &files, folder_in_new_window);
+                {
+                    let _ = folder_in_new_window;
+                    self.set_root_folder(path, window, cx);
+                    if let Some(files) = files.take() {
+                        self.open_command_line_files(files, None, window, cx);
+                    }
+                }
             }
             folder_in_new_window = true;
         }
