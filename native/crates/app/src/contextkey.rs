@@ -5,7 +5,13 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+// `when` clauses hold JavaScript `RegExp`s. Oniguruma runs them on the desktop, where a C regex
+// engine is available; a browser has none, so the wasm build runs the same patterns through the
+// `regex` crate instead. See `JsRegex::new` for what that costs.
+#[cfg(not(target_family = "wasm"))]
 use onig::{Regex, RegexOptions, Syntax};
+#[cfg(target_family = "wasm")]
+use regex::Regex;
 use serde_json::Value;
 
 use crate::keybindings::Os;
@@ -72,23 +78,45 @@ impl JsRegex {
         if flags.chars().any(|flag| !"dgimsuvy".contains(flag)) {
             return None;
         }
-        // Perl syntax runs with SINGLELINE: `^` and `$` anchor the whole string unless `m` negates it, as in JavaScript.
-        let mut options = RegexOptions::REGEX_OPTION_NONE;
-        if canonical.contains('i') {
-            options |= RegexOptions::REGEX_OPTION_IGNORECASE;
-        }
-        if canonical.contains('m') {
-            options |= RegexOptions::REGEX_OPTION_NEGATE_SINGLELINE;
-        }
-        if canonical.contains('s') {
-            options |= RegexOptions::REGEX_OPTION_MULTILINE;
-        }
-        let compiled = Regex::with_options(pattern, options, Syntax::perl_ng()).ok()?;
+        #[cfg(not(target_family = "wasm"))]
+        let compiled = {
+            // Perl syntax runs with SINGLELINE: `^` and `$` anchor the whole string unless `m` negates it, as in JavaScript.
+            let mut options = RegexOptions::REGEX_OPTION_NONE;
+            if canonical.contains('i') {
+                options |= RegexOptions::REGEX_OPTION_IGNORECASE;
+            }
+            if canonical.contains('m') {
+                options |= RegexOptions::REGEX_OPTION_NEGATE_SINGLELINE;
+            }
+            if canonical.contains('s') {
+                options |= RegexOptions::REGEX_OPTION_MULTILINE;
+            }
+            Regex::with_options(pattern, options, Syntax::perl_ng()).ok()?
+        };
+        // The same three flags as an inline prefix. A pattern the `regex` crate cannot express -
+        // lookbehind, a backreference - returns `None` here, and a `when` clause that cannot be
+        // compiled never matches, which is the answer an unknown key gives too. Nothing is silently
+        // matched the wrong way.
+        #[cfg(target_family = "wasm")]
+        let compiled = {
+            let mut flags = String::new();
+            if canonical.contains('i') {
+                flags.push('i');
+            }
+            if canonical.contains('m') {
+                flags.push('m');
+            }
+            if canonical.contains('s') {
+                flags.push('s');
+            }
+            let prefixed = if flags.is_empty() { pattern.to_string() } else { format!("(?{flags}){pattern}") };
+            Regex::new(&prefixed).ok()?
+        };
         Some(JsRegex { source: escape_regex_source(pattern), flags: canonical, compiled: Arc::new(compiled) })
     }
 
     fn test(&self, value: Option<&Value>) -> bool {
-        self.compiled.find(&js_string(value)).is_some()
+        engine_matches(&self.compiled, &js_string(value))
     }
 }
 
@@ -1337,3 +1365,15 @@ fn regex_from_lexeme(lexeme: &str) -> Option<JsRegex> {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether the compiled pattern matches anywhere in `text`. The two engines name it differently:
+/// Oniguruma's `find` returns the match, the `regex` crate's `is_match` returns the answer.
+#[cfg(not(target_family = "wasm"))]
+fn engine_matches(engine: &Regex, text: &str) -> bool {
+    engine.find(text).is_some()
+}
+
+#[cfg(target_family = "wasm")]
+fn engine_matches(engine: &Regex, text: &str) -> bool {
+    engine.is_match(text)
+}

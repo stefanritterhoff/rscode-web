@@ -11,7 +11,12 @@ mod tests;
 use std::collections::HashMap;
 use std::path::Path;
 
+// A browser has no extension host, so there is nothing to scan: the wasm build gets the same
+// shape from `no_extensions`, always empty (`web/port-plan.md`).
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
+#[cfg(target_family = "wasm")]
+pub use crate::no_extensions::ScannedExtension;
 use serde_json::Value;
 
 use crate::contextkey::{Context, Expr, implies};
@@ -1030,6 +1035,9 @@ pub(crate) fn command_enablements(extensions: &[ScannedExtension]) -> HashMap<&s
 }
 
 /// The user's keybindings.json (`KeybindingIO.readUserKeybindingItem`); a missing or broken file adds nothing.
+// Reads a file, so it waits for the host seam (`web/port-plan.md`, stage S5): the web build
+// gets its user keybindings from the seam once `crates/host` exists.
+#[cfg(not(target_family = "wasm"))]
 pub fn user_keybindings(path: &Path) -> Vec<Item> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     let Ok(Value::Array(rules)) = serde_json::from_str::<Value>(&crate::theme::strip_jsonc(&text)) else {

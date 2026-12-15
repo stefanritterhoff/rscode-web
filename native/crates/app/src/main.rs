@@ -35,7 +35,6 @@ mod command_palette;
 mod commands;
 mod custom_tree;
 mod decorations;
-#[cfg(not(target_family = "wasm"))]
 mod contextkey;
 #[cfg(not(target_family = "wasm"))]
 mod debug;
@@ -82,13 +81,12 @@ mod host_sync;
 mod input_box;
 #[cfg(not(target_family = "wasm"))]
 mod keybinding_editing;
-#[cfg(not(target_family = "wasm"))]
 mod keybindings;
 #[cfg(not(target_family = "wasm"))]
 mod keybindings_editor;
-#[cfg(not(target_family = "wasm"))]
 mod keyboard_layout;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(target_family = "wasm")]
+mod no_extensions;
 mod keyboard_mapper;
 #[cfg(not(target_family = "wasm"))]
 mod system_wide_keybindings;
