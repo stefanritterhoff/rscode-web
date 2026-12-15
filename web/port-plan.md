@@ -41,6 +41,16 @@ A shared `target/` looks like the obvious saving and is the wrong one: cargo tak
 
 This does not apply to CI. The tool's own documentation says it is not designed for GitHub Actions-like runners and points them at `rust-cache`, which is what `.github/workflows/web.yml` implements with `actions/cache`; runners are ephemeral, so there is no second worktree to save from.
 
+## Build tooling
+
+Three tools keep coming up, and they are not competitors so much as three different bets. None of them is on the publish path today.
+
+- **`actions/cache` on `native/target`** (what `.github/workflows/web.yml` does). Keeps a run's compiled dependencies for the next run. Coarse - one key, one blob, and the whole entry lives inside the repository's 10 GB cache budget - but it is the right tool for an ephemeral runner, and after the save-on-miss bug in `decisions.md` it takes the port build from 214 s to 115 s.
+- **[trucker](https://github.com/alfredjeanlab/trucker)**. Shares compiled crates between worktrees on one machine, in `~/.cache/trucker`. For the local swarm, not for CI (see "Local builds with many worktrees" above).
+- **[blaze](https://github.com/indexable-inc/blaze)**. Not a cache at all: a from-scratch Rust compiler and build system with its own frontend, its own LLVM-free codegen and a per-*item* store, marketed at agents that want to check every edit. It is the fastest thing here when it works and the least proven.
+
+Blaze cannot produce our artifact yet: what it builds for wasm is `wasm32-wasip1` executables and `wasm32-unknown-unknown` **cdylibs**, and the port ships a `wasm32-unknown-unknown` **binary**. So the publish path stays rustc, and the question worth answering is only whether `blaze check` typechecks this workspace quickly enough to speed up the module-by-module pull. `.github/workflows/blaze.yml` answers that: dispatch-only, its own workflow, every step tolerant of failure, and it prints a `cargo check -p app` timing beside blaze's for comparison so the answer is a number rather than a claim.
+
 ## Rules
 
 - One module per change where possible; the check is the stage's own command, run locally, not a full test sweep.

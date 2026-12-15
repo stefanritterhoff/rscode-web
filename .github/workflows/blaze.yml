@@ -11,6 +11,12 @@ name: Blaze (experiment)
 
 on:
   workflow_dispatch:
+  push:
+    # `workflow_dispatch` needs the file on the default branch, and this one lives on `web` (the port
+    # branch) while `main` mirrors upstream. A push that touches only this file therefore runs it,
+    # which is also how to re-measure it: edit a comment, push, read the numbers.
+    branches: [web]
+    paths: ['.github/workflows/blaze.yml']
 
 permissions:
   contents: read
