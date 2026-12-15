@@ -75,6 +75,14 @@
             window.addEventListener("unhandledrejection", (event) =>
                 fail("unhandled rejection", event.reason?.stack ?? String(event.reason)),
             );
+            // A Rust panic in wasm traps and aborts, which fires no `error` event: the only trace is
+            // what `console_error_panic_hook` writes to the console. Mirroring console.error onto the
+            // page is what turns "blank canvas" into a message someone can act on.
+            const consoleError = console.error.bind(console);
+            console.error = (...args) => {
+                consoleError(...args);
+                fail("console.error", args.map((arg) => String(arg)).join(" "));
+            };
 
             try {
                 const { default: init } = await import("./rscode.js");
