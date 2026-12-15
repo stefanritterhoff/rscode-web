@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use gpui::{Animation, AnimationExt, AnyElement, Context, MouseButton, Task, Transformation, div, percentage, prelude::*, px, svg};
+use gpui::{Animation, AnimationExt, AnyElement, Context, MouseButton, Task, Transformation, div, percentage, prelude::*, px};
 
 use super::Workbench;
 use super::hover::{HoverContent, HoverOptions};
@@ -63,14 +63,14 @@ impl Workbench {
         let font_size = line_height / 1.5;
         let icon_size = (font_size * 0.8).round();
         let foreground = self.foreground_or("editor.foreground");
-        let icons = self.app_root.join("node_modules/@vscode/codicons/src/icons");
-        let spinner = svg()
-            .external_path(icons.join("loading.svg").to_string_lossy().into_owned())
-            .size(px(icon_size))
-            .text_color(foreground)
-            // codicon-animations.css: `codicon-modifier-spin` turns once in 1.5s in 30 steps.
-            .with_animation("inline-progress-spin", Animation::new(Duration::from_millis(1500)).repeat(), |icon, delta| icon.with_transformation(Transformation::rotate(percentage((delta * 30.).floor() / 30.))));
-        let close = svg().external_path(icons.join("close.svg").to_string_lossy().into_owned()).size(px((font_size * 0.9).round())).text_color(foreground);
+        let spinner = crate::codicons::svg(&self.app_root, "loading").map(|spinner| {
+            spinner
+                .size(px(icon_size))
+                .text_color(foreground)
+                // codicon-animations.css: `codicon-modifier-spin` turns once in 1.5s in 30 steps.
+                .with_animation("inline-progress-spin", Animation::new(Duration::from_millis(1500)).repeat(), |icon, delta| icon.with_transformation(Transformation::rotate(percentage((delta * 30.).floor() / 30.))))
+        });
+        let close = crate::codicons::svg(&self.app_root, "close").map(|close| close.size(px((font_size * 0.9).round())).text_color(foreground));
         let widget = div()
             .id("inline-progress-widget")
             .group("inline-progress")
@@ -83,8 +83,8 @@ impl Workbench {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .child(div().group_hover("inline-progress", |icon| icon.invisible()).child(spinner))
-            .child(div().absolute().invisible().group_hover("inline-progress", |icon| icon.visible()).child(close))
+            .child(div().group_hover("inline-progress", |icon| icon.invisible()).children(spinner))
+            .child(div().absolute().invisible().group_hover("inline-progress", |icon| icon.visible()).children(close))
             .child(self.hover_target("inline-progress-hover", HoverContent::Text(progress.title.clone()), HoverOptions::mouse()))
             .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, _, cx| {
                 cx.stop_propagation();

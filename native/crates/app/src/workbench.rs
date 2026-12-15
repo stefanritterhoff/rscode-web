@@ -2441,11 +2441,8 @@ impl Workbench {
     fn styled_icon(&self, name: &str, box_size: f32, icon_size: f32, style: impl FnOnce(gpui::Svg) -> gpui::Svg) -> Div {
         let ids = crate::codicons::icon_ids(name);
         let icon = match self.product_icons.as_ref().and_then(|theme| theme.svg(&ids, icon_size)) {
-            Some(glyph) => svg().data(glyph.as_bytes()),
-            None => {
-                let codicon = ids.last().expect("icon_ids starts with the id");
-                svg().external_path(crate::codicons::svg_path(&self.app_root, crate::symbol_icons::svg_name(codicon)).to_string_lossy().into_owned())
-            }
+            Some(glyph) => Some(svg().data(glyph.as_bytes())),
+            None => crate::codicons::svg(&self.app_root, crate::symbol_icons::svg_name(ids.last().expect("icon_ids starts with the id"))),
         };
         div()
             .debug_selector(|| format!("codicon-{}", ids[0]))
@@ -2455,7 +2452,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .child(style(icon.size(px(icon_size))))
+            .children(icon.map(|icon| style(icon.size(px(icon_size)))))
     }
 }
 

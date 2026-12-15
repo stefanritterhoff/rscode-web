@@ -1,16 +1,28 @@
 //! `DiskFileSystemProvider` (platform/files/node/diskFileSystemProvider.ts) with the Trash of
 //! `DiskFileSystemProviderClient` / Electron's `shell.trashItem`.
+//!
+//! Two arms, because a browser has no `std::fs` to be a disk over. On every native target this is the
+//! provider upstream has, reading paths with the standard library. On `wasm32-unknown-unknown` it is the page's
+//! folder: the calls are the same nine, answered from the tree `web/app/index.html` published and wrote back
+//! through the handle it kept (`files::browser`), so a call site that names `Disk` does not know which arm it
+//! got. What the browser cannot do - rename, copy, a Trash, sizes and times - answers with the reason rather
+//! than pretending.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_family = "wasm"))]
 use std::time::SystemTime;
 
 #[cfg(unix)]
 use crate::EXECUTABLE;
 #[cfg(not(target_family = "wasm"))]
 use crate::LOCKED;
-use crate::{DIRECTORY, FILE, FileSystem, Resource, Result, SYMBOLIC_LINK, Stat};
-use crate::{FILE_EXISTS, FILE_IS_A_DIRECTORY, FILE_NOT_A_DIRECTORY, FILE_NOT_FOUND, NO_PERMISSIONS, UNAVAILABLE, UNKNOWN, provider_error};
+#[cfg(not(target_family = "wasm"))]
+use crate::{DIRECTORY, FILE, SYMBOLIC_LINK};
+use crate::{FileSystem, Resource, Result, Stat};
+#[cfg(not(target_family = "wasm"))]
+use crate::UNAVAILABLE;
+use crate::{FILE_EXISTS, FILE_IS_A_DIRECTORY, FILE_NOT_A_DIRECTORY, FILE_NOT_FOUND, NO_PERMISSIONS, UNKNOWN, provider_error};
 
 /// diskFileSystemProviderClient.ts on macOS: FileReadWrite, FileOpenReadWriteClose, FileReadStream, FileFolderCopy,
 /// FileWriteUnlock, FileAtomicRead/Write/Delete, FileClone, FileRealpath, FileAppend, Trash; no PathCaseSensitive.
@@ -52,6 +64,7 @@ fn windows_errno(err: &std::io::Error) -> Option<i32> {
 /// The resource's path, refused as diskFileSystemProvider.ts `toFileSystemProviderError` reports Node's
 /// `ERR_UNC_HOST_NOT_ALLOWED` when its UNC host is not allowed. On Windows its `fsPath`: an extension's `URI.file`
 /// is `/c:/a` or has an authority, the port's own resources hold the path as opened, and `fsPath` reads both.
+#[cfg(not(target_family = "wasm"))]
 fn path(resource: &Resource) -> Result<PathBuf> {
     let path = fs_path(resource);
     crate::unc::check_unc_access(&path).map_err(|err| provider_error(UNKNOWN, crate::unc::provider_message(&err)))?;
@@ -59,6 +72,7 @@ fn path(resource: &Resource) -> Result<PathBuf> {
 }
 
 /// `SymlinkSupport.stat`: follows a link and marks it; `ctime` is the birth time.
+#[cfg(not(target_family = "wasm"))]
 pub fn stat_path(path: &Path) -> Result<Stat> {
     let link = std::fs::symlink_metadata(path).map_err(|err| io_error(err, "lstat", path))?;
     let is_link = link.file_type().is_symlink();
@@ -104,12 +118,6 @@ fn permissions(metadata: &std::fs::Metadata) -> Option<u32> {
     write_locked(metadata).then_some(LOCKED)
 }
 
-/// A browser's files carry no mode bits: `stat` reports neither Locked nor Executable.
-#[cfg(target_family = "wasm")]
-fn permissions(_: &std::fs::Metadata) -> Option<u32> {
-    None
-}
-
 /// diskFileSystemProvider.ts `stat`'s Locked: no owner write bit, on Windows the read-only attribute.
 #[cfg(not(target_family = "wasm"))]
 pub fn write_locked(metadata: &std::fs::Metadata) -> bool {
@@ -143,6 +151,7 @@ pub(crate) fn validate_write(file: &Path, create: bool, overwrite: bool) -> Resu
 }
 
 /// `validateMoveCopy`: the source must exist; an existing target needs `overwrite` and is deleted first unless both are files.
+#[cfg(not(target_family = "wasm"))]
 fn validate_move_copy(from: &Path, to: &Path, copy: bool, overwrite: bool) -> Result<Stat> {
     let Ok(from_stat) = stat_path(from) else { return Err(provider_error(FILE_NOT_FOUND, "File to move/copy does not exist")) };
     if from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase() {
@@ -162,6 +171,7 @@ fn validate_move_copy(from: &Path, to: &Path, copy: bool, overwrite: bool) -> Re
 }
 
 /// pfs.ts `copy` with `preserveSymlinks`: links are recreated, not followed.
+#[cfg(not(target_family = "wasm"))]
 fn copy_entry(source: &Path, target: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(source).map_err(|err| io_error(err, "lstat", source))?;
     if metadata.file_type().is_symlink() {
@@ -262,12 +272,49 @@ fn symlink(link: &Path, source: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
-/// A browser's file system has no symbolic links, so `copy` never has one to recreate.
+/// The page's folder: the same nine calls, answered from the tree `web/app/index.html` published and wrote
+/// back through the handle it kept (`files::browser`). Nothing here crosses into JavaScript except the page's
+/// own four functions, and none of it touches `std::fs`, which on this target answers every call the same way.
 #[cfg(target_family = "wasm")]
-fn symlink(_link: &Path, _source: &Path, _target: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::from(ErrorKind::Unsupported))
+impl FileSystem for Disk {
+    fn capabilities(&mut self, scheme: &str) -> Option<u32> {
+        (scheme == "file").then_some(crate::browser::CAPABILITIES)
+    }
+
+    fn stat(&mut self, resource: &Resource) -> Result<Stat> {
+        crate::browser::stat(resource)
+    }
+
+    fn read_dir(&mut self, resource: &Resource) -> Result<Vec<(String, u32)>> {
+        crate::browser::read_dir(resource)
+    }
+
+    fn read_file(&mut self, resource: &Resource, _cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>> {
+        crate::browser::read_file(resource)
+    }
+
+    fn write_file(&mut self, resource: &Resource, content: &[u8], create: bool, overwrite: bool) -> Result<()> {
+        crate::browser::write_file(resource, content, create, overwrite)
+    }
+
+    fn mkdir(&mut self, resource: &Resource) -> Result<()> {
+        crate::browser::mkdir(resource)
+    }
+
+    fn delete(&mut self, resource: &Resource, recursive: bool, use_trash: bool) -> Result<()> {
+        crate::browser::delete(resource, recursive, use_trash)
+    }
+
+    fn rename(&mut self, from: &Resource, to: &Resource, _overwrite: bool) -> Result<()> {
+        crate::browser::rename(from, to)
+    }
+
+    fn copy(&mut self, from: &Resource, to: &Resource, _overwrite: bool) -> Result<()> {
+        crate::browser::copy(from, to)
+    }
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl FileSystem for Disk {
     fn capabilities(&mut self, scheme: &str) -> Option<u32> {
         (scheme == "file").then_some(CAPABILITIES)
@@ -366,14 +413,6 @@ fn trash_delete(target: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     trash::macos::TrashContextExtMacos::set_delete_method(&mut context, trash::macos::DeleteMethod::NsFileManager);
     context.delete(target).map_err(|err| provider_error(UNKNOWN, err.to_string()))
-}
-
-/// A browser has no Trash, and `trash` 5 does not build for a target with no OS, so the wasm build has no Trash
-/// backend: `enable_trash` is false there, so the service does not ask, and a direct ask reports `Unavailable`
-/// rather than deleting what the caller asked to keep recoverable.
-#[cfg(target_family = "wasm")]
-fn trash_delete(target: &Path) -> Result<()> {
-    Err(provider_error(UNAVAILABLE, format!("Unable to move '{}' to the Trash: a browser has no Trash", target.display())))
 }
 
 /// The working copy file service with no participants and the setting defaults, for operations that run

@@ -234,14 +234,17 @@ fn main() {
         cx.open_window(options, |_, cx| {
             // The workbench is told what a page can answer and nothing it cannot: the color theme the
             // settings file names by default is compiled into the module (`theme/web.rs`), the settings
-            // are the registry's own defaults until a folder is open, there is no extension host to
-            // talk to, and no folder is open yet, so this is the empty window VS Code opens on a first
-            // run. What the frame draws is the workbench's own layout, not a second one written here
-            // (`web/port-plan.md`, "The invariant").
+            // are the registry's own defaults, and there is no extension host to talk to. The folder is
+            // the one the page opened - `globalThis.rscode.fs` walked it before `init()`, and
+            // `files::browser` holds its tree - so the window opens onto a workspace the explorer can
+            // list, and onto VS Code's empty window when the page has no folder. What the frame draws is
+            // the workbench's own layout, not a second one written here (`web/port-plan.md`, "The
+            // invariant").
+            let workspace = files::browser::root().map(Workspace::open);
             let theme = crate::theme::web_theme().expect("the compiled-in color theme parses");
             let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), PathBuf::from("/rscode/User"), None)));
             let host = host_sync::HostSync::new(std::sync::mpsc::channel().0);
-            cx.new(|cx| Workbench::new(theme, PathBuf::from("/"), None, languages::Languages::new(&[]), settings, host, cx))
+            cx.new(|cx| Workbench::new(theme, PathBuf::from("/"), workspace, languages::Languages::new(&[]), settings, host, cx))
         })
         .expect("the browser platform opens the first window");
         cx.activate(true);

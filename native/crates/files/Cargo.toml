@@ -18,6 +18,11 @@ serde_json.workspace = true
 # notify falls back to its own PollWatcher.
 notify = "9"
 
+# The page's own file system: a browser reaches a folder through a handle it was given, not through a path, so the
+# browser provider is filled from the page at boot and writes back through it (`web/decisions.md`, the folder seam).
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "0.2"
+
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 # NSFileManager trashItemAtURL, as Electron's shell.trashItem. A browser has no Trash, and trash 5's platform module
 # is cfg'd out for a target with no OS, so it does not build for wasm (disk::trash_delete has the wasm arm).

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
-use gpui::{Animation, AnimationExt, AnyElement, BorderStyle, Bounds, Context, Div, Stateful, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, Transformation, Window, canvas, div, outline, percentage, point, px, svg};
+use gpui::{Animation, AnimationExt, AnyElement, BorderStyle, Bounds, Context, Div, Stateful, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, Transformation, Window, canvas, div, outline, percentage, point, px};
 use serde_json::{Value, json};
 
 use super::Workbench;
@@ -71,17 +71,17 @@ impl Workbench {
             // statusbarItem.ts: a non-breaking space between the spinner and the text.
             label = self.status_entry_label(&format!("\u{a0}{}", entry.text), color, hover);
             // codicon-animations.css: `codicon-modifier-spin` turns once in 1.5s in 30 steps.
-            let path = self.app_root.join("node_modules/@vscode/codicons/src/icons/loading.svg");
-            let spinner = svg()
-                .external_path(path.to_string_lossy().into_owned())
-                .size(px(16.))
-                .flex_none()
-                .text_color(color)
-                .when_some(hover, |spinner, hover| spinner.group_hover(STATUS_ITEM_GROUP, move |spinner| spinner.text_color(hover)))
-                .with_animation("status-progress-spin", Animation::new(Duration::from_millis(1500)).repeat(), |spinner, delta| {
-                    spinner.with_transformation(Transformation::rotate(percentage((delta * 30.).floor() / 30.)))
-                });
-            label = div().flex().items_center().child(spinner).child(label);
+            let spinner = crate::codicons::svg(&self.app_root, "loading").map(|spinner| {
+                spinner
+                    .size(px(16.))
+                    .flex_none()
+                    .text_color(color)
+                    .when_some(hover, |spinner, hover| spinner.group_hover(STATUS_ITEM_GROUP, move |spinner| spinner.text_color(hover)))
+                    .with_animation("status-progress-spin", Animation::new(Duration::from_millis(1500)).repeat(), |spinner, delta| {
+                        spinner.with_transformation(Transformation::rotate(percentage((delta * 30.).floor() / 30.)))
+                    })
+            });
+            label = div().flex().items_center().children(spinner).child(label);
         }
         let label = label.when_some(own_color, |label, color| label.text_color(color));
         let command = entry.command.clone();

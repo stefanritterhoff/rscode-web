@@ -37,8 +37,36 @@ pub fn svg_path(app_root: &Path, name: &str) -> PathBuf {
     static ALIASES: OnceLock<HashMap<String, String>> = OnceLock::new();
     let icons = app_root.join("node_modules/@vscode/codicons/src/icons");
     let aliases = ALIASES.get_or_init(|| read_aliases(&app_root.join("node_modules/@vscode/codicons/src/template/mapping.json"), &icons));
-    let name = DERIVED.iter().find(|(derived, _)| *derived == name).map_or(name, |(_, glyph)| glyph);
+    let name = derived_name(name);
     icons.join(format!("{}.svg", aliases.get(name).map_or(name, String::as_str)))
+}
+
+/// The icon `name` draws instead of itself, if it is one of `DERIVED`'s.
+fn derived_name(name: &str) -> &str {
+    DERIVED.iter().find(|(derived, _)| *derived == name).map_or(name, |(_, glyph)| glyph)
+}
+
+/// The codicon SVGs, compiled into the module: a page has no `node_modules` and no `std::fs::read` for gpui to
+/// load an `external_path` with (`web/tools/codicon-svgs.mjs` generates the table, and the icons it points at are
+/// committed in `assets/codicons`).
+#[cfg(target_family = "wasm")]
+mod svgs;
+
+/// The icon to draw for the codicon `name` - the name `svg_path` takes: the file under `app_root` natively, and in
+/// a page the bytes compiled into the module, drawn from memory as a product icon theme's glyphs already are. A
+/// name the package does not ship is `None`, which draws nothing, as a missing file draws nothing natively.
+pub fn svg(app_root: &Path, name: &str) -> Option<gpui::Svg> {
+    // gpui loads an `external_path` with `std::fs::read`, which a page answers `Unsupported`; the table is the
+    // package's `src/icons`, resolved the way `read_aliases` resolves the names of a code point.
+    #[cfg(target_family = "wasm")]
+    let icon = {
+        let _ = app_root;
+        let name = derived_name(name);
+        svgs::ICONS.binary_search_by(|(candidate, _)| (*candidate).cmp(name)).ok().map(|index| gpui::svg().data(svgs::ICONS[index].1))
+    };
+    #[cfg(not(target_family = "wasm"))]
+    let icon = Some(gpui::svg().external_path(svg_path(app_root, name).to_string_lossy().into_owned()));
+    icon
 }
 
 /// iconRegistry.ts `_resolveIconDefinition`'s walk: `id`, then each registered default after it, ending at a codicon

@@ -31,10 +31,32 @@
             #error[hidden] {
                 display: none;
             }
+            /* The only control the workbench does not draw: a folder has to come from a click's gesture, and
+               the workbench's own "Open Folder" is a native dialog a page has no access to. */
+            #open-folder {
+                position: fixed;
+                top: 8px;
+                right: 8px;
+                z-index: 10;
+                padding: 4px 10px;
+                border: 1px solid #3c3c3c;
+                border-radius: 4px;
+                background: #252526;
+                color: #cccccc;
+                font: 12px/1.5 system-ui, sans-serif;
+                cursor: pointer;
+            }
+            #open-folder:hover {
+                background: #37373d;
+            }
+            #open-folder[hidden] {
+                display: none;
+            }
         </style>
     </head>
     <body>
         <pre id="error" hidden></pre>
+        <button id="open-folder" hidden>Open Folder…</button>
         <script type="module">
             // A panic or a failed instantiation must not look like a blank page: the panic hook puts
             // the message in the console, and this puts it on screen too.
@@ -55,6 +77,281 @@
                 consoleError(...args);
                 fail("console.error", args.map((arg) => String(arg)).join(" "));
             };
+
+            // The page's file system, which Rust holds a cache of (`files::browser`).
+            //
+            // A browser hands a page a *handle*, never a path, and every call on one is a promise, while
+            // `files::FileSystem` is synchronous. So the page owns the asynchronous half: it opens one folder -
+            // the one picked earlier, still granting readwrite, or else the origin private file system -
+            // walks it once here, and publishes the tree as JSON on `globalThis.rscode.fs` before it loads the
+            // module, and writes, creates folders and deletes through the handles it kept. Rust reads the tree
+            // once and answers every file system call from memory.
+            //
+            // Two limits are the browser's and are reported as they are rather than worked around: a file is
+            // published as *text* (it is read once, as a UTF-8 string) and not at all if it is not UTF-8 or is
+            // over `MAX_TEXT`, and a write is queued here and returns immediately, because a save in the
+            // workbench cannot await a promise.
+
+            const MAX_TEXT = 1 << 20;
+            const TEXT = new TextDecoder("utf-8", { fatal: true });
+
+            // The database name is the spike's, so a folder picked in the feasibility page is still the folder
+            // this page opens: it names handles a browser has already stored.
+            const DATABASE = "rscode-web-p0:handles";
+            const STORE = "folders";
+            const HANDLE = "folder";
+
+            const open = { root: null, source: "none", path: "/", entries: [] };
+            const pending = new Map();
+
+            function database() {
+                return new Promise((resolve, reject) => {
+                    const request = indexedDB.open(DATABASE, 1);
+                    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+                    request.onsuccess = () => resolve(request.result);
+                    request.onerror = () => reject(request.error);
+                });
+            }
+
+            async function remembered() {
+                try {
+                    const db = await database();
+                    return await new Promise((resolve, reject) => {
+                        const request = db.transaction(STORE, "readonly").objectStore(STORE).get(HANDLE);
+                        request.onsuccess = () => resolve(request.result ?? null);
+                        request.onerror = () => reject(request.error);
+                    });
+                } catch (thrown) {
+                    console.warn("rscode: could not read the remembered folder", thrown);
+                    return null;
+                }
+            }
+
+            async function remember(handle) {
+                try {
+                    const db = await database();
+                    await new Promise((resolve, reject) => {
+                        const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(handle, HANDLE);
+                        request.onsuccess = () => resolve();
+                        request.onerror = () => reject(request.error);
+                    });
+                } catch (thrown) {
+                    console.warn("rscode: could not remember the folder", thrown);
+                }
+            }
+
+            // A reload keeps the stored handle and the permission that came with it while the origin still has
+            // it; `requestPermission` needs a gesture, so a page with none opens the origin private file system
+            // instead of failing.
+            async function allowed(handle) {
+                const options = { mode: "readwrite" };
+                try {
+                    if ((await handle.queryPermission(options)) === "granted") {
+                        return true;
+                    }
+                    return (await handle.requestPermission(options)) === "granted";
+                } catch (thrown) {
+                    console.warn("rscode: the remembered folder's permission check failed", thrown);
+                    return false;
+                }
+            }
+
+            // One file, as the tree publishes it: its size always, its text when the browser can give one.
+            async function fileEntry(path, handle) {
+                const blob = await handle.getFile();
+                const entry = { path, kind: "file", size: blob.size };
+                if (blob.size > MAX_TEXT) {
+                    entry.reason = "large";
+                    return entry;
+                }
+                try {
+                    entry.text = TEXT.decode(await blob.arrayBuffer());
+                } catch {
+                    entry.reason = "binary";
+                }
+                return entry;
+            }
+
+            // The whole folder, once, in path order: a folder first, then what it holds, so a directory and its
+            // children are adjacent and Rust's key range finds the children of a folder by its prefix.
+            async function walk(dir, prefix, entries) {
+                const children = [];
+                for await (const handle of dir.values()) {
+                    children.push(handle);
+                }
+                children.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+                for (const handle of children) {
+                    const path = prefix ? `${prefix}/${handle.name}` : handle.name;
+                    if (handle.kind === "directory") {
+                        entries.push({ path, kind: "directory" });
+                        await walk(handle, path, entries);
+                    } else {
+                        entries.push(await fileEntry(path, handle));
+                    }
+                }
+            }
+
+            // The folder handle a relative path names; `""` is the root.
+            async function folder(path, create) {
+                let handle = open.root;
+                for (const name of path.split("/").filter(Boolean)) {
+                    handle = await handle.getDirectoryHandle(name, { create });
+                }
+                return handle;
+            }
+
+            // One chain per path: two saves in a row must not open two writables on the same handle, which
+            // Chromium refuses.
+            function queue(path, job) {
+                const previous = pending.get(path) ?? Promise.resolve();
+                const run = previous.then(job, job);
+                const settled = run.catch(() => {});
+                pending.set(path, settled);
+                run
+                    .then(() => {
+                        if (pending.get(path) === settled) {
+                            pending.delete(path);
+                        }
+                    })
+                    .catch((thrown) => {
+                        pending.delete(path);
+                        console.error(`rscode: ${path}`, thrown);
+                    });
+            }
+
+            // Remembers a write in the tree, so a read after a save answers what the page wrote.
+            function wrote(path, text) {
+                const entry = open.entries.find((candidate) => candidate.path === path);
+                const written = { path, kind: "file", size: new TextEncoder().encode(text).length, text };
+                if (entry) {
+                    Object.assign(entry, written);
+                    delete entry.reason;
+                } else {
+                    open.entries.push(written);
+                    open.entries.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+                }
+            }
+
+            // Remembers a folder or a deletion, with everything below it.
+            function made(path) {
+                if (!open.entries.some((candidate) => candidate.path === path)) {
+                    open.entries.push({ path, kind: "directory" });
+                    open.entries.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+                }
+            }
+
+            function removed(path) {
+                const below = (candidate) => candidate.path === path || candidate.path.startsWith(`${path}/`);
+                open.entries = open.entries.filter((candidate) => !below(candidate));
+            }
+
+            // The seam `files::browser` declares: four synchronous functions, and the promises stay here.
+            // `pick` answers `""` when no folder was opened, which is how Rust knows nothing is there.
+            const fs = {
+                pick() {
+                    if (!open.root) {
+                        return "";
+                    }
+                    return JSON.stringify({ root: open.path, source: open.source, entries: open.entries });
+                },
+                write(path, text) {
+                    if (!open.root) {
+                        return 0;
+                    }
+                    queue(path, async () => {
+                        const names = path.split("/").filter(Boolean);
+                        const name = names.pop();
+                        let dir = open.root;
+                        for (const segment of names) {
+                            dir = await dir.getDirectoryHandle(segment, { create: true });
+                        }
+                        const handle = await dir.getFileHandle(name, { create: true });
+                        const writable = await handle.createWritable();
+                        await writable.write(text);
+                        await writable.close();
+                        wrote(path, text);
+                    });
+                    return 1;
+                },
+                mkdir(path) {
+                    if (!open.root) {
+                        return 0;
+                    }
+                    queue(`folder:${path}`, async () => {
+                        await folder(path, true);
+                        made(path);
+                    });
+                    return 1;
+                },
+                remove(path) {
+                    if (!open.root) {
+                        return 0;
+                    }
+                    queue(`remove:${path}`, async () => {
+                        const names = path.split("/").filter(Boolean);
+                        const name = names.pop();
+                        const dir = await folder(names.join("/"), false);
+                        await dir.removeEntry(name, { recursive: true });
+                        removed(path);
+                    });
+                    return 1;
+                },
+            };
+            globalThis.rscode = { ...(globalThis.rscode ?? {}), fs };
+
+            // What the page opens without a gesture. `showDirectoryPicker()` needs one, so it cannot be the
+            // boot path: a picked folder is opened again from IndexedDB while its permission lasts, and
+            // everything else reads the origin private file system, which is also all a browser without a
+            // picker has. Picking a new folder is the button's job.
+            async function openFolder() {
+                const picker = typeof window.showDirectoryPicker === "function";
+                if (picker) {
+                    const recalled = await remembered();
+                    if (recalled && (await allowed(recalled))) {
+                        return { root: recalled, source: "folder", path: `/${recalled.name}` };
+                    }
+                }
+                if (window.isSecureContext && typeof navigator.storage?.getDirectory === "function") {
+                    return { root: await navigator.storage.getDirectory(), source: "opfs", path: "/opfs" };
+                }
+                return null;
+            }
+
+            // The button, which is the gesture `showDirectoryPicker()` wants. The choice is remembered and the
+            // page reloads, because Rust reads the tree once: a live re-read would need the workbench to hand
+            // its file service a new provider, which is the app's next step and not the page's.
+            function offerPicker() {
+                const button = document.getElementById("open-folder");
+                if (typeof window.showDirectoryPicker !== "function") {
+                    return;
+                }
+                const showing = open.source === "folder" || open.entries.length > 0;
+                button.hidden = showing;
+                button.onclick = async () => {
+                    try {
+                        const handle = await window.showDirectoryPicker({ id: "rscode-web", mode: "readwrite" });
+                        await remember(handle);
+                        location.reload();
+                    } catch (thrown) {
+                        if (thrown?.name !== "AbortError") {
+                            console.error("rscode: opening a folder failed", thrown);
+                        }
+                    }
+                };
+            }
+
+            const chosen = await openFolder();
+            if (chosen) {
+                open.root = chosen.root;
+                open.source = chosen.source;
+                open.path = chosen.path;
+                try {
+                    await walk(chosen.root, "", open.entries);
+                } catch (thrown) {
+                    console.error(`rscode: reading ${open.path} failed`, thrown);
+                }
+            }
+            offerPicker();
 
             try {
                 const { default: init } = await import("./rscode.js");

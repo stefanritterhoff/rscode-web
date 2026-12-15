@@ -11,6 +11,7 @@
 //! - `RegexOptions` are translated to inline flags (`(?i)`, `(?m)`); `NEGATE_SINGLELINE` is `regex`'s default and maps to nothing.
 //! - Oniguruma's `\G`, `\K` and variable-length lookbehind do not exist; a grammar that needs them loses those rules and keeps the rest.
 //! - A name belongs to one group. Oniguruma lets two groups share a name and `foreach_name` reports them together; `regex` rejects the pattern, so a grammar that names two groups the same loses its `group_index` lookup rather than getting one of the two.
+//! - An escaped `<` or `>` is the character, as Oniguruma and JavaScript's `RegExp` read it. `regex` rejects those two escapes inside a character class ("invalid escape sequence found in character class"), and it reads them as the characters everywhere else, so `translated` drops the backslash and the pattern means the same thing in both dialects. `crates/app/src/editor/in_place_replace.rs`'s `DEFAULT_WORD_REGEXP` - wordHelper.ts's own, which escapes every separator - needs it: without it the workbench traps the moment any file opens.
 //!
 //! What is absent besides the dialect: the rest of `onig`'s surface, which is everything the port's call sites do not use. A call site that needs one of those methods fails to compile here rather than quietly doing something else.
 
@@ -151,6 +152,30 @@ pub struct Regex {
     inner: regex::Regex,
 }
 
+/// The pattern as `regex` reads it: `\<` and `\>` are the characters themselves, which is what Oniguruma and
+/// JavaScript's `RegExp` make of them and the one escape the two dialects disagree on inside a character class
+/// (`[^\<\>]` is a valid Oniguruma class and an invalid `regex` one). Escapes are consumed in pairs, so the
+/// `\\` of a literal backslash is left alone.
+fn translated(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    while let Some(next) = chars.next() {
+        if next != '\\' {
+            out.push(next);
+            continue;
+        }
+        match chars.next() {
+            Some(angle @ ('<' | '>')) => out.push(angle),
+            Some(escape) => {
+                out.push('\\');
+                out.push(escape);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
 impl Regex {
     pub fn new(pattern: &str) -> Result<Regex, Error> {
         Self::with_options(pattern, RegexOptions::REGEX_OPTION_NONE, Syntax::default())
@@ -168,10 +193,11 @@ impl Regex {
         if options.contains(RegexOptions::REGEX_OPTION_MULTILINE) {
             flags.push('m');
         }
+        let source = translated(pattern);
         let source = if flags.is_empty() {
-            pattern.to_string()
+            source
         } else {
-            format!("(?{flags}){pattern}")
+            format!("(?{flags}){source}")
         };
         regex::Regex::new(&source)
             .map(|inner| Regex { inner })
@@ -446,5 +472,18 @@ mod tests {
     #[test]
     fn lookaround_is_absent_rather_than_wrong() {
         assert!(Regex::new(r"(?<=fn )main").is_err());
+    }
+
+    /// The pattern `crates/app/src/editor/in_place_replace.rs` builds when a file opens: JavaScript reads every
+    /// escaped separator as itself and so does Oniguruma, and only `\<` and `\>` are refused by `regex`.
+    #[test]
+    fn an_escaped_angle_bracket_is_the_character() {
+        let word = r#"(-?\d*\.\d\w*)|([^\`\~\!\@\#\$\%\^\&\*\(\)\-\=\+\[\{\]\}\\\|\;\:\'\"\,\.\<\>\/\?\s]+)"#;
+        let regex = Regex::new(word).expect("wordHelper.ts's own pattern compiles");
+        assert_eq!(regex.find("a<b"), Some((0, 1)));
+        assert_eq!(regex.find("<"), None);
+        // Only the angle brackets lose their backslash; a literal one keeps both.
+        assert_eq!(translated(r"\\"), r"\\");
+        assert_eq!(translated(r"\<"), "<");
     }
 }

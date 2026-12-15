@@ -23,7 +23,11 @@ const HSLA: &str = r"^\(\s*((?:360(?:\.0+)?|(?:36[0]|3[0-5][0-9]|[12][0-9][0-9]|
 /// `computeDefaultDocumentColors` over the model's lines joined by `\n` (the regexes run on the whole text).
 pub fn compute_default_document_colors(lines: &[String]) -> Vec<ColorInformation> {
     let text = lines.join("\n");
-    let initial = onig::Regex::new(INITIAL_VALIDATION).expect("the upstream regex compiles");
+    // `defaultDocumentColorsComputer.ts`'s own pattern, and it uses look-ahead and look-behind, which a
+    // browser's engine cannot express: `crates/onig-wasm` is Oniguruma's API over the `regex` crate and has
+    // none. A page then shows a document without colour swatches, which is a missing decoration rather than a
+    // wrong one - the alternative is trapping on the first file the workbench opens (`web/decisions.md`).
+    let Ok(initial) = onig::Regex::new(INITIAL_VALIDATION) else { return Vec::new() };
     let mut result = Vec::new();
     for captures in initial.captures_iter(&text) {
         // `initialMatch.filter(captureGroup => captureGroup !== undefined)`: the match, the scheme, the parameters.

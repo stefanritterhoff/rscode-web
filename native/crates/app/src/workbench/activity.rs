@@ -3,6 +3,7 @@
 //! activity bar item shows one badge, progress first, then the sum of the number badges.
 
 use std::collections::HashMap;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::OnceLock;
 use std::time::Duration;
 use crate::clock::Instant;
@@ -20,10 +21,17 @@ const PROGRESS_MIN_TIME: Duration = Duration::from_millis(300);
 const PROGRESS_ICON: &str = include_str!("activity/progress-badge.svg");
 
 pub(super) fn progress_badge_icon(color: gpui::Rgba) -> AnyElement {
-    svg().external_path(progress_icon_path()).size(px(13.)).text_color(color).into_any_element()
+    // gpui loads an `external_path` with `std::fs::read`, which a page answers `Unsupported`: the glyph's bytes are
+    // already in the module, so a page draws them from memory, with no temporary file to write.
+    #[cfg(target_family = "wasm")]
+    let icon = svg().data(PROGRESS_ICON.as_bytes());
+    #[cfg(not(target_family = "wasm"))]
+    let icon = svg().external_path(progress_icon_path());
+    icon.size(px(13.)).text_color(color).into_any_element()
 }
 
 /// gpui draws svgs from paths: the glyph is written once to the temporary folder.
+#[cfg(not(target_family = "wasm"))]
 fn progress_icon_path() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -232,12 +240,16 @@ impl Workbench {
     /// An `IconBadge`'s codicon; codicon-animations.css `spin`: one turn in 1.5s in 30 steps.
     pub(super) fn badge_icon(&self, icon: &'static str, size: f32, color: gpui::Rgba) -> AnyElement {
         let Some(name) = icon.strip_suffix("~spin") else { return self.icon(icon, size, size, color).into_any_element() };
-        svg()
-            .external_path(crate::codicons::svg_path(&self.app_root, crate::symbol_icons::svg_name(name)).to_string_lossy().into_owned())
-            .size(px(size))
-            .text_color(color)
-            .with_animation("activity-badge-spin", Animation::new(Duration::from_millis(1500)).repeat(), |icon, delta| icon.with_transformation(Transformation::rotate(percentage((delta * 30.).floor() / 30.))))
-            .into_any_element()
+        crate::codicons::svg(&self.app_root, crate::symbol_icons::svg_name(name))
+            .map(|icon| {
+                icon.size(px(size))
+                    .text_color(color)
+                    .with_animation("activity-badge-spin", Animation::new(Duration::from_millis(1500)).repeat(), |icon, delta| {
+                        icon.with_transformation(Transformation::rotate(percentage((delta * 30.).floor() / 30.)))
+                    })
+                    .into_any_element()
+            })
+            .unwrap_or_else(|| div().size(px(size)).into_any_element())
     }
 
     /// `showOnActivityBar` and `withCompositeProgress` for `$startProgress` at a view container or view location

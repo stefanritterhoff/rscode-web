@@ -170,7 +170,7 @@ impl Workbench {
     /// A model of a disk provider's resource (`on_disk`), its stat kept for the save conflict check.
     pub(super) fn read_document(&mut self, scheme: &str, path: &Path) -> std::io::Result<TextDocument> {
         files::unc::check_unc_access(path)?;
-        let bytes = std::fs::read(path)?;
+        let bytes = files::fs::read(path)?;
         if let Some(stat) = stat(path) {
             self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
         }
@@ -189,13 +189,13 @@ impl Workbench {
         if files::unc::check_unc_access(path).is_err() {
             return empty(OpenError::Failed);
         }
-        if let Ok(metadata) = std::fs::metadata(path)
+        if let Ok(metadata) = files::fs::metadata(path)
             && !unlimited
             && metadata.len() as f64 > limit_mb * 1024. * 1024.
         {
             return empty(OpenError::TooLarge(metadata.len()));
         }
-        let bytes = match std::fs::read(path) {
+        let bytes = match files::fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return empty(OpenError::NotFound),
             Err(_) => return empty(OpenError::Failed),
@@ -329,7 +329,7 @@ impl Workbench {
             && FileUserDataProvider::new(self.settings.lock().unwrap().user_home()).enforce_atomic_write_file(&resource(&crate::editor::uri_value(scheme, path)));
         let written = match user_data {
             true => config::service::write_user_data_file(path, bytes),
-            false => std::fs::write(path, bytes),
+            false => files::fs::write(path, bytes),
         };
         written.map_err(|error| write_error(path, error, options.unlock))?;
         if let Some(stat) = stat(path) {
@@ -655,7 +655,7 @@ impl Workbench {
         }
         let Some(model) = self.editors.model(scheme, path) else { return Ok(()) };
         let (was_dirty, encoding) = (model.is_dirty(), model.document().encoding.clone());
-        let sent = match files::unc::check_unc_access(path).and_then(|()| std::fs::read(path)) {
+        let sent = match files::unc::check_unc_access(path).and_then(|()| files::fs::read(path)) {
             Ok(bytes) => {
                 let sent = self.update_model(scheme, path, &encoding::decode(&bytes, &encoding), true, cx);
                 if let Some(stat) = stat(path) {
@@ -875,7 +875,7 @@ impl Workbench {
         if self.text_files.stats.get(&key) == Some(&disk) {
             return;
         }
-        let Ok(bytes) = std::fs::read(path) else { return };
+        let Ok(bytes) = files::fs::read(path) else { return };
         let encoding = self.editors.model(scheme, path).expect("the caller found the model").document().encoding.clone();
         self.update_model(scheme, path, &encoding::decode(&bytes, &encoding), true, cx);
         self.text_files.stats.insert(key, disk);
@@ -939,7 +939,7 @@ fn write_elevated(path: &Path, bytes: &[u8], unlock: bool) -> Result<(), SaveErr
 
 fn stat(path: &Path) -> Option<Stat> {
     files::unc::check_unc_access(path).ok()?;
-    let metadata = std::fs::metadata(path).ok()?;
+    let metadata = files::fs::metadata(path).ok()?;
     Some((metadata.modified().ok()?, metadata.len()))
 }
 

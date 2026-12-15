@@ -730,7 +730,7 @@ impl FileTree {
         if self.provider_resource(folder).is_some() {
             return self.read_entries(folder, sorter, &self.filter_key(folder));
         }
-        let mtime = std::fs::metadata(folder).and_then(|metadata| metadata.modified()).ok();
+        let mtime = files::fs::metadata(folder).and_then(|metadata| metadata.modified()).ok();
         let settled = mtime.filter(|mtime| {
             let fine = mtime.duration_since(UNIX_EPOCH).is_ok_and(|since| since.subsec_nanos() != 0);
             let racy = if fine { Duration::from_millis(100) } else { Duration::from_secs(2) };
@@ -787,7 +787,12 @@ impl FileTree {
             entries.push(Entry { child: child.clone(), nested, is_new: false });
         }
         if let Some(item) = self.new_item.as_ref().filter(|item| item.parent == folder) {
-            let child = Child { path: folder.to_path_buf(), name: String::new(), is_dir: item.is_dir, mtime: SystemTime::now() };
+            // `SystemTime::now()` traps on `wasm32-unknown-unknown` ("time not implemented on this platform"),
+            // and `crate::clock` covers `Instant`, not the wall clock: a page dates the item being created at
+            // the epoch, which sorts it last under `explorer.sortOrder: modified` and nowhere else
+            // (`web/decisions.md`).
+            let now = if cfg!(target_family = "wasm") { std::time::UNIX_EPOCH } else { SystemTime::now() };
+            let child = Child { path: folder.to_path_buf(), name: String::new(), is_dir: item.is_dir, mtime: now };
             entries.push(Entry { child, nested: Vec::new(), is_new: true });
         }
         entries.sort_by(|a, b| sorter.compare(&a.child, !a.nested.is_empty(), &b.child, !b.nested.is_empty()));
@@ -851,11 +856,11 @@ struct Child {
 
 /// The items of `folder` in no order, excluded names too.
 fn read_children(folder: &Path) -> Vec<Child> {
-    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let Ok(entries) = files::fs::read_dir(folder) else { return Vec::new() };
     let mut children = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        let metadata = std::fs::metadata(&path).ok();
+        let metadata = files::fs::metadata(&path).ok();
         children.push(Child {
             name: entry.file_name().to_string_lossy().into_owned(),
             is_dir: metadata.as_ref().is_some_and(|metadata| metadata.is_dir()),

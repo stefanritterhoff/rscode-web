@@ -2,10 +2,19 @@
 //! whatever the caller adds through `FileSystem` (extension providers). Errors keep the JavaScript error names of each
 //! layer; `handle_error` renames them as `MainThreadFileSystem._handleError` does before they reach the host.
 
+// The page's file system reaches out of Rust once: `browser.rs` declares the four functions
+// `web/app/index.html` publishes on `globalThis.rscode.fs`. Edition 2024 spells every foreign declaration
+// `unsafe extern` whether or not its body is safe, and `forbid(unsafe_code)` does not count one - wasm-bindgen
+// replaces the block with safe imports and shims before the lint runs. So the crate keeps its hard gate and has
+// no unsafe item anywhere, as `docs/memory-safety.md` asks (`web/decisions.md`, "The page owns the file system,
+// and Rust holds a cache of it").
 #![forbid(unsafe_code)]
 
+#[cfg(target_family = "wasm")]
+pub mod browser;
 pub mod disk;
 pub mod encoding;
+pub mod fs;
 pub mod glob;
 pub mod operations;
 pub mod unc;
