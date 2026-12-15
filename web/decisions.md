@@ -10,6 +10,14 @@ So the order is: pull the pure modules first, because they are the cheapest and 
 
 Three rules follow. A spike file that duplicates a `crates/app` module is deleted in the same commit that pulls the module - two implementations of one feature are worse than either. New work goes into `native/crates/app` behind cfg gates and onto the host seam, not into the spike, and a brief that proposes otherwise names what blocks the pull. And a report says which `crates/app` files it moved into the wasm build, because that is the number the goal is measured in; the capability table measures the page and cannot tell a port from a reimplementation.
 
+## Oniguruma cannot be linked into the module; the shim is where `onig.wasm` plugs in
+
+`onig_sys` builds Oniguruma's C through `cc`, and that cannot work for `wasm32-unknown-unknown`: the target ships no libc headers, so the first `#include <stdlib.h>` fails (rust-onig#153, open since 2021). No `cc` invocation fixes it, because that target's standard library is deliberately import-free. What exists for the web is a different animal - `vscode-oniguruma`'s `onig.wasm`, Oniguruma built with emscripten, which carries its own libc inside a separate module and exposes a small ABI through a JS wrapper. It is a runtime peer, not a library to link.
+
+So the route to real Oniguruma is a runtime bridge: the page instantiates `onig.wasm` beside `app.wasm` and the port calls its exports through wasm memory. That is unsafe FFI across a module boundary with an ABI Microsoft describes as not intended to become general Oniguruma wasm bindings. It is worth doing for one reason: `textmate`'s only C dependency is Oniguruma, so the bridge buys dialect parity *and* syntax colours at once, where the `regex`-backed shim cannot.
+
+Until then `onig_wasm` stands in on the `regex` crate, and it was written as a shim for exactly this: the call sites are unchanged, so swapping its backend for the bridge is one file, not a hundred edits. Lookaround and backreferences are the casualty meanwhile, documented in its header: a pattern needing them fails to compile, so the feature is absent rather than silently wrong.
+
 ## Retained mode is not the blocker: gpui's view API checks for wasm
 
 The risk this effort was planned around was that rscode's view layer is gpui-fast's retained mode while the browser path is upstream `gpui_web`, so if the two disagreed the port was a rendering-layer rewrite and not a conversion. Measured, they do not disagree. `gpui` at the pinned rev and its whole dependency stack - `resvg`, `image`, `taffy`, `accesskit`, `wgpu` and the rest - type-check for `wasm32-unknown-unknown`, because `web/feasibility` already depends on that same crate at that same rev and renders with it; it is one crate, not a fork of the browser path. What decides the port is then a much smaller question: which of gpui's functions are gated off for wasm, and how many of those does `crates/app` call.
