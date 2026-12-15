@@ -101,17 +101,19 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: upstream
-          key: web-upstream-${{ env.VSCODE_VERSION }}-src-vs-theme
+          key: web-upstream-${{ env.VSCODE_VERSION }}-src-vs-theme-seti
 
-      - name: VS Code ${{ env.VSCODE_VERSION }} (src/vs and the default theme)
+      - name: VS Code ${{ env.VSCODE_VERSION }} (src/vs, the default theme and Seti)
         if: steps.upstream.outputs.cache-hit != 'true'
         run: |
           git clone --branch "$VSCODE_VERSION" --depth 1 --filter=blob:none --sparse \
             https://github.com/microsoft/vscode upstream
           # extensions/theme-defaults is the browser build's colour theme: app/src/theme/web.rs compiles the theme
           # files in with include_str!, because a page has no folder to read them from, so a checkout without
-          # them fails the wasm check rather than a runtime step (`web/decisions.md`).
-          git -C upstream sparse-checkout set src/vs extensions/theme-defaults
+          # them fails the wasm check rather than a runtime step (`web/decisions.md`). extensions/theme-seti is
+          # the same for the file icons, which app/src/file_icons/web.rs compiles in: a page has no extension
+          # folder to scan, so `vs-seti-icon-theme.json` arrives the same way.
+          git -C upstream sparse-checkout set src/vs extensions/theme-defaults extensions/theme-seti
           rm -rf upstream/.git
 
       - if: steps.upstream.outputs.cache-hit != 'true'

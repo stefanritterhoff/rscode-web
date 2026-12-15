@@ -207,7 +207,11 @@ impl KeybindingsEditor {
             columns: table_columns(),
             sash_hovered: None,
             sash_hover: None,
-            table_hovered: (false, Instant::now() - TABLE_BORDER_FADE),
+            // Back-dated so the table's border does not fade in on the first paint - except where the clock has
+            // not been running that long. `Instant::now() - TABLE_BORDER_FADE` panics there ("overflow when
+            // subtracting duration from instant"), and a page's clock is the document's age: a boot faster than
+            // 200 ms - which a warm module cache makes - is younger than the fade it subtracts.
+            table_hovered: (false, Instant::now().checked_sub(TABLE_BORDER_FADE).unwrap_or_else(Instant::now)),
             listed: 0,
             revealed: None,
             filtering: None,
