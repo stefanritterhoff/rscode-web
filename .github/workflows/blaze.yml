@@ -1,0 +1,75 @@
+# An experiment, not a build: can blaze - a from-scratch Rust compiler with its own frontend, no
+# rustc, no cargo, no LLVM - typecheck this workspace, and how fast?
+#
+# It cannot affect the publish: this is its own workflow, it runs on dispatch only, and every step
+# tolerates failure so the run is a measurement either way. The thing it would buy is the port loop,
+# where `cargo check -p app` runs hundreds of times while 75 modules come back into the wasm build;
+# the thing it cannot do yet is produce our artifact, since what blaze builds for wasm today is
+# `wasm32-wasip1` executables and `wasm32-unknown-unknown` cdylibs, and the port ships a wasm32
+# binary (`web/port-plan.md`, "Build tooling").
+name: Blaze (experiment)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The build scripts of app, diff, files and exthost read the VS Code tree through this.
+  VSCODE_SRC: ${{ github.workspace }}/upstream
+
+jobs:
+  check:
+    name: blaze check on the port
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: "1.100.0"
+
+      # The same sparse tree web.yml caches; uncached here on purpose, because this job exists to be
+      # run by hand once in a while and a cache entry it shares would only muddy that.
+      - name: VS Code 1.150.0 (src/vs only)
+        run: |
+          git clone --branch 1.150.0 --depth 1 --filter=blob:none --sparse \
+            https://github.com/microsoft/vscode upstream
+          git -C upstream sparse-checkout set src/vs
+          rm -rf upstream/.git
+
+      - name: Install blaze
+        run: curl -fsSL https://ix.dev/blaze | sh
+
+      - name: Version
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          blaze --version || echo "::warning::blaze did not report a version"
+
+      # Smallest thing first: if blaze cannot check one leaf crate of the workspace, the big check
+      # would only tell us the same thing more slowly.
+      - name: Check one crate
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cd native
+          start=$(date +%s)
+          blaze check -p config 2>&1 | tail -40 || true
+          echo "config: $(( $(date +%s) - start ))s"
+
+      - name: Check the port
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cd native
+          start=$(date +%s)
+          blaze check 2>&1 | tail -60 || true
+          echo "workspace: $(( $(date +%s) - start ))s"
+
+      # `cargo check -p app` is the number to beat: it is what the port is driven by.
+      - name: For comparison, cargo check -p app
+        run: |
+          cd native
+          start=$(date +%s)
+          cargo check -p app 2>&1 | tail -5 || true
+          echo "cargo: $(( $(date +%s) - start ))s"
