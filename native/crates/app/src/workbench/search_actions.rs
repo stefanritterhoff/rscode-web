@@ -966,7 +966,7 @@ impl Workbench {
         let search_cancellation = cancellation.clone();
         // A page has no process to run: the text search is ripgrep, and `std::process::Command` answers
         // `Unsupported` on `wasm32-unknown-unknown`, so the folder is not searched and the input says why rather
-        // than a folder that does exist being reported missing (`web/briefs.md`, the search engine).
+        // than a folder that does exist being reported missing (`web/plan.md`, the search engine).
         #[cfg(target_family = "wasm")]
         let search = cx.background_spawn(async move {
             match query.folder_queries.is_empty() {

@@ -21,7 +21,7 @@ pub fn is_bundled(app_root: &Path) -> bool {
 }
 
 /// A page is never inside a packaged app: it is served from the network, and what it reads arrives as
-/// a wasm module and a folder it opened (`web/port-plan.md`). There is no bundle path to compare
+/// a wasm module and a folder it opened (`web/plan.md`). There is no bundle path to compare
 /// against, which is why `BUNDLED_APP` has no wasm arm.
 #[cfg(target_family = "wasm")]
 pub fn is_bundled(_: &Path) -> bool {

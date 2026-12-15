@@ -47,7 +47,7 @@ pub enum InputId {
     DebugView,
     BreakpointWidget,
     DebugConsole,
-    /// The terminal's find widget, and a page has no terminal (`web/port-plan.md`).
+    /// The terminal's find widget, and a page has no terminal (`web/plan.md`).
     #[cfg(not(target_family = "wasm"))]
     TerminalFind,
     NotebookFind,

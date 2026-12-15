@@ -13,7 +13,7 @@
 //! and becomes an `Err` with the reason, while one the browser later rejects is logged to the console; the
 //! cache is *text*, so a file that is not UTF-8 is listed with its size and cannot be read; and there is
 //! no `move()` the port can rely on, so `rename` and `copy` answer `Unavailable` rather than pretending
-//! (`web/briefs.md` N2, `web/decisions.md` "The page owns the file system, and Rust holds a cache of it").
+//! (`web/plan.md` N2, `web/decisions.md` "The page owns the file system, and Rust holds a cache of it").
 //!
 //! Nothing here is `unsafe` in the sense `docs/memory-safety.md` means: the one `unsafe extern` block is
 //! edition 2024's spelling for *every* foreign declaration, and it declares no pointer, no `Send`/`Sync`

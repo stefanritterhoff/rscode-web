@@ -259,7 +259,7 @@ impl Workbench {
         let Some(appearance) = self.appearance.as_mut() else { return };
         let terminal = appearance.terminal;
         appearance.focused = Some((row, index));
-        // A page draws no terminal (`web/port-plan.md`), so a color or an icon choice has none to apply to.
+        // A page draws no terminal (`web/plan.md`), so a color or an icon choice has none to apply to.
         #[cfg(target_family = "wasm")]
         let _ = terminal;
         match (row, index) {

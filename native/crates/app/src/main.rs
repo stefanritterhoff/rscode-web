@@ -198,7 +198,7 @@ use workbench::Workbench;
 // The browser's entry point. A page has no argv, no second instance, no updater and no window
 // manager, so none of the native startup below applies: `gpui_platform` already routes
 // `application()` to `gpui_web` when `target_family` is `wasm`, and the window it opens is the
-// workbench's (`web/port-plan.md`, stage S6). What the native `main` does before a window exists -
+// workbench's (`web/plan.md`, stage S6). What the native `main` does before a window exists -
 // the command line, the data folder, the storage database, the scanned extensions, the profile - has
 // no browser answer, and every part of it is cfg'd out rather than stood up.
 #[cfg(target_family = "wasm")]
@@ -238,7 +238,7 @@ fn main() {
             // the one the page opened - `globalThis.rscode.fs` walked it before `init()`, and
             // `files::browser` holds its tree - so the window opens onto a workspace the explorer can
             // list, and onto VS Code's empty window when the page has no folder. What the frame draws is
-            // the workbench's own layout, not a second one written here (`web/port-plan.md`, "The
+            // the workbench's own layout, not a second one written here (`web/plan.md`, "The
             // invariant").
             let workspace = files::browser::root().map(Workspace::open);
             let theme = crate::theme::web_theme().expect("the compiled-in color theme parses");
@@ -247,7 +247,7 @@ fn main() {
             cx.new(|cx| {
                 let mut workbench = Workbench::new(theme, PathBuf::from("/"), workspace, languages::Languages::new(&[]), settings, host, cx);
                 // Without the default keybindings every chord falls through to the editor and types its
-                // letter: `Ctrl+S` inserts an `s` instead of saving (`web/briefs.md`, N5). The user's own
+                // letter: `Ctrl+S` inserts an `s` instead of saving (`web/plan.md`, N5). The user's own
                 // `keybindings.json` lives under the page's data folder, which has nothing in it yet, so the
                 // read fails into the empty table that is the truth for a page.
                 workbench.load_keybindings(keybindings::default_keybindings(&[]), PathBuf::from("/rscode/User/keybindings.json"));

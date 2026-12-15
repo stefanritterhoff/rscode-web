@@ -203,7 +203,7 @@ jobs:
 
       # The port itself: native/crates/app built for wasm32-unknown-unknown, published beside the
       # feasibility page at /app/ so the two can be compared while the workbench is pulled back in
-      # (web/port-plan.md). It is the crate the goal is about, and today it draws one frame.
+      # (web/plan.md). It is the crate the goal is about, and today it draws one frame.
       #
       # Its first load is the one number in this job with a ceiling of its own - 15 MB gzipped, S10 - so the
       # served size is read back out of the log and annotated against it. An annotation and not a failed
@@ -228,10 +228,10 @@ jobs:
           fi
           {
             echo ""
-            echo "**First load $gzip_bytes bytes gzipped** against the $budget bytes web/port-plan.md S10 allows."
+            echo "**First load $gzip_bytes bytes gzipped** against the $budget bytes web/plan.md S10 allows."
           } >> "$GITHUB_STEP_SUMMARY"
           if (( gzip_bytes > budget )); then
-            echo "::warning::the port's first load is $gzip_bytes bytes gzipped, $(( gzip_bytes - budget )) over the $budget web/port-plan.md S10 allows"
+            echo "::warning::the port's first load is $gzip_bytes bytes gzipped, $(( gzip_bytes - budget )) over the $budget web/plan.md S10 allows"
           fi
 
       # The check, and nothing around it: `--check` compares each crate's pass/fail and the capability

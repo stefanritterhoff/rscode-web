@@ -6,7 +6,7 @@
 # where `cargo check -p app` runs hundreds of times while 75 modules come back into the wasm build;
 # the thing it cannot do yet is produce our artifact, since what blaze builds for wasm today is
 # `wasm32-wasip1` executables and `wasm32-unknown-unknown` cdylibs, and the port ships a wasm32
-# binary (`web/port-plan.md`, "Build tooling").
+# binary (`web/plan.md`, "Build tooling").
 name: Blaze (experiment)
 
 on:

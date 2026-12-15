@@ -6,7 +6,7 @@
 //!
 //! The same shape `exthost::scan::ScannedExtension` has, minus the filesystem: `location` names the
 //! folder a native scan read, and there is no folder here. The capability this stands for is
-//! extensions, which the web build does not offer (`web/port-plan.md`), so nothing is silently
+//! extensions, which the web build does not offer (`web/plan.md`), so nothing is silently
 //! missing: an empty list is the honest answer.
 
 use std::path::PathBuf;

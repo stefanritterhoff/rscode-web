@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::super::Workbench;
 use super::super::notebooks::{NotebookInput, NotebookRestore};
-// A page has no terminal editor (`web/port-plan.md`), so its scheme and its serializer id have no arm below: a saved
+// A page has no terminal editor (`web/plan.md`), so its scheme and its serializer id have no arm below: a saved
 // terminal editor saves as nothing and restores as an id the state does not know.
 #[cfg(not(target_family = "wasm"))]
 use super::super::editor_ids::{TERMINAL_EDITOR_INPUT, TERMINAL_EDITOR_SCHEME};

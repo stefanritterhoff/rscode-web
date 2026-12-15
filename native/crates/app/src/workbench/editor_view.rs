@@ -143,7 +143,7 @@ impl Workbench {
                 None if self.shows_webview(editor) => part.child(self.webview_editor_body(editor)),
                 None if self.editors.active_tab().is_some_and(|tab| tab.document().scheme == crate::notebook::NOTEBOOK_EDITOR_SCHEME) => part.child(self.notebook_editor_body(window, cx)),
                 None if self.editors.active_multi_diff().is_some() => part,
-                // A terminal is an editor here, and a page has no terminal to draw (`web/port-plan.md`).
+                // A terminal is an editor here, and a page has no terminal to draw (`web/plan.md`).
                 #[cfg(not(target_family = "wasm"))]
                 None if editor.document().scheme == TERMINAL_EDITOR_SCHEME => part.child(self.terminal_editor_body(editor, window, cx)),
                 None if editor.document().open_error.is_some() => part.child(self.editor_placeholder(cx)),
@@ -452,7 +452,7 @@ impl Workbench {
         items.extend(self.merge_title_actions(cx));
         // Keyed by their place: actionbar.ts keeps the focused item's index when the actions change.
         let mut actions: Vec<_> = items.into_iter().enumerate().map(|(key, (order, action))| (order, self.title_action(bar, &key.to_string(), action, cx))).collect();
-        // terminalEditor.ts' `editor/title` actions, which a page has no terminal for (`web/port-plan.md`).
+        // terminalEditor.ts' `editor/title` actions, which a page has no terminal for (`web/plan.md`).
         #[cfg(not(target_family = "wasm"))]
         actions.extend(self.terminal_editor_title_action(bar, cx).map(|action| (0., action)));
         let resource = self.editors.pane_editor().map(|editor| editor.document().uri()).into_iter().collect::<Vec<_>>();
@@ -1057,7 +1057,7 @@ impl Workbench {
         if self.is_release_notes(&document.path) {
             return Some(div().flex().items_center().h(px(line_height)).child(gpui::svg().external_path(super::letterpress_path()).size(px(16.)).text_color(foreground)));
         }
-        // `TerminalEditorInput.getIcon`: a page has no terminal to give the editor one (`web/port-plan.md`).
+        // `TerminalEditorInput.getIcon`: a page has no terminal to give the editor one (`web/plan.md`).
         #[cfg(not(target_family = "wasm"))]
         if document.scheme == TERMINAL_EDITOR_SCHEME {
             return self.terminal_editor_icon(editor, line_height, foreground);

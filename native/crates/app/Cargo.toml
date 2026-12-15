@@ -54,7 +54,7 @@ url = "2"
 # libghostty-vt, `onig` is Oniguruma's C, `treesitter` loads grammars through wasmtime,
 # `storage` is system SQLite, `exthost` is the extension host the web build does not have, and
 # `libc` is libc. Their modules are cfg'd out of the wasm build instead of being stubbed
-# (`web/port-plan.md`, stage S1); `gpui_platform`'s platform features are what make it a native
+# (`web/plan.md`, stage S1); `gpui_platform`'s platform features are what make it a native
 # windowing library rather than the browser platform.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 ghostty_vt = { path = "../ghostty_vt" }
@@ -66,7 +66,7 @@ gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 # What replaces it in a browser: `gpui_web` is the platform `gpui_platform` dispatches to when
 # `target_family` is `wasm`, and the panic hook is what turns a Rust panic into a console error
 # instead of a blank canvas. `default-features = false` is the single-threaded browser platform,
-# matching the workspace's `gpui_platform` (`web/port-plan.md`, stage S3).
+# matching the workspace's `gpui_platform` (`web/plan.md`, stage S3).
 [target.'cfg(target_family = "wasm")'.dependencies]
 console_error_panic_hook = "0.1"
 # Oniguruma's API over the `regex` crate: `crate::onig_wasm` re-exports it, so the call sites that already say

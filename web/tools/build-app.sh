@@ -2,10 +2,10 @@
 # Builds the port - native/crates/app - for wasm32-unknown-unknown and writes web/app/dist.
 #
 # This is the build the goal is about: the crate that is rscode, not the feasibility page that
-# reimplements a slice of it (web/port-plan.md). It is served at /app/ beside that page so the two
+# reimplements a slice of it (web/plan.md). It is served at /app/ beside that page so the two
 # can be compared while the port is pulled in, module by module.
 #
-# First load is this target's budget - 15 MB gzip, web/port-plan.md S10 - and the knob that buys it lives
+# First load is this target's budget - 15 MB gzip, web/plan.md S10 - and the knob that buys it lives
 # here rather than in native/Cargo.toml: a workspace has one release profile and the desktop's is tuned for
 # speed (a chord has to reach a pixel), so the wasm build overrides the size knob through the environment
 # Cargo already reads instead of changing what the desktop compiles with. Measured on this module:
@@ -39,7 +39,7 @@ served_bytes=$(stat -c%s "$served")
 served_gzip=$(gzip -9 -c "$served" | wc -c)
 echo "module $(stat -c%s "$wasm") bytes, gzip $(gzip -9 -c "$wasm" | wc -c) bytes"
 echo "served $served_bytes bytes, gzip $served_gzip bytes"
-# The ceiling, printed beside the number it judges (web/port-plan.md S10). A report and not a gate: the page
+# The ceiling, printed beside the number it judges (web/plan.md S10). A report and not a gate: the page
 # still has to boot and answer a click, and that is a browser step, not this one.
 if [ "$served_gzip" -le 15000000 ]; then
   echo "budget: $served_gzip bytes gzipped, under the 15000000 the plan allows"

@@ -111,7 +111,7 @@ impl Workbench {
         self.commands.register("workbench.action.tasks.reRunTask", |workbench, _, window, cx| {
             workbench.with_task_trust(window, cx, |workbench, window, cx| {
                 match workbench.tasks.last.clone() {
-                    // A task runs in a terminal, which a page has no pty for (`web/port-plan.md`): with nothing
+                    // A task runs in a terminal, which a page has no pty for (`web/plan.md`): with nothing
                     // to re-run, the command opens the picker.
                     #[cfg(not(target_family = "wasm"))]
                     Some(task) => drop(workbench.run_task(task, window, cx)),

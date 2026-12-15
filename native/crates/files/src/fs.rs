@@ -10,7 +10,7 @@
 //! its crate path and nothing else: `std::fs::read` becomes `files::fs::read`, on both targets.
 //!
 //! The native arm is a re-export of `std::fs`, so the host's behaviour is the standard library's, byte for
-//! byte and untested-against: copy first, write second (`web/port-plan.md`, "The invariant"). Only the
+//! byte and untested-against: copy first, write second (`web/plan.md`, "The invariant"). Only the
 //! wasm arm is new code, and it is four calls the page can answer (`browser`).
 
 #[cfg(not(target_family = "wasm"))]

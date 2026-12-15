@@ -157,7 +157,7 @@ enum Backend {
     TextMate(Rc<Grammar>),
     /// tree-sitter is not in the web build: its grammar loader is wasmtime, and a browser runs wasm
     /// itself, so the variant, its module and its loop are all cfg'd out rather than stubbed
-    /// (`web/port-plan.md`, out of scope for v1).
+    /// (`web/plan.md`, out of scope for v1).
     #[cfg(not(target_family = "wasm"))]
     TreeSitter(RefCell<TreeSitterBackend>),
 }

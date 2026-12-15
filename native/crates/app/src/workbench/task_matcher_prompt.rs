@@ -27,7 +27,7 @@ pub enum MatcherChoice {
 impl Workbench {
     /// `run(task, { attachProblemMatcher: true })`.
     // A task runs in a terminal, and a page has no terminal, so the whole prompt-and-run path leaves the
-    // wasm build (`web/briefs.md`, the cut features). The picker that reaches it says so instead.
+    // wasm build (`web/plan.md`, the cut features). The picker that reaches it says so instead.
     #[cfg(not(target_family = "wasm"))]
     pub(super) fn run_attaching_problem_matcher(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) {
         if !self.should_attach_problem_matcher(&task) {

@@ -25,7 +25,7 @@
 //! - `.submenu-indicator { font-size: 60%; padding: 0 1.8em }`: the arrow on a submenu row.
 //!
 //! **No shadow yet.** `.context-view` lifts the popup with a box-shadow upstream, and `gpui_web` does
-//! paint one (`web/plan-visuals.md`, measured by `web/tools/probe-visual.mjs`), but this popup does
+//! paint one (measured by `web/tools/probe-visual.mjs`), but this popup does
 //! not set it: it is separated from what is under it by a 1px border in the theme's border colour
 //! instead. Dark+ sets `menu.border` and `widget.border` to null - both are contrast-only - so the line
 //! is the border colour the spike's chrome already draws (`editorWidget.border` over the widget's

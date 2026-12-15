@@ -364,7 +364,7 @@ impl Workbench {
         match (target, icon) {
             #[cfg(not(target_family = "wasm"))]
             (IconTarget::Terminal(id), icon) => self.set_terminal_icon(id, icon.map(str::to_owned), cx),
-            // A page has no terminal (`web/port-plan.md`), so no terminal icon to set.
+            // A page has no terminal (`web/plan.md`), so no terminal icon to set.
             #[cfg(target_family = "wasm")]
             (IconTarget::Terminal(_), _) => {}
             (target, Some(icon)) => self.set_profile_icon(&target, icon, cx),

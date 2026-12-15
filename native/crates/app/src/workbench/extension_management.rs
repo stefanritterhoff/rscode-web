@@ -25,7 +25,7 @@ use exthost::main_thread::serialized_error;
 use crate::notifications::{Notification, Progress, Severity};
 use crate::quick_input::{Entry, Item, Kind, QuickInput};
 
-// The ids of the Extensions view's install commands, which a page has no extension host for (`web/port-plan.md`).
+// The ids of the Extensions view's install commands, which a page has no extension host for (`web/plan.md`).
 /// `SELECT_INSTALL_VSIX_EXTENSION_COMMAND_ID`.
 #[cfg(not(target_family = "wasm"))]
 const SELECT_INSTALL_VSIX: &str = "workbench.extensions.action.installVSIX";
@@ -34,7 +34,7 @@ const SELECT_INSTALL_VSIX: &str = "workbench.extensions.action.installVSIX";
 const INSTALL_FROM_VSIX: &str = "workbench.extensions.command.installFromVSIX";
 
 impl Workbench {
-    // A page has no extension host to install into (`web/port-plan.md`).
+    // A page has no extension host to install into (`web/plan.md`).
     #[cfg(not(target_family = "wasm"))]
     pub(super) fn register_extension_management_commands(&mut self) {
         self.commands.register(SELECT_INSTALL_VSIX, |workbench, _, window, cx| {
@@ -706,7 +706,7 @@ impl Workbench {
     /// The extension points the workbench reads, after `_doHandleExtensionPoints` with the running extensions.
     pub(super) fn set_running_extensions(&mut self, running: Vec<ScannedExtension>, cx: &mut Context<Self>) {
         // A browser has no extension host, so there is nothing to scan: the wasm build reads its extension points from
-        // the empty slice `no_extensions` stands for (`web/port-plan.md`).
+        // the empty slice `no_extensions` stands for (`web/plan.md`).
         #[cfg(target_family = "wasm")]
         let contributed: &[_] = &[];
         #[cfg(not(target_family = "wasm"))]

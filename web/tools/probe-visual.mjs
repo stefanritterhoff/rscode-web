@@ -1,4 +1,4 @@
-// Asks the two questions `web/plan-visuals.md` leaves open, on one page: does `gpui_web` paint a
+// Asks the two questions a screenshot cannot settle, on one page: does `gpui_web` paint a
 // `box-shadow`, and does it tick `with_animation`?
 //
 //   node web/tools/probe-visual.mjs http://127.0.0.1:8084/ /tmp/visual.png

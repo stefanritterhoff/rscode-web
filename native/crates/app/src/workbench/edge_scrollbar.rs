@@ -19,7 +19,7 @@ pub(super) enum EdgeTarget {
     /// The diff overview ruler of this group, which hands the press to the modified editor's scrollbar.
     DiffOverview(u32),
     List(ListId),
-    /// The xterm scrollbar of this terminal. A page has no terminal, nor a scrollbar of one (`web/port-plan.md`).
+    /// The xterm scrollbar of this terminal. A page has no terminal, nor a scrollbar of one (`web/plan.md`).
     #[cfg(not(target_family = "wasm"))]
     Terminal(u32),
 }

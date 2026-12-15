@@ -447,7 +447,7 @@ pub struct Workbench {
     context_keys: HashMap<String, Value>,
     pub output: crate::output::Output,
     output_view: output_view::OutputView,
-    /// A page has no pty to feed a terminal (`web/port-plan.md`, out of scope for v1).
+    /// A page has no pty to feed a terminal (`web/plan.md`, out of scope for v1).
     #[cfg(not(target_family = "wasm"))]
     terminal_view: terminal_view::TerminalView,
     tasks: task_service::TaskService,

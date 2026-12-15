@@ -8,7 +8,7 @@
 # The whole crate does not compile for wasm yet, so the useful number is not "does it build" but
 # "how many errors are left, and of what kind". `main.rs` gates the modules that do not compile
 # today; lifting *every* gate in one go shows the true distance to the whole app building, which is
-# the number the port is driven by (`web/port-plan.md`). The gates are restored on the way out, even
+# the number the port is driven by (`web/plan.md`). The gates are restored on the way out, even
 # if cargo fails, even on Ctrl-C: the file never stays lifted.
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)

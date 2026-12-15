@@ -558,7 +558,7 @@ pub(crate) fn screen_reader_running() -> bool {
 }
 
 /// A page has no accessibility API to ask: the canvas draws no tree for a screen reader to read
-/// (`port-plan.md`, "the DOM layer"), so nothing is on.
+/// (`web/plan.md`, "the DOM layer"), so nothing is on.
 #[cfg(target_family = "wasm")]
 pub(crate) fn screen_reader_running() -> bool {
     false

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 // A browser has no extension host, so there is nothing to scan: the wasm build gets the same shape
-// from `no_extensions`, always empty (`web/port-plan.md`).
+// from `no_extensions`, always empty (`web/plan.md`).
 #[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
 #[cfg(target_family = "wasm")]

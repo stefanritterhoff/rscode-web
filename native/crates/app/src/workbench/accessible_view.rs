@@ -64,7 +64,7 @@ enum Provider {
     Notification(u64),
     Comments,
     /// terminalAccessibleBufferProvider.ts: the terminal instance's buffer. A page has no terminal, so it has neither
-    /// provider (`web/port-plan.md`).
+    /// provider (`web/plan.md`).
     #[cfg(not(target_family = "wasm"))]
     Terminal(u32),
     /// terminalAccessibilityHelp.ts.
@@ -204,7 +204,7 @@ impl Workbench {
             }
             Outcome::done()
         });
-        // terminal.accessibility.contribution.ts, whose commands a page has no terminal for (`web/port-plan.md`).
+        // terminal.accessibility.contribution.ts, whose commands a page has no terminal for (`web/plan.md`).
         #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.terminal.focusAccessibleBuffer", |workbench, _, window, cx| {
             if workbench.terminal_view.instances.is_empty() {

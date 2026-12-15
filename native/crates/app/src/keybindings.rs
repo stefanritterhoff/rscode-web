@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 // A browser has no extension host, so there is nothing to scan: the wasm build gets the same
-// shape from `no_extensions`, always empty (`web/port-plan.md`).
+// shape from `no_extensions`, always empty (`web/plan.md`).
 #[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
 #[cfg(target_family = "wasm")]
@@ -1035,7 +1035,7 @@ pub(crate) fn command_enablements(extensions: &[ScannedExtension]) -> HashMap<&s
 }
 
 /// The user's keybindings.json (`KeybindingIO.readUserKeybindingItem`); a missing or broken file adds nothing.
-/// Reads `keybindings.json`. In a page `std::fs` reads nothing (`web/port-plan.md`, stage S5: the reader
+/// Reads `keybindings.json`. In a page `std::fs` reads nothing (`web/plan.md`, stage S5: the reader
 /// waits for the host seam), so there are no user keybindings until the seam lands.
 pub fn user_keybindings(path: &Path) -> Vec<Item> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };

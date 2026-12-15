@@ -267,7 +267,7 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
-        // A page has no terminal to send the key to (`web/port-plan.md`).
+        // A page has no terminal to send the key to (`web/plan.md`).
         #[cfg(not(target_family = "wasm"))]
         if !in_chord_mode && self.terminal_key(keystroke, &resolution, window, cx) {
             cx.stop_propagation();
@@ -758,7 +758,7 @@ impl Workbench {
         self.settings_editor_context(window, &mut context);
         self.search_editor_context(window, &mut context);
         self.output_context(window, &mut context);
-        // A page has no terminal, so it contributes no `terminalFocus` keys (`web/port-plan.md`).
+        // A page has no terminal, so it contributes no `terminalFocus` keys (`web/plan.md`).
         #[cfg(not(target_family = "wasm"))]
         self.terminal_context(window, &mut context);
         self.task_context(&mut context);

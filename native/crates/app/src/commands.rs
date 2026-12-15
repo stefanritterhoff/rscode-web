@@ -124,7 +124,7 @@ impl Workbench {
     /// else waits for that activation first, registered or not, as an extension may override the command (issue #71471).
     pub fn execute_command(&mut self, id: &str, args: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         self.welcome_command_executed(id);
-        // `onWillExecuteCommand` of a running recording: a page has no terminal to record the command in (`web/port-plan.md`).
+        // `onWillExecuteCommand` of a running recording: a page has no terminal to record the command in (`web/plan.md`).
         #[cfg(not(target_family = "wasm"))]
         self.record_terminal_command(id);
         let side = self.leave_side_group_for(id);

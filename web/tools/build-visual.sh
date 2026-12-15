@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the visual probe spike for wasm32-unknown-unknown and writes web/visual/dist.
 #
-# The page answers two questions web/plan-visuals.md used to leave open - does gpui_web paint a
+# The page answers the two questions a screenshot cannot settle - does gpui_web paint a
 # box-shadow, does it tick with_animation - and web/tools/probe-visual.mjs asserts both on pixels.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)

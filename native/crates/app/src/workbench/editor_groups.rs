@@ -1148,7 +1148,7 @@ impl Workbench {
                 workbench.drop_external_paths(paths.paths().to_vec(), target, window, cx);
             }));
         // terminal.contribution.ts registers `TerminalDataTransfers.Terminals` with the `DragAndDropContributionRegistry`.
-        // A page draws no terminal (`web/port-plan.md`), so nothing drags one over a group.
+        // A page draws no terminal (`web/plan.md`), so nothing drags one over a group.
         #[cfg(not(target_family = "wasm"))]
         let body = body
             .on_drag_move::<DraggedTerminal>(cx.listener(move |workbench, event: &DragMoveEvent<DraggedTerminal>, _, cx| {

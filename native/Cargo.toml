@@ -39,7 +39,7 @@ gpui = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4
 # `gpui_web/multithreaded`, and that pulls `wasm_thread` - a crate whose `#![feature]` needs a nightly
 # compiler that this workspace pins against. Byte-for-byte unaffected on the native targets, which
 # never compile `gpui_web`; on wasm it is the single-threaded browser platform the web plan starts
-# with (`web/port-plan.md`, stage S1).
+# with (`web/plan.md`, stage S1).
 gpui_platform = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd", default-features = false }
 # Benchmarks: Criterion with gpui-fast's metrics (.agents/skills/gpui-bench), never with a test-support feature.
 bench_metrics = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd" }
