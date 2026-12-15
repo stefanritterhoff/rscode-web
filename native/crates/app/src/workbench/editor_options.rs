@@ -7,9 +7,6 @@ use serde_json::{Value, json};
 use super::Workbench;
 use crate::editor::OpenEditor;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 /// editorOptions.ts `IEditorOption`: the setting and its `validate`, which falls back to the option's default.
 pub(super) struct EditorOption<T> {

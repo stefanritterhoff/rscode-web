@@ -83,8 +83,6 @@ mod keybindings_editor;
 mod keyboard_layout;
 #[cfg(target_family = "wasm")]
 mod no_extensions;
-#[cfg(target_family = "wasm")]
-mod onig_wasm;
 mod keyboard_mapper;
 #[cfg(not(target_family = "wasm"))]
 mod system_wide_keybindings;
@@ -221,6 +219,13 @@ mod workspace_trust;
 #[cfg(not(target_family = "wasm"))]
 mod x11;
 
+// A browser has no C regex engine: on wasm the name `onig` is `crates/onig-wasm`, Oniguruma's API
+// over the `regex` crate, and every `use onig::` in the crate resolves to it unchanged
+// (`web/decisions.md`). Cargo will not alias one dependency name to two sources, so the alias is
+// here rather than in `Cargo.toml`.
+#[cfg(target_family = "wasm")]
+extern crate onig_wasm as onig;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -298,7 +303,13 @@ fn main() {
 }
 
 /// The frame the wasm build draws until the workbench is pulled in: it is a placeholder, and its
-/// only job is to prove that `app` - not the feasibility page - boots, paints and reports panics.
+/// only job is to prove that `app` - not the feasibility page - boots, paints and reports panics,
+/// and to say in the page what the page is, because a dark canvas reads as a broken deploy.
+///
+/// It draws no geometry on purpose. Anything laid out here would be a second editor's layout with
+/// numbers the workbench has its own for (`web/port-plan.md`, "The invariant"), and the strips of a
+/// VS Code frame drawn by hand would look like progress that is not there. Text and a background are
+/// the whole of it; the first real frame is the workbench's own.
 #[cfg(target_family = "wasm")]
 struct Boot;
 
@@ -310,11 +321,24 @@ impl gpui::Render for Boot {
         _: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::prelude::*;
+        let line = |text: &'static str, size: f32, color: u32| {
+            gpui::div()
+                .font_family("IBM Plex Sans")
+                .text_size(gpui::px(size))
+                .text_color(gpui::rgb(color))
+                .child(text)
+        };
         gpui::div()
             .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
             .bg(gpui::rgb(0x1f1f1f))
-            .text_color(gpui::rgb(0xcccccc))
-            .child("rscode")
+            .child(line("rscode, web port", 20., 0xcccccc))
+            .child(line("native/crates/app, built for wasm32-unknown-unknown", 13., 0x8b8b8b))
+            .child(line("The workbench is still cfg'd out of this build, so this frame is a placeholder.", 13., 0x8b8b8b))
+            .child(line("web/port-plan.md, stage S6", 13., 0x8b8b8b))
     }
 }
 

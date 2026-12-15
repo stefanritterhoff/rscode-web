@@ -21,9 +21,6 @@ use crate::multi_diff_editor::MultiDiffInput;
 use crate::languages::Languages;
 use crate::syntax::Tokenization;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 mod anchor_select;
 pub mod auto_closing;

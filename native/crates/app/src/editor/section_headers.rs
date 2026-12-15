@@ -1,15 +1,9 @@
 //! findSectionHeaders.ts: the `#region` folding markers and `MARK:` comments the minimap labels.
 
-#[cfg(not(target_family = "wasm"))]
 use onig::{Regex, RegexOptions, Region, SearchOptions, Syntax};
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm::{Regex, RegexOptions, Region, SearchOptions, Syntax};
 
 use super::Position;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 /// findSectionHeaders.ts `CHUNK_SIZE` and `MAX_SECTION_LINES`: mark headers are matched over chunks of lines that
 /// overlap by the most lines a header may span.

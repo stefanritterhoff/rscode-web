@@ -8,6 +8,10 @@ use std::sync::Arc;
 // `when` clauses hold JavaScript `RegExp`s. Oniguruma runs them on the desktop, where a C regex
 // engine is available; a browser has none, so the wasm build runs the same patterns through the
 // `regex` crate instead. See `JsRegex::new` for what that costs.
+// The two arms below are one per engine, so both names are needed: `onig` on the desktop and
+// `regex` in the browser. The wasm arm maps the JavaScript flags straight onto `regex`'s inline
+// flags rather than through the shim, because Oniguruma's `MULTILINE` and `regex`'s `m` mean
+// different things (`.` matching a newline, against `^` and `$` matching at one).
 #[cfg(not(target_family = "wasm"))]
 use onig::{Regex, RegexOptions, Syntax};
 #[cfg(target_family = "wasm")]
@@ -16,9 +20,6 @@ use serde_json::Value;
 
 use crate::keybindings::Os;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 /// A lookup of context key values (`IContext`); `None` is JavaScript's `undefined`.
 pub trait Context {

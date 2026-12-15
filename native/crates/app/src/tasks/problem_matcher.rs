@@ -11,9 +11,6 @@ use serde_json::{Value, json};
 use crate::contextkey::truthy;
 use crate::notifications::Severity;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 /// What `ProblemPatternParser` and `ProblemMatcherParser` report, in order.
 pub type Messages = Vec<(Severity, String)>;

@@ -19,9 +19,6 @@ use ids::BracketIds;
 use length::Length;
 use tree::Node;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 /// The brackets of one language: `LanguageBracketsConfiguration` turned into `BracketTokens`.
 pub struct LanguageBrackets {

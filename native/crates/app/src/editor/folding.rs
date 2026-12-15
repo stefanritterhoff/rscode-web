@@ -7,9 +7,6 @@ use std::ops::Range;
 use super::cursor::{Position, Selection};
 use super::indent_level;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 pub const MAX_FOLDING_REGIONS: usize = 0xFFFF;
 const MAX_LINE_NUMBER: usize = 0xFFFFFF;

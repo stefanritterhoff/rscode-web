@@ -9,9 +9,6 @@ use super::smart_select::pattern_word_at;
 use super::{ContentChanged, OpenEditor, Position, Replace, Selection, text_between};
 use crate::languages::Languages;
 
-// A browser has no C regex engine: the same API from `regex` (`onig_wasm`).
-#[cfg(target_family = "wasm")]
-use crate::onig_wasm as onig;
 
 /// wordHelper.ts `DEFAULT_WORD_REGEXP`: numbers with a fraction, else runs of chars that are not separators.
 pub(crate) static DEFAULT_WORD_REGEXP: LazyLock<onig::Regex> = LazyLock::new(|| onig::Regex::new(DEFAULT_WORD_REGEXP_SOURCE).expect("valid pattern"));

@@ -16,27 +16,6 @@
             canvas {
                 display: block;
             }
-            /* What this page is, in the page itself: `app`'s wasm entry draws one placeholder
-               frame until the workbench is pulled back in (web/port-plan.md, stages S3-S6), and a
-               label beats a blank dark canvas that looks like a broken deploy. */
-            #what {
-                position: fixed;
-                left: 12px;
-                bottom: 10px;
-                z-index: 10;
-                max-width: 46ch;
-                padding: 8px 10px;
-                background: #252526;
-                border: 1px solid #3c3c3c;
-                border-radius: 3px;
-                line-height: 1.45;
-            }
-            #what b {
-                font-weight: 600;
-            }
-            #what[hidden] {
-                display: none;
-            }
             #error {
                 position: fixed;
                 inset: 0;
@@ -56,13 +35,6 @@
     </head>
     <body>
         <pre id="error" hidden></pre>
-        <div id="what">
-            <b>rscode, web port.</b> This is <code>native/crates/app</code> built for
-            <code>wasm32-unknown-unknown</code>, drawing its first frame: the window, the platform and
-            the panic hook, with the workbench still cfg'd out of the wasm build. The page at
-            <a href="../" style="color: #4daafc">/</a> is the older hand-written feasibility page, kept
-            frozen for comparison.
-        </div>
         <script type="module">
             // A panic or a failed instantiation must not look like a blank page: the panic hook puts
             // the message in the console, and this puts it on screen too.
