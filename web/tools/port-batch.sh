@@ -16,17 +16,21 @@
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
-git checkout native/crates/app/src/main.rs native/crates/app/src/editor.rs
+git checkout native/crates/app/src/main.rs native/crates/app/src/editor.rs native/crates/app/src/workbench.rs
 main=$root/native/crates/app/src/main.rs
 editor=$root/native/crates/app/src/editor.rs
+workbench=$root/native/crates/app/src/workbench.rs
 backup_main=$(mktemp)
 backup_editor=$(mktemp)
+backup_workbench=$(mktemp)
 cp "$main" "$backup_main"
 cp "$editor" "$backup_editor"
+cp "$workbench" "$backup_workbench"
 restore() {
     cp "$backup_main" "$main"
     cp "$backup_editor" "$editor"
-    rm -f "$backup_main" "$backup_editor"
+    cp "$backup_workbench" "$workbench"
+    rm -f "$backup_main" "$backup_editor" "$backup_workbench"
 }
 trap restore EXIT INT TERM
 # Ignoring PIPE rather than trapping it: a shell killed by SIGPIPE while writing to a closed
@@ -52,6 +56,22 @@ s = p.read_text()
 for name in open_mods:
     s = re.sub(r'#\[cfg\(not\(target_family = "wasm"\)\)\]\n((?:pub(?:\(crate\))? )?mod %s;)' % name, r'\1', s)
 p.write_text(s)
+
+# The views of the five cut features, and of the extension surface, come out of the workbench with
+# them: a view is the first thing that names a crate the web build does not have.
+w = pathlib.Path('native/crates/app/src/workbench.rs')
+lines = w.read_text().splitlines(keepends=True)
+out = []
+for line in lines:
+    m = re.match(r'\s*(pub(?:\(crate\)|\(super\))? )?mod ([a-z_0-9]+);\s*$', line)
+    cut = m and any(key in m.group(2) for key in (
+        'terminal', 'debug', 'notebook', 'webview', 'update',
+        'extension', 'trusted_publishers', 'manage_stores', 'workspace_trust_view', 'scm',
+    ))
+    if cut and not (out and 'not(target_family' in out[-1]):
+        out.append('#[cfg(not(target_family = "wasm"))]\n')
+    out.append(line)
+w.write_text(''.join(out))
 
 e = pathlib.Path('native/crates/app/src/editor.rs')
 t = e.read_text()
