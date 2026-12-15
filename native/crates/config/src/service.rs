@@ -66,6 +66,16 @@ pub fn folder_config_dir(folder: &Path) -> PathBuf {
 /// `TASKS_DEFAULT`: what configurationEditing.ts writes into a new tasks.json before editing it.
 const TASKS_DEFAULT: &str = "{\n\t\"version\": \"2.0.0\",\n\t\"tasks\": []\n}";
 
+/// How a settings layer reads a file: `std::fs` on a host (`read_std`), and in a page this port's own `std::fs` -
+/// the folder the page opened, `files::fs` - which the workbench installs before the first frame
+/// (`Settings::load_page`).
+pub type FileReader = fn(&Path) -> Option<String>;
+
+/// What every layer reads with until `Settings::load_page` installs another: `std::fs`, as before.
+fn read_std(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
 /// `APPLY_ALL_PROFILES_SETTING`: the settings a profile with its own settings reads from the default profile.
 pub const APPLY_ALL_PROFILES_SETTING: &str = "workbench.settings.applyToAllProfiles";
 
@@ -102,6 +112,8 @@ pub struct Settings {
     policy_values: PolicyValues,
     /// The settings, tasks, launch and mcp files of each folder of another scheme, as its provider last read them.
     provider_folders: HashMap<PathBuf, HashMap<String, String>>,
+    /// How every layer reads a file: `std::fs`, or the port's own `std::fs` in a page (`FileReader`).
+    reader: FileReader,
 }
 
 impl Settings {
@@ -117,7 +129,7 @@ impl Settings {
         let default_context_keys = registry.cached_context_keys();
         let has_workspace = workspace.is_some();
         let configuration = Configuration { defaults, has_workspace, default_context_keys, ..Configuration::default() };
-        let mut settings = Settings { registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new() };
+        let mut settings = Settings { registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new(), reader: read_std };
         settings.configuration.application = settings.load_application();
         settings.configuration.local_user = settings.load_user();
         // `FolderConfiguration` reads a folder's files through the file service: a folder of another scheme has no
@@ -128,6 +140,40 @@ impl Settings {
         settings.configuration.layers_changed();
         settings.stamps = settings.watched_files().into_iter().map(|path| (path.clone(), stamp(&path))).collect();
         settings
+    }
+
+    /// `initialize` of a window whose files are read by `read` rather than `std::fs`: a page has no file system of
+    /// its own, so the workbench hands it this port's own reader - `files::fs`, the folder the page opened - and the
+    /// user files the page does carry, whose `settings` is the file at that folder's root rather than a profile's
+    /// (`workbench::configuration::user_settings_file` in `app`, `keybindings::user_keybindings_file`'s shape). Every
+    /// layer is read again in place and the keys whose layer value changed are returned.
+    ///
+    /// The folder's `.vscode/settings.json` is the folder layer and, in a folder window, the workspace layer too
+    /// (`load_workspace`: `WorkspaceConfigurationModelParser` reads the same file), which is what makes a setting
+    /// there reach a reader that asks for no resource - `editor.minimap.enabled`, `editor.fontSize`.
+    pub fn load_page(&mut self, workspace: Workspace, user_files: UserFiles, read: FileReader) -> Change {
+        let before = self.configuration.clone();
+        self.reader = read;
+        self.user_files = user_files;
+        self.workspace = Some(workspace);
+        self.configuration.has_workspace = true;
+        self.configuration.application = self.load_application();
+        self.configuration.local_user = self.load_user();
+        let folders: Vec<PathBuf> = self.workspace.iter().flat_map(|workspace| workspace.folders.iter().filter_map(|folder| folder.local_path()).map(Path::to_path_buf)).collect();
+        self.configuration.folders = folders.into_iter().map(|folder| (folder.clone(), self.load_folder(&folder))).collect();
+        self.configuration.workspace = self.load_workspace();
+        self.configuration.layers_changed();
+        self.stamps = self.watched_files().into_iter().map(|path| (path.clone(), stamp(&path))).collect();
+        let mut changes = vec![
+            compare(Some(&before.application), Some(&self.configuration.application)),
+            compare(Some(&before.local_user), Some(&self.configuration.local_user)),
+            compare(Some(&before.workspace), Some(&self.configuration.workspace)),
+        ];
+        for (folder, model) in &self.configuration.folders {
+            let previous = before.folders.iter().find(|(path, _)| path == folder).map(|(_, model)| model);
+            changes.push(compare(previous, Some(model)));
+        }
+        merge_changes(&changes)
     }
 
     /// `onDefaultConfigurationChanged` after extensions were added or removed: the defaults of the new registry.
@@ -486,7 +532,7 @@ impl Settings {
     /// settings and those listed in `workbench.settings.applyToAllProfiles`; empty otherwise.
     fn load_application(&self) -> ConfigurationModel {
         let Some(default_settings) = &self.user_files.default_settings else { return ConfigurationModel::default() };
-        let content = read_or_empty(default_settings);
+        let content = self.read_or_empty(default_settings);
         let filter = ParseFilter { scopes: Some(APPLICATION_SCOPES.to_vec()), skip_unregistered: true, ..ParseFilter::default() };
         let model = parse_content(&content, Some(&self.registry), &filter).model;
         let include = string_list(model.get_value(Some(APPLY_ALL_PROFILES_SETTING)));
@@ -503,7 +549,7 @@ impl Settings {
             Some(_) => ParseFilter { scopes: Some(PROFILE_SCOPES.to_vec()), exclude: string_list(self.configuration.application.get_value(Some(APPLY_ALL_PROFILES_SETTING))), ..ParseFilter::default() },
             None => ParseFilter::default(),
         };
-        let settings = parse_content(&read_or_empty(&self.user_files.settings), Some(&self.registry), &filter).model;
+        let settings = parse_content(&self.read_or_empty(&self.user_files.settings), Some(&self.registry), &filter).model;
         let standalone = [("tasks", &self.user_files.tasks), ("mcp", &self.user_files.mcp)].map(|(name, path)| standalone_model(name, path));
         settings.merge(&standalone.into_iter().flatten().collect::<Vec<_>>())
     }
@@ -521,7 +567,14 @@ impl Settings {
     /// `.vscode/settings.json` with WORKSPACE_SCOPES in a folder window and FOLDER_SCOPES in a workspace (the window
     /// is trusted, as the reference runs with workspace trust off), plus tasks.json, launch.json and mcp.json.
     fn load_folder_dir(&self, directory: &Path) -> ConfigurationModel {
-        self.folder_dir_model(&|name| std::fs::read_to_string(directory.join(name)).ok())
+        self.folder_dir_model(&|name| (self.reader)(&directory.join(name)))
+    }
+
+    /// The text a settings file parses from: a missing or empty file reads as `{}`, as `UserSettings` and
+    /// `FileServiceBasedConfiguration.resolveContents` do. Read with `reader`, so a page reads its own folder
+    /// (`load_page`).
+    fn read_or_empty(&self, path: &Path) -> String {
+        (self.reader)(path).filter(|content| !content.is_empty()).unwrap_or_else(|| "{}".into())
     }
 
     /// `load_folder_dir` of the files `read` answers by name.
@@ -558,7 +611,7 @@ impl Settings {
         let Some(file) = self.workspace_file() else {
             return self.configuration.folders.first().map(|(_, model)| model.clone()).unwrap_or_default();
         };
-        let content = std::fs::read_to_string(file).unwrap_or_default();
+        let content = (self.reader)(file).unwrap_or_default();
         let raw = match json::parse(&content, &mut Vec::new(), ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..ParseOptions::default() }) {
             Some(Value::Object(raw)) => raw,
             _ => Map::new(),
@@ -798,15 +851,9 @@ fn standalone_section(name: &str, raw: &Map<String, Value>) -> ConfigurationMode
     ConfigurationModel::new(contents, keys, Vec::new())
 }
 
-/// The text a settings file parses from: a missing or empty file reads as `{}`, as `UserSettings` and
-/// `FileServiceBasedConfiguration.resolveContents` do.
 fn string_list(value: Option<Value>) -> Vec<String> {
     let values = value.as_ref().and_then(Value::as_array).into_iter().flatten();
     values.filter_map(|value| value.as_str().map(str::to_owned)).collect()
-}
-
-fn read_or_empty(path: &Path) -> String {
-    std::fs::read_to_string(path).ok().filter(|content| !content.is_empty()).unwrap_or_else(|| "{}".into())
 }
 
 fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
@@ -1365,5 +1412,49 @@ mod tests {
         both.folders.push(WorkspaceFolder::file(vfs.clone(), "local".into()));
         fixture.settings = Settings::load(Registry::with_extensions(&[]), root.join("User"), Some(both));
         assert_eq!(fixture.settings.create_settings_if_not_exists(Target::WorkspaceFolder, Some(&vfs)), Some(Ok(vfs.join(".vscode/settings.json"))));
+    }
+
+    /// A page's window (`Settings::load_page`): the window `main.rs` builds there has read no file at all, because
+    /// `std::fs` answers `Unsupported` on `wasm32-unknown-unknown`. The folder's `.vscode/settings.json` is read by the
+    /// reader the page hands over and is the folder layer *and* the workspace layer of a folder window, and the user's
+    /// own file - the one at the folder's root, where `keybindings::user_keybindings_file` puts `keybindings.json` - is
+    /// the user layer. A setting written there is what `editor.minimap.enabled` and `editor.fontSize` are read from.
+    #[test]
+    fn a_page_reads_the_folder_and_the_root_settings_file() {
+        let mut fixture = Fixture::new("page-settings", true);
+        let folder = fixture.root.join("folder");
+        // JSONC, as VS Code writes it, and `editor.minimap.enabled` is a resource scoped key, not one of the fixture's.
+        write_file(&fixture.folder("settings.json"), "{\n\t// the minimap, off\n\t\"editor.minimap.enabled\": false,\n\t\"editor.fontSize\": 18,\n\t\"configurationEditing.service.languageSetting\": \"folder\",\n\t\"configurationEditing.service.applicationSetting\": \"dropped\",\n}\n");
+        write_file(&folder.join("settings.json"), r#"{ "configurationEditing.service.windowSetting": "root" }"#);
+        let value = |fixture: &Fixture, key: &str| fixture.settings.get_value(Some(key), &Overrides::default());
+        assert_eq!(value(&fixture, "editor.minimap.enabled"), Some(json!(true)), "the registry's default until the page hands its reader over");
+        assert_eq!(value(&fixture, "configurationEditing.service.windowSetting"), Some(json!("isSet")));
+
+        let user_files = UserFiles { settings: folder.join("settings.json"), ..fixture.settings.user_files().clone() };
+        let read: FileReader = |path| std::fs::read_to_string(path).ok();
+        let change = fixture.settings.load_page(Workspace::open(folder.clone()), user_files.clone(), read);
+        assert!(change.keys.contains(&"editor.minimap.enabled".to_owned()), "{:?}", change.keys);
+        assert!(change.keys.contains(&"configurationEditing.service.windowSetting".to_owned()), "{:?}", change.keys);
+
+        assert_eq!(value(&fixture, "editor.minimap.enabled"), Some(json!(false)));
+        assert_eq!(value(&fixture, "editor.fontSize"), Some(json!(18)));
+        // The folder's file is the workspace layer of a folder window, which is what a setting read for no resource asks.
+        assert_eq!(fixture.settings.configuration.workspace.get_value(Some("editor.minimap.enabled")), Some(json!(false)));
+        // The folder's `application` scoped key is not the folder window's to set, as on a host.
+        assert_eq!(value(&fixture, "configurationEditing.service.applicationSetting"), Some(json!("isSet")));
+        assert_eq!(value(&fixture, "configurationEditing.service.languageSetting"), Some(json!("folder")));
+        // The user's file at the folder's root, read as the user layer.
+        assert_eq!(value(&fixture, "configurationEditing.service.windowSetting"), Some(json!("root")));
+        // Read for a file inside the folder, the folder layer answers too.
+        let inside = folder.join("a.rs");
+        let overrides = Overrides { resource: Some(&inside), override_identifier: Some("rust") };
+        assert_eq!(fixture.settings.get_value(Some("editor.fontSize"), &overrides), Some(json!(18)));
+        assert_eq!(fixture.settings.user_files().settings, folder.join("settings.json"));
+        assert!(fixture.settings.watched_files().contains(&folder.join(".vscode/settings.json")));
+
+        // Read again with the same files, nothing changed: the layers are read in place, not appended to.
+        let again = fixture.settings.load_page(Workspace::open(folder.clone()), user_files, read);
+        assert!(again.keys.is_empty(), "{:?}", again.keys);
+        assert_eq!(value(&fixture, "editor.minimap.enabled"), Some(json!(false)));
     }
 }
