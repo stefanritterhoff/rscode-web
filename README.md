@@ -1,32 +1,59 @@
 <p align="center">
-  <img src="port/assets/icon.png" alt="" width="128" height="128">
+  <img src="port/assets/icon.png" alt="" width="96" height="96">
 </p>
 
-<h1 align="center">RSCode</h1>
+<h1 align="center">rscode-web</h1>
 
 <p align="center">
-  Visual Studio Code, rebuilt in Rust
+  <a href="https://stefanritterhoff.github.io/rscode-web/"><b>Open the hosted build</b></a>
+  &nbsp;·&nbsp;
+  <a href="README-web.md">What the web work is</a>
+  &nbsp;·&nbsp;
+  <a href="web/plan.md">The plan</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/rokartur/rscode">Upstream rscode</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/rokartur/rscode/releases/latest"><b>Download</b></a>
-  &nbsp;·&nbsp;
-  <a href="#benchmark">Benchmark</a>
-  &nbsp;·&nbsp;
-  <a href="#coverage">Coverage</a>
-  &nbsp;·&nbsp;
-  <a href="#translation">Translation</a>
-  &nbsp;·&nbsp;
-  <a href="#build">Build</a>
-</p>
+This is [rscode](https://github.com/rokartur/rscode) — Visual Studio Code 1.150.0 rebuilt in Rust on [GPUI](https://www.gpui.rs) — carried into a browser tab. **<https://stefanritterhoff.github.io/rscode-web/>** is rscode's own workbench compiled to `wasm32-unknown-unknown`: the same editor, menus, command palette, explorer, keybindings, settings and theme as the desktop app, in one page, in Chrome or Firefox.
 
-![RSCode with the VS Code source open, dark theme](port/assets/screenshot.png)
+## What this fork is for
 
-VS Code 1.150.0 rebuilt as a native app in Rust on [GPUI](https://www.gpui.rs). The workbench, editor and services are Rust; extensions run unchanged in VS Code's own extension host, on Bun. Same look, keyboard, mouse, settings and extension API, checked part by part against the upstream source. Not a fork: this repository holds the port only, and VS Code is a plain checkout of its release tag that the build reads and never edits.
+Upstream rscode is a desktop application. This fork adds a second target to it — the same crates, built for the browser — and nothing else. It is a fork because a browser cannot do several things a desktop can, and every one of those needs a decision recorded in the code: no process, no `std::fs`, no threads, no window manager, no extension host, no pty, no system fonts.
 
-Extensions come from Open VSX, and more VS Code galleries can be added as stores.
+The rule that shapes all of it: **copy first, write second.** A file of `native/crates/app` that type-checks for `wasm32-unknown-unknown` unchanged is the best outcome; where a browser cannot do something, the change goes behind a cfg gate or a capability flag, and the entry point that would have used it is hidden rather than stubbed. There is no second implementation — the page you open is `native/crates/app` itself, 346,000 lines of rscode, with the terminal, debugger, notebooks, webviews, extension host and updater gated out of the wasm build. The one place this fork's own Rust lives is what a page genuinely lacks: a clock that exists on wasm, the two icon fonts and their tables, a file-system provider over the browser's folder handle, and a `regex`-backed stand-in for Oniguruma.
 
-Builds for macOS, Linux and Windows.
+That is the whole difference: **47 files this fork adds** — 33 of them Rust under `native/crates` — and **154 of rscode's edited**, where 30% of the added lines are one `#[cfg(...)]` attribute each and 4% are the one-line import that makes `Instant` portable.
+
+## What works today
+
+Open a folder with the browser's picker (or drop one on the page), and the workbench draws rscode's own window: menu bar with its command center, activity bar and view containers with their codicons, the explorer with Seti file icons over a real folder, tabs and split groups, the editor with its gutter and breadcrumbs, the panel, the status bar. Typing, every editing key, undo and redo, `Ctrl`/`Cmd`+`S` writing back through the page's folder handle, find and replace, `Ctrl`+`B`, the command palette with its modes, the menus with their `when` clauses, the settings and keybindings editors, selection by pointer and keyboard, the wheel and the scrollbar, the context menu, `Alt` mnemonics, chords and IME composition all work.
+
+Three things do not, each for one browser fact: **paste** (`navigator.clipboard` is a promise, and `gpui_web`'s synchronous read answers `None`), **token colours** (the grammars are read from a folder a page does not have, so every file opens as Plain Text), and **searching the folder** (the engine is ripgrep, and a page spawns no process). Search inside the open file works.
+
+Out of scope by decision, and gated out rather than stubbed: the extension host, the terminal, debugging, notebooks, webviews, remote targets, updates and a second window. `web/plan.md` has the queue for the rest and `web/decisions.md` the reasons.
+
+## The branches
+
+| Branch | What it is |
+|---|---|
+| `web` | this work: the browser target, its page and its tools. Everything published comes from here |
+| `main` | a mirror of upstream rscode, and where a change that belongs to every platform goes |
+| `feasibility` | the page that answered "does this UI stack run on wasm at all", kept buildable and no longer published |
+| `gh-pages` | the published page, written by CI — not by hand |
+
+## Build the web page
+
+```sh
+sh web/tools/build-app.sh          # native/crates/app for wasm32-unknown-unknown, into web/app/dist
+```
+
+That wants Rust 1.100.0 with the `wasm32-unknown-unknown` target, a `wasm-bindgen` CLI matching the version `native/Cargo.lock` pins, and a VS Code 1.150.0 checkout in `upstream/` (the commands are under [Build the desktop app](#build-the-desktop-app-upstream-rscode) below; the web build needs only the sparse `src/vs` plus `extensions/theme-defaults` and `extensions/theme-seti`, as `web/env.md` describes). Serve `web/app/dist` with any static server and open it. The first load is 13.2 MB gzipped against a 15 MB budget.
+
+`node web/tools/status.mjs` regenerates `web/status.md`, the tracker; `sh web/tools/port-errors.sh` reports how far the crate is from the whole app (53 errors, all inside the gate). [README-web.md](README-web.md) is the long form: what the work is, how it is measured, and what it compares to.
+
+The rest of this file is upstream rscode's own record — its benchmark against VS Code and Zed, its ledger
+coverage, its translations, its releases and its build — kept because the code it describes is the code this
+fork ports. Where a section says `main`, read it as upstream's branch of the same name.
 
 ## Benchmark
 
@@ -113,33 +140,18 @@ Left out on purpose: AI features, Microsoft services, telemetry, remote and tunn
 | polski (pl) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
 <!-- translation:end -->
 
-## Cost
+## Download the desktop app (upstream rscode)
 
-The port was written by AI agents in 1,997 sessions, coordinators and their subagents, from 2026-11-23 to 2026-12-11: 145,096 model calls, 18.7 billion tokens.
-
-| Model | Calls | Input | Cache read | Cache write | Output | Cost |
-|---|---:|---:|---:|---:|---:|---:|
-| Claude Opus 5.5 | 135,350 | 0.27 M | 17,009 M | 1,034 M | 68.6 M | $10,055 |
-| Claude Mythos 5.2 | 2,159 | 0.0046 M | 192.4 M | 14.4 M | 2.4 M | $310 |
-| Claude Fable 5.2 | 227 | 0.0005 M | 49.7 M | 2.4 M | 0.2 M | $42 |
-| Claude Haiku 5.5 | 5,793 | 89.0 M | 48.7 M | 14.9 M | 10.1 M | $25 |
-| GPT-6 Luna | 1,567 | 5.4 M | 126.1 M | 0 | 0.7 M | $2 |
-| **All** | **145,096** | **95 M** | **17,426 M** | **1,066 M** | **81.8 M** | **$10,434** |
-
-Counted from the agent session logs, each call once; cost at OpenRouter list prices per token type, long-prompt tiers and 1-hour cache writes included. Prompt caching does most of the saving: the 17.4 billion cache-read tokens cost $3,452, at full input price they would cost $70,000.
-
-## Download
-
-[Releases](https://github.com/rokartur/rscode/releases):
+This fork publishes no desktop binaries; upstream rscode does. [Releases](https://github.com/rokartur/rscode/releases):
 
 - macOS: `darwin-arm64` for Apple silicon, `darwin-x64` for Intel. Signed, notarized, updates itself.
 - Linux: `linux-x64` and `linux-arm64` archives (`.tar.gz`) and AppImages (`.AppImage`), glibc 2.39 or newer: Ubuntu 24.04, Debian 13, with WebKitGTK 4.1, GTK 3 and OpenSSL 3 installed (Ubuntu, Debian: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0t64 libssl3t64`; Fedora: `sudo dnf install webkit2gtk4.1 gtk3 'libssl.so.3()(64bit)'`). A preview: webviews in X11 sessions only (WebKitGTK 4.1), no self-update, the rest in the "M23 Linux" rows of [port/ledger.md](port/ledger.md).
 - Windows: `win32-x64` and `win32-arm64` user setups (`RSCodeUserSetup-<arch>-<version>.exe`) and zips. Unsigned, so SmartScreen warns on the first run. The user setup adds `rscode` to PATH and updates itself; the zip links to the download.
 - Nix: [flake.nix](flake.nix) packages the Linux archives and moves to each release once that release builds ([update-flake.yml](.github/workflows/update-flake.yml)). Run it with `nix run github:rokartur/rscode`, or install `packages.<system>.default` from a NixOS or Home Manager configuration.
 
-## Build
+## Build the desktop app (upstream rscode)
 
-Rust (stable) with [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0, [Bun](https://bun.sh) 1.4.5, Node.js 24 and [Zig](https://ziglang.org) 0.17 (it builds the terminal's libghostty-vt):
+The desktop target is unchanged by this fork and builds as upstream documents it. Rust (stable) with [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0, [Bun](https://bun.sh) 1.4.5, Node.js 24 and [Zig](https://ziglang.org) 0.17 (it builds the terminal's libghostty-vt):
 
 ```sh
 git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream
