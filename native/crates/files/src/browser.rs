@@ -28,6 +28,10 @@
 //! because this is the seam the page owns and the only crate on the path that depends on `wasm-bindgen`: `app` does
 //! not, so an export from `main.rs` would have needed a coordinator change to `crates/app/Cargo.toml`.
 //!
+//! The device the browser says it runs on comes back the same way, as a getter: `hardware` reads
+//! `globalThis.rscode.hardware` - the page publishes what `navigator` reports - and answers `None` where the page has
+//! nothing, which is what lets the status bar hide instead of showing a number nobody measured.
+//!
 //! Nothing here is `unsafe` in the sense `docs/memory-safety.md` means: the one `unsafe extern` block is
 //! edition 2024's spelling for *every* foreign declaration, and it declares no pointer, no `Send`/`Sync`
 //! impl and no `unsafe fn`.
@@ -483,6 +487,53 @@ pub fn present() -> bool {
 /// `folder · my-project` / `opfs · /` for the status bar, in the spike's wording for the source.
 pub fn describe() -> String {
     read_boot(|tree| format!("{} · {}", tree.source, tree.root.display())).unwrap_or_default()
+}
+
+/// What the browser says this device is: `navigator.hardwareConcurrency` cores, and `navigator.deviceMemory`
+/// gigabytes where the browser publishes it.
+///
+/// Neither number is exact and this is the reason the workbench *shows* them and acts on nothing: a browser is free
+/// to clamp `hardwareConcurrency` under fingerprinting protection, `deviceMemory` is Chromium's alone and rounded to
+/// 0.25/0.5/1/2/4/8, and either can be absent (`web/decisions.md`, "The device numbers are the page's, and the page's
+/// to clamp").
+#[derive(Clone, Copy, Debug)]
+pub struct Hardware {
+    pub cores: u32,
+    /// `navigator.deviceMemory` in gigabytes, `None` where the browser has none to report.
+    pub memory: Option<f64>,
+}
+
+impl Hardware {
+    /// `8 cores · 8 GB` for the status bar, and `8 cores` where the browser reports no memory: a figure the page
+    /// did not publish is left out, never guessed.
+    pub fn describe(&self) -> String {
+        match self.memory {
+            Some(memory) => format!("{} cores · {memory} GB", self.cores),
+            None => format!("{} cores", self.cores),
+        }
+    }
+}
+
+/// The device the page reports, or `None` where it publishes none: the page shell puts
+/// `globalThis.rscode.hardware = { cores, memory }` beside `fs` and `metrics` (`web/app/index.html`), and a page whose
+/// shell predates that object - the coordinator applies that half of this change - answers nothing, which the bar
+/// shows as no item rather than as a zero (`web/plan.md`: hide, do not stub).
+///
+/// A getter, not an export the page calls as `rscode_open_dialog` is one: the values are *properties* of the page's
+/// object, and wasm-bindgen's own imports are function calls, so they are read through `Reflect` here. Every piece is
+/// asked for on its own, so a missing `memory` costs the cores nothing.
+pub fn hardware() -> Option<Hardware> {
+    let rscode = read(&js_sys::global(), "rscode")?;
+    let hardware = read(&rscode, "hardware")?;
+    let cores = read(&hardware, "cores")?.as_f64()?;
+    let memory = read(&hardware, "memory").and_then(|memory| memory.as_f64());
+    Some(Hardware { cores: cores as u32, memory })
+}
+
+/// One property of a page object, or `None` where the name is absent, `undefined` or `null` - the three the page's
+/// own optional figures answer with.
+fn read(object: &JsValue, name: &str) -> Option<JsValue> {
+    js_sys::Reflect::get(object, &JsValue::from_str(name)).ok().filter(|value| !value.is_undefined() && !value.is_null())
 }
 
 fn read_boot<T>(read: impl FnOnce(&Tree) -> T) -> Option<T> {

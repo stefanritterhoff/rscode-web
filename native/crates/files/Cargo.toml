@@ -22,6 +22,9 @@ notify = "9"
 # browser provider is filled from the page at boot and writes back through it (`web/decisions.md`, the folder seam).
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "0.2"
+# `Reflect`: the page's answers are properties of a plain object (`globalThis.rscode.hardware`), and wasm-bindgen's
+# own imports are function calls, so a property is read through `js_sys` rather than declared as an extern fn.
+js-sys = "0.3"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 # NSFileManager trashItemAtURL, as Electron's shell.trashItem. A browser has no Trash, and trash 5's platform module
