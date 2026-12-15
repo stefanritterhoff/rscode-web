@@ -169,8 +169,10 @@ impl Workbench {
     /// is the picker. What is left is the sentence and the link (`web/decisions.md`).
     #[cfg(target_family = "wasm")]
     fn warn_unsupported_browser_file_access(&mut self, cx: &mut Context<Self>) {
-        const MESSAGE: &str = "Opening a folder or a file from this computer is not possible in this browser";
-        const DETAIL: &str = "This browser does not provide the File System Access API, which is how a page reads and writes a folder of yours. Learn more about the browsers that do.";
+        // Worded for the two cases the answer covers: a browser without the API (Firefox, Safari) and a page whose
+        // shell predates this seam. Naming the browser alone would be a false statement in the second.
+        const MESSAGE: &str = "Opening a folder or a file from this computer is not possible in this page";
+        const DETAIL: &str = "This page cannot show the browser's file picker. It needs the File System Access API, which is how a page reads and writes a folder of yours - learn more about the browsers that provide it.";
         let Some(window) = self.auxiliary_windows.main_window else { return };
         cx.spawn(async move |_: gpui::WeakEntity<Self>, cx| {
             let Ok(answer) = window.update(cx, |_, window, cx| {

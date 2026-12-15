@@ -99,12 +99,6 @@ pub fn open_dialogs_available() -> bool {
     files::browser::dialogs()
 }
 
-/// Whether this platform can show an open dialog at all: always on a host, whose dialogs are its own.
-#[cfg(not(target_family = "wasm"))]
-pub fn open_dialogs_available() -> bool {
-    true
-}
-
 /// The picked path, `None` when cancelled or when the same dialog already shows for this window.
 pub fn show_save_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Option<PathBuf>> {
     #[cfg(target_os = "macos")]
