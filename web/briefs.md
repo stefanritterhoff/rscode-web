@@ -4,6 +4,8 @@ Five briefs for parallel work on the web target. Each owns a disjoint set of fil
 
 Before starting, an agent needs the toolchain the briefs assume: Rust 1.100.0, `rustup target add wasm32-unknown-unknown --toolchain 1.100.0`, and a `wasm-bindgen` whose version matches the one the build resolves. `web/tools/build.sh` builds and prints the size; `web/tools/serve.mjs` serves the output on loopback; `web/tools/probe.mjs` drives it in a browser and fails on a console error.
 
+The goal is to pull `native/crates/app` into the wasm build and patch what a browser cannot do, not to grow `web/spike/p0` (`README-web.md`, "The goal"; `web/decisions.md`, the first entry). A brief that asks for a feature to be written again in the spike has to say why the module in `native/crates/app` cannot be pulled instead, and the owner agrees before that work starts.
+
 ## W1 File access
 
 Owns `web/spike/p0/src/fs.rs` (new) and `web/spike/p0/index.html`. Do not touch `main.rs` beyond the two lines that call into the new module, and do not touch `native/`.

@@ -4,6 +4,14 @@ The web target of [rscode](https://github.com/rokartur/rscode), which is a Rust 
 
 This repository is a fork of rscode that holds the web work: the browser build of the workbench, the spikes behind it and the page that serves the result. The port itself lives upstream, so a change here that belongs to every platform belongs in a pull request against `rokartur/rscode`.
 
+## The goal
+
+The goal is not to write a browser editor. It is to carry rscode into a tab: take `native/crates/app` and the crates it needs as they are, and patch only what a browser cannot do, until the page is roughly at parity with vscode.dev. Copy first, write second. A file that compiles on `wasm32-unknown-unknown` unchanged is the best outcome and the one to aim for; a rewrite is the last resort, and it is recorded as debt rather than as progress.
+
+`web/spike/p0` is a feasibility check, not the product. It exists to answer one question - can the UI stack run on `wasm32-unknown-unknown` at all - and the answer is yes: `gpui_web` paints on a canvas, fonts and text render, the keyboard and mouse arrive, and a folder opens through the browser's file system. Everything it grew after that answer, however much of a workbench it now looks like, is a separate and disposable implementation of things `native/crates/app` already has. As pulled code lands, the spike's own versions are replaced by it.
+
+"Parity with vscode.dev" in this repository means the v1 list and nothing more: open a folder from the disk, edit a file, save it with the colours it has on the desktop, find and replace in the file, search the folder, the command palette, tabs, menus, settings and keybindings. It does not mean the extension host, terminals, debugging, notebooks, webviews, remote targets, updates or a second instance - vscode.dev does not have most of those either, and the ones it does have it gets from a JavaScript extension host that a Rust build cannot host.
+
 ## What works today
 
 `web/spike/p0` is the first spike, and it answers the question the rest of the plan waits behind: the UI stack runs on `wasm32-unknown-unknown`. It is not the workbench, but it now has the shape of one: a title bar, an activity bar, an explorer that switches files, a tab per open buffer, a gutter with line numbers, a caret, a scrolling window that follows the caret, and a status bar with the file, position, length and language.
@@ -14,7 +22,7 @@ The page served from `gh-pages` is that spike, built once and committed, so a vi
 
 ## Track it
 
-`web/status.md` holds the two numbers worth following: how much of a browser editor works, on a weighted capability table, and how many crates check for `wasm32-unknown-unknown`. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/briefs.md` has one brief per parallel agent, each owning a disjoint set of files.
+`web/status.md` holds the two numbers worth following: how much of a browser editor works, on a weighted capability table, and how many crates check for `wasm32-unknown-unknown`. That first number measures the page, not the port - a hand-written workbench in the spike scores the same as a pulled-in one - so read it together with whether `app` is in the wasm build, which is the measure of the goal above. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/briefs.md` has one brief per parallel agent, each owning a disjoint set of files.
 
 ## Build it
 
