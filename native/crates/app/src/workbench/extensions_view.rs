@@ -1561,13 +1561,9 @@ impl Workbench {
 
     /// Writes a user setting from a command (the auto update actions).
     fn write_user_setting_value(&mut self, key: &str, value: Value, cx: &mut Context<Self>) -> Outcome {
-        let mut settings = self.settings.lock().unwrap();
-        match settings.update_value_derived(key, Some(&value)) {
-            Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-            Ok(_) => {}
-            Err(error) => return Outcome::error(error.to_string()),
+        if let Err(error) = self.update_configuration_value(|settings| settings.update_value_derived(key, Some(&value)), cx) {
+            return Outcome::error(error.to_string());
         }
-        drop(settings);
         cx.notify();
         Outcome::done()
     }

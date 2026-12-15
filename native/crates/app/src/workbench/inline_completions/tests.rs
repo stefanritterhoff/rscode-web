@@ -52,7 +52,7 @@ fn open_with_provider<'a>(cx: &'a mut TestAppContext, name: &str, text: &str) ->
     workbench.update(cx, |workbench, _| {
         workbench.language_features.register(REGISTER, vec![json!(PROVIDER), json!("*"), json!(false), json!("pub.ext"), json!("1.0.0"), Value::Null]);
         // inlineCompletions.test.ts has no suggest model: no quick suggest waits on the answers, nor stops them at 750 ms.
-        workbench.update_setting("editor.quickSuggestions", json!(false));
+        workbench.update_setting("editor.quickSuggestions", json!(false), cx);
     });
     run(&workbench, cx, "cursorBottom");
     run(&workbench, cx, "cursorEnd");
@@ -346,7 +346,7 @@ fn open_with_suggest<'a>(cx: &'a mut TestAppContext, name: &str, text: &str, set
     workbench.update(cx, |workbench, _| {
         workbench.language_features.register("$registerCompletionsProvider", vec![json!(COMPLETIONS), json!("*"), json!(["."]), json!(false)]);
         for (key, value) in settings {
-            workbench.update_setting(key, value.clone());
+            workbench.update_setting(key, value.clone(), cx);
         }
     });
     (workbench, cx, receiver)
@@ -626,7 +626,7 @@ fn a_suppressing_inline_suggestion_keeps_the_widget_closed(cx: &mut TestAppConte
 #[gpui::test]
 fn a_disabled_feature_does_not_ask_while_typing(cx: &mut TestAppContext) {
     let (workbench, cx, receiver) = open_with_provider(cx, "inline-disabled", "");
-    workbench.update(cx, |workbench, _| workbench.update_setting("editor.inlineSuggest.enabled", json!(false)));
+    workbench.update(cx, |workbench, _| workbench.update_setting("editor.inlineSuggest.enabled", json!(false), cx));
     type_text(&workbench, cx, "foo");
     assert!(provide(&receiver, json!([{ "insertText": "foobar", "idx": 0 }]), cx).is_empty());
     assert_eq!(view(&workbench, cx), "foo");
@@ -795,7 +795,7 @@ fn an_item_for_another_line_is_not_reused(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_always_shown_toolbar_sits_above_the_ghost_text(cx: &mut TestAppContext) {
     let (workbench, cx, receiver) = open_with_provider(cx, "inline-hints-always", "x\nfoo");
-    workbench.update(cx, |workbench, _| workbench.update_setting("editor.inlineSuggest.showToolbar", json!("always")));
+    workbench.update(cx, |workbench, _| workbench.update_setting("editor.inlineSuggest.showToolbar", json!("always"), cx));
     type_text(&workbench, cx, "b");
     let items = json!([{ "insertText": "foobar", "range": range(2, 1, 2, 5), "idx": 0 }]);
     assert_eq!(asked(&provide(&receiver, items.clone(), cx)), [(2, 5, 0)]);

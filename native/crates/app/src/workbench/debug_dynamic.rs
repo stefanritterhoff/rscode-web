@@ -231,25 +231,25 @@ impl Workbench {
         super::quick_access::show_failure("Edit Debug Configuration in launch.json".into(), outcome, window, cx);
         let name = config["name"].as_str().unwrap_or_default().to_owned();
         let folder = launch.folder();
-        let overrides = config::configuration::Overrides { resource: folder.as_deref(), override_identifier: None };
-        let mut settings = self.settings.lock().unwrap();
-        let inspected = settings.configuration.inspect("launch", &overrides);
-        let (target, layer) = match &launch {
-            Launch::Folder(_) => (config::service::Target::WorkspaceFolder, inspected.workspace_folder),
-            Launch::Workspace(_) => (config::service::Target::Workspace, inspected.workspace),
-            Launch::User => (config::service::Target::User, inspected.user_local),
+        let target = match &launch {
+            Launch::Folder(_) => config::service::Target::WorkspaceFolder,
+            Launch::Workspace(_) => config::service::Target::Workspace,
+            Launch::User => config::service::Target::User,
         };
-        let mut launch_value = layer.value.unwrap_or_else(|| json!({}));
-        let mut configurations = launch_value["configurations"].as_array().cloned().unwrap_or_default();
-        configurations.push(config);
-        launch_value["configurations"] = Value::Array(configurations);
-        let written = settings.update_value("launch", Some(&launch_value), target, folder.as_deref(), &[]);
-        if let Ok(change) = &written
-            && !change.is_empty()
-        {
-            self.host.send_configuration_change(&settings, change);
-        }
-        drop(settings);
+        let overrides = config::configuration::Overrides { resource: folder.as_deref(), override_identifier: None };
+        let written = self.update_configuration_value(|settings| {
+            let inspected = settings.configuration.inspect("launch", &overrides);
+            let layer = match target {
+                config::service::Target::WorkspaceFolder => inspected.workspace_folder,
+                config::service::Target::Workspace => inspected.workspace,
+                _ => inspected.user_local,
+            };
+            let mut launch_value = layer.value.unwrap_or_else(|| json!({}));
+            let mut configurations = launch_value["configurations"].as_array().cloned().unwrap_or_default();
+            configurations.push(config);
+            launch_value["configurations"] = Value::Array(configurations);
+            settings.update_value("launch", Some(&launch_value), target, folder.as_deref(), &[])
+        }, cx);
         if let Err(error) = written {
             return self.notify_error(error);
         }

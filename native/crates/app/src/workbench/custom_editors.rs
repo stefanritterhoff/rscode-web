@@ -737,14 +737,14 @@ impl Workbench {
         };
         if editor_id == natural_id {
             if associations.remove(&pattern).is_some() {
-                return self.update_setting(setting, Value::Object(associations));
+                return self.update_setting(setting, Value::Object(associations), cx);
             }
             if default_id == editor_id {
                 return;
             }
         }
         associations.insert(pattern, json!(editor_id));
-        self.update_setting(setting, Value::Object(associations));
+        self.update_setting(setting, Value::Object(associations), cx);
     }
 
     /// `workbench.editorAssociations` as glob and editor id, the longest glob first.

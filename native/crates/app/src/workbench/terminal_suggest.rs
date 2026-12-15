@@ -165,11 +165,11 @@ impl Workbench {
         self.commands.register("workbench.action.terminal.changeSelectionModePartial", |workbench, _, _, _| workbench.set_terminal_suggest_setting("selectionMode", json!("always")));
         self.commands.register("workbench.action.terminal.changeSelectionModeAlways", |workbench, _, _, _| workbench.set_terminal_suggest_setting("selectionMode", json!("never")));
         self.commands.register("workbench.action.terminal.doNotShowSuggestOnType", |workbench, _, _, _| {
-            workbench.update_setting("terminal.integrated.suggest.quickSuggestions", json!({ "commands": "off", "arguments": "off", "unknown": "off" }));
+            workbench.update_setting("terminal.integrated.suggest.quickSuggestions", json!({ "commands": "off", "arguments": "off", "unknown": "off" }), cx);
             workbench.set_terminal_suggest_setting("suggestOnTriggerCharacters", json!(false))
         });
         self.commands.register("workbench.action.terminal.showSuggestOnType", |workbench, _, _, _| {
-            workbench.update_setting("terminal.integrated.suggest.quickSuggestions", json!({ "commands": "on", "arguments": "on", "unknown": "off" }));
+            workbench.update_setting("terminal.integrated.suggest.quickSuggestions", json!({ "commands": "on", "arguments": "on", "unknown": "off" }), cx);
             workbench.set_terminal_suggest_setting("suggestOnTriggerCharacters", json!(true))
         });
         self.commands.register("workbench.action.terminal.learnMore", |workbench, _, window, cx| {
@@ -181,7 +181,7 @@ impl Workbench {
     }
 
     fn set_terminal_suggest_setting(&mut self, key: &str, value: Value) -> Outcome {
-        self.update_setting(&format!("terminal.integrated.suggest.{key}"), value);
+        self.update_setting(&format!("terminal.integrated.suggest.{key}"), value, cx);
         Outcome::done()
     }
 

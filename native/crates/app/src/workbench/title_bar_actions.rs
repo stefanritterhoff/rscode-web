@@ -28,11 +28,8 @@ impl Workbench {
             self.commands.register(format!("toggle.{setting}"), move |workbench, _, _, cx| {
                 // `updateValue(section, !value)`
                 let enabled = contextkey::truthy(Some(&workbench.setting(setting)));
-                let mut settings = workbench.settings.lock().unwrap();
-                match settings.update_value_derived(setting, Some(&json!(!enabled))) {
-                    Ok(change) if !change.is_empty() => workbench.host.send_configuration_change(&settings, &change),
-                    Ok(_) => {}
-                    Err(error) => return Outcome::error(format!("writing {setting}: {error}")),
+                if let Err(error) = workbench.update_configuration_value(|settings| settings.update_value_derived(setting, Some(&json!(!enabled))), cx) {
+                    return Outcome::error(format!("writing {setting}: {error}"));
                 }
                 cx.notify();
                 Outcome::done()
@@ -43,12 +40,12 @@ impl Workbench {
             const LOCATION: &str = "workbench.editor.editorActionsLocation";
             let location = workbench.setting(LOCATION);
             if location != "hidden" {
-                workbench.update_setting(LOCATION, json!("hidden"));
+                workbench.update_setting(LOCATION, json!("hidden"), cx);
                 workbench.profile_storage.lock().unwrap().set(LOCATION, location.as_str().unwrap_or("default").to_owned());
             } else {
                 let stored = workbench.profile_storage.lock().unwrap().get(LOCATION).map(str::to_owned);
                 let restored = if workbench.setting("workbench.editor.showTabs") != "none" { "titleBar".to_owned() } else { stored.unwrap_or_else(|| "default".into()) };
-                workbench.update_setting(LOCATION, json!(restored));
+                workbench.update_setting(LOCATION, json!(restored), cx);
                 workbench.profile_storage.lock().unwrap().delete(LOCATION);
             }
             cx.notify();

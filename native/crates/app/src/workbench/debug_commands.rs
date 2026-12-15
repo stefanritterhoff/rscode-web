@@ -217,7 +217,7 @@ impl Workbench {
         });
         self.commands.register("debug.action.toggleDisassemblyViewSourceCode", |workbench, _, _, cx| {
             let shown = workbench.setting("debug.disassemblyView.showSourceCode") != json!(false);
-            workbench.update_setting("debug.disassemblyView.showSourceCode", json!(!shown));
+            workbench.update_setting("debug.disassemblyView.showSourceCode", json!(!shown), cx);
             cx.notify();
             Outcome::done()
         });

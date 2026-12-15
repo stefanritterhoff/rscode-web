@@ -20,7 +20,7 @@ impl Workbench {
     pub(super) fn register_terminal_sticky_scroll_actions(&mut self) {
         self.commands.register("workbench.action.terminal.toggleStickyScroll", |workbench, _, _, cx| {
             let enabled = workbench.setting(ENABLED) == true;
-            workbench.update_user_setting(ENABLED, json!(!enabled));
+            workbench.update_user_setting(ENABLED, json!(!enabled), cx);
             cx.notify();
             Outcome::done()
         });

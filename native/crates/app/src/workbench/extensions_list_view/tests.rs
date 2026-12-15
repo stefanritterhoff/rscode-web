@@ -207,7 +207,7 @@ fn the_manage_menu_auto_updates_a_publisher_and_toggles_a_workspace_recommendati
     let local = ScannedExtension { id: "pub.ext".into(), location: app_root.clone(), description: json!({ "publisher": "Pub" }).into() };
     workbench.update(cx, |workbench, _| {
         workbench.extensions_viewlet.installed = vec![local];
-        workbench.update_setting("extensions.autoUpdate", json!("off"));
+        workbench.update_setting("extensions.autoUpdate", json!("off"), cx);
     });
     let menu = |cx: &mut gpui::VisualTestContext| {
         let extension = workbench.read_with(cx, |workbench, _| workbench.find_extension("pub.ext").unwrap());

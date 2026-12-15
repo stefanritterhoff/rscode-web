@@ -207,7 +207,7 @@ impl Workbench {
         });
         for (id, value) in [("bottomRight", "bottom-right"), ("bottomLeft", "bottom-left"), ("topRight", "top-right")] {
             self.commands.register(format!("workbench.action.setNotificationsPosition.{id}"), move |workbench, _, _, cx| {
-                workbench.update_setting("workbench.notifications.position", json!(value));
+                workbench.update_setting("workbench.notifications.position", json!(value), cx);
                 cx.notify();
                 Outcome::done()
             });

@@ -93,7 +93,7 @@ impl Workbench {
     pub(super) fn register_accessibility_actions(&mut self) {
         self.commands.register("editor.action.toggleScreenReaderAccessibilityMode", |workbench, _, _, cx| {
             let optimized = workbench.is_screen_reader_optimized();
-            workbench.update_user_setting("editor.accessibilitySupport", json!(if optimized { "off" } else { "on" }));
+            workbench.update_user_setting("editor.accessibilitySupport", json!(if optimized { "off" } else { "on" }), cx);
             // AccessibilityHelpNLS.screenReaderModeDisabled and screenReaderModeEnabled.
             workbench.aria_alert(if optimized { "Screen Reader Optimized Mode disabled" } else { "Screen Reader Optimized Mode enabled" });
             workbench.screen_reader_mode_changed(cx);
@@ -202,8 +202,8 @@ impl Workbench {
         cx.spawn(async move |workbench, cx| {
             let Ok(Ok(choice)) = reply.await else { return };
             let _ = workbench.update(cx, |workbench, cx| match choice.as_u64() {
-                Some(0) => workbench.update_user_setting("editor.accessibilitySupport", json!("on")),
-                Some(1) => workbench.update_user_setting("editor.accessibilitySupport", json!("off")),
+                Some(0) => workbench.update_user_setting("editor.accessibilitySupport", json!("on"), cx),
+                Some(1) => workbench.update_user_setting("editor.accessibilitySupport", json!("off"), cx),
                 Some(2) => cx.open_url("https://code.visualstudio.com/docs/editor/accessibility#_screen-readers"),
                 _ => {}
             });
@@ -211,12 +211,9 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn update_user_setting(&mut self, key: &str, value: Value) {
-        let mut settings = self.settings.lock().unwrap();
-        match settings.update_value(key, Some(&value), config::service::Target::User, None, &[]) {
-            Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-            Ok(_) => {}
-            Err(error) => eprintln!("writing {key}: {error}"),
+    pub(super) fn update_user_setting(&mut self, key: &str, value: Value, cx: &mut Context<Self>) {
+        if let Err(error) = self.update_configuration_value(|settings| settings.update_value(key, Some(&value), config::service::Target::User, None, &[]), cx) {
+            eprintln!("writing {key}: {error}");
         }
     }
 
@@ -508,7 +505,7 @@ impl Workbench {
                         }
                         (Modality::Announcement, false) => json!({ "sound": current["sound"], "announcement": disabled_value(user_gesture, true) }),
                     };
-                    self.update_user_setting(key, without_nulls(value));
+                    self.update_user_setting(key, without_nulls(value), cx);
                 }
                 self.hide_quick_input_by_id(id, window, cx);
             }

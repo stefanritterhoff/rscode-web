@@ -191,11 +191,8 @@ impl Workbench {
         if target == SettingTarget::Preview {
             return;
         }
-        let mut settings = self.settings.lock().unwrap();
-        match settings.update_value_derived(PRODUCT_ICON_THEME_SETTING, Some(&json!(settings_id))) {
-            Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-            Ok(_) => {}
-            Err(error) => eprintln!("writing {PRODUCT_ICON_THEME_SETTING}: {error}"),
+        if let Err(error) = self.update_configuration_value(|settings| settings.update_value_derived(PRODUCT_ICON_THEME_SETTING, Some(&json!(settings_id))), cx) {
+            eprintln!("writing {PRODUCT_ICON_THEME_SETTING}: {error}");
         }
     }
 
@@ -245,11 +242,8 @@ impl Workbench {
             return;
         }
         let value = if id.is_empty() { json!(null) } else { json!(id) };
-        let mut settings = self.settings.lock().unwrap();
-        match settings.update_value_derived(ICON_THEME_SETTING, Some(&value)) {
-            Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-            Ok(_) => {}
-            Err(error) => eprintln!("writing {ICON_THEME_SETTING}: {error}"),
+        if let Err(error) = self.update_configuration_value(|settings| settings.update_value_derived(ICON_THEME_SETTING, Some(&value)), cx) {
+            eprintln!("writing {ICON_THEME_SETTING}: {error}");
         }
     }
 
@@ -414,12 +408,13 @@ impl Workbench {
         if target == SettingTarget::Preview {
             return;
         }
-        let mut settings = self.settings.lock().unwrap();
-        let key = color_theme_setting_id(&settings, self.host_colors);
-        match settings.update_value_derived(key, Some(&json!(settings_id))) {
-            Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-            Ok(_) => {}
-            Err(error) => eprintln!("writing {key}: {error}"),
+        let host_colors = self.host_colors;
+        let written = self.update_configuration_value(|settings| {
+            let key = color_theme_setting_id(settings, host_colors);
+            settings.update_value_derived(key, Some(&json!(settings_id)))
+        }, cx);
+        if let Err(error) = written {
+            eprintln!("writing the color theme: {error}");
         }
     }
 }

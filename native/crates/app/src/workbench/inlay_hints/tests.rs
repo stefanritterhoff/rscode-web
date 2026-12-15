@@ -178,7 +178,7 @@ fn a_scroll_asks_nothing_while_hints_are_off(cx: &mut TestAppContext) {
     let (workbench, cx) = cx.add_window_view(|window, cx| {
         let mut workbench = Workbench::new(dark_modern(), app_root.clone(), Some(workspace), Languages::new(&[]), settings, HostSync::new(sender), cx);
         workbench.open_file(dir.join("a.txt"), true, window, cx);
-        workbench.update_user_setting("editor.inlayHints.enabled", json!("off"));
+        workbench.update_user_setting("editor.inlayHints.enabled", json!("off"), cx);
         workbench.language_features.register(REGISTER, vec![json!(1), json!("*"), json!(null), json!(2)]);
         workbench.inlay_hints_registrations_changed(cx);
         workbench

@@ -37,7 +37,7 @@ fn a_changed_default_does_not_ask_to_restart(cx: &mut TestAppContext) {
     render(cx);
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.setting("accessibility.verbosity.debug")), json!(false));
     assert!(workbench.read_with(cx, |workbench, _| workbench.dialogs.is_empty()), "a new default does not ask");
-    workbench.update(cx, |workbench, _| workbench.update_setting("accessibility.verbosity.debug", json!(true)));
+    workbench.update(cx, |workbench, _| workbench.update_setting("accessibility.verbosity.debug", json!(true), cx));
     render(cx);
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.dialogs.len()), 1, "a user's change asks");
     let _ = std::fs::remove_dir_all(dir);

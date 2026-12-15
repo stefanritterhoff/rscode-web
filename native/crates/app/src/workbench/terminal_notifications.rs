@@ -90,7 +90,7 @@ impl Workbench {
                 let effects = match answer {
                     Ok(Ok(Value::Number(reply))) => match reply.as_u64() {
                         Some(DISABLE) => {
-                            workbench.update_setting(ENABLE_NOTIFICATIONS, json!(false));
+                            workbench.update_setting(ENABLE_NOTIFICATIONS, json!(false), cx);
                             let Some(instance) = workbench.terminal_view.instance_mut(id) else { return };
                             instance.osc99.dismissed(handler_key)
                         }

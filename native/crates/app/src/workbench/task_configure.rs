@@ -200,7 +200,7 @@ impl Workbench {
                 if let Err(error) = std::fs::create_dir_all(parent).and_then(|()| std::fs::write(&file.path, content)) {
                     return self.notify_error(format!("Unable to write {}: {error}", file.path.display()));
                 }
-                self.reload_task_settings();
+                self.reload_task_settings(cx);
             }
             Some(file_config) => {
                 let mut tasks = file_config["tasks"].as_array().cloned().unwrap_or_default();
@@ -208,15 +208,9 @@ impl Workbench {
                     Some(index) => tasks[index] = to_customize.clone(),
                     None => tasks.push(to_customize.clone()),
                 }
-                let mut settings = self.settings.lock().unwrap();
-                let change = settings.update_value("tasks.tasks", Some(&Value::Array(tasks)), file.target, file.resource.as_deref(), &[]);
-                match change {
-                    Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-                    Ok(_) => {}
-                    Err(error) => {
-                        drop(settings);
-                        return self.notify_error(error);
-                    }
+                let written = self.update_configuration_value(|settings| settings.update_value("tasks.tasks", Some(&Value::Array(tasks)), file.target, file.resource.as_deref(), &[]), cx);
+                if let Err(error) = written {
+                    return self.notify_error(error);
                 }
             }
         }
@@ -255,10 +249,11 @@ impl Workbench {
         Some(TasksFile { path, config, has_parse_errors, target, resource: Some(folder) })
     }
 
-    fn reload_task_settings(&mut self) {
-        let mut settings = self.settings.lock().unwrap();
-        if let Some(change) = settings.reload_changed_files() {
-            self.host.send_configuration_change(&settings, &change);
+    fn reload_task_settings(&mut self, cx: &mut Context<Self>) {
+        let before = self.model_creation_options();
+        let change = self.settings.lock().unwrap().reload_changed_files();
+        if let Some(change) = change {
+            self.configuration_written(&change, before, cx);
         }
     }
 

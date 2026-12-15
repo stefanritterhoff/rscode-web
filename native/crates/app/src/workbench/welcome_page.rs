@@ -1049,7 +1049,7 @@ impl Workbench {
             )
             .child("Show welcome page on startup")
             .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| {
-                workbench.update_setting(STARTUP_EDITOR_KEY, json!(if checked { "none" } else { "welcomePage" }));
+                workbench.update_setting(STARTUP_EDITOR_KEY, json!(if checked { "none" } else { "welcomePage" }), cx);
                 cx.notify();
             }))
     }
@@ -1477,7 +1477,7 @@ impl Workbench {
                 if message.starts_with("command:") {
                     drop(self.open_link(Target::Text(message), OpenOptions { allow_commands: true, ..OpenOptions::default() }, window, cx));
                 } else if let Some(theme) = message.strip_prefix("setTheme:") {
-                    self.update_setting("workbench.colorTheme", json!(theme));
+                    self.update_setting("workbench.colorTheme", json!(theme), cx);
                     cx.notify();
                 } else {
                     eprintln!("Unexpected message {message}");

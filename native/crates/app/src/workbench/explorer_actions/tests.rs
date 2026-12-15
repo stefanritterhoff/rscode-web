@@ -1061,7 +1061,7 @@ fn files_that_do_not_resolve_open_editor_placeholders_with_their_actions(cx: &mu
     workbench.update(cx, |workbench, _| {
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), Some(Workspace::folder(dir.clone())));
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
-        workbench.update_setting("workbench.editorLargeFileConfirmation", serde_json::json!(1));
+        workbench.update_setting("workbench.editorLargeFileConfirmation", serde_json::json!(1), cx);
     });
     std::fs::write(dir.join("large.txt"), vec![b'a'; 1024 * 1024 + 1]).unwrap();
     workbench.update_in(cx, |workbench, window, cx| workbench.open_file(dir.join("large.txt"), true, window, cx));

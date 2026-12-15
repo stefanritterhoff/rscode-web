@@ -264,6 +264,33 @@ impl Workbench {
         Ok(())
     }
 
+    /// `configurationService.updateValue` (configurationService.ts) as the workbench's own callers make it: the write into the settings model, then the event that write fires, with the `before` snapshot upstream takes around it (`triggerConfigurationChange` passes the configuration data from before the write). The two are one call so that a caller cannot write a value and forget that it changed.
+    pub(super) fn update_configuration_value<F>(&mut self, write: F, cx: &mut Context<Self>) -> Result<Change, String>
+    where
+        F: FnOnce(&mut config::service::Settings) -> Result<Change, String>,
+    {
+        let before = self.model_creation_options();
+        let written = {
+            let mut settings = self.settings.lock().unwrap();
+            write(&mut settings)
+        };
+        let change = written?;
+        if !change.is_empty() {
+            self.configuration_written(&change, before, cx);
+        }
+        Ok(change)
+    }
+
+    /// The event `triggerConfigurationChange` fires inside `updateValue`: mainThreadConfiguration.ts's `onDidChangeConfiguration` listener is one subscriber of it and its `$acceptConfigurationChanged` is what the extension host hears. A host also has the settings watcher, which sees the write land in `settings.json` and fires the same event from `reload_settings_files`; a page has neither the host nor a watcher, so the change is applied here - the same `Change` and the same `before` as that echo, in one place, so the two paths cannot drift.
+    pub(super) fn configuration_written(&mut self, change: &Change, before: Vec<CreationOptions>, cx: &mut Context<Self>) {
+        if cfg!(target_family = "wasm") {
+            // No host to echo the change and no watcher to see it: the write's own event is the only one there is.
+            self.configuration_changed(change, before, cx);
+        } else {
+            self.host.send_configuration_change(&self.settings.lock().unwrap(), change);
+        }
+    }
+
     /// `onDidChangeConfiguration` listeners of the workbench for a change already in the settings model.
     pub(super) fn configuration_changed(&mut self, change: &Change, before: Vec<CreationOptions>, cx: &mut Context<Self>) {
         self.host.send_configuration_change(&self.settings.lock().unwrap(), change);

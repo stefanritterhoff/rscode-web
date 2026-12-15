@@ -315,7 +315,7 @@ impl Workbench {
             (false, true) => "overviewRuler",
             (false, false) => "never",
         };
-        self.update_setting("terminal.integrated.shellIntegration.decorationsEnabled", json!(value));
+        self.update_setting("terminal.integrated.shellIntegration.decorationsEnabled", json!(value), cx);
     }
 
     /// decorationAddon.ts `registerCommandDecoration` with `overviewRulerOptions`: a mark per command, right when it failed.

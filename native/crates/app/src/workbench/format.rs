@@ -818,14 +818,12 @@ async fn pick_and_persist_default_formatter(workbench: WeakEntity<Workbench>, wi
         return None;
     }
     workbench
-        .update(cx, |workbench, _| {
+        .update(cx, |workbench, cx| {
             let editor = workbench.editors.model(&key.scheme, &key.path)?;
             let language = editor.document().language_id.clone();
-            let mut settings = workbench.settings.lock().unwrap();
-            match settings.update_value("editor.defaultFormatter", Some(&json!(formatter.extension_id)), config::service::Target::User, Some(&key.path), &[language]) {
-                Ok(change) if !change.is_empty() => workbench.host.send_configuration_change(&settings, &change),
-                Ok(_) => {}
-                Err(error) => eprintln!("writing editor.defaultFormatter: {error}"),
+            let written = workbench.update_configuration_value(|settings| settings.update_value("editor.defaultFormatter", Some(&json!(formatter.extension_id)), config::service::Target::User, Some(&key.path), &[language]), cx);
+            if let Err(error) = written {
+                eprintln!("writing editor.defaultFormatter: {error}");
             }
             Some(())
         })

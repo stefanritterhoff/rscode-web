@@ -446,7 +446,7 @@ fn auto_lock_groups_locks_a_new_group_of_a_listed_editor(cx: &mut TestAppContext
     workbench.update(cx, |workbench, _| {
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
-        workbench.update_setting("workbench.editor.autoLockGroups", json!({ "default": true }));
+        workbench.update_setting("workbench.editor.autoLockGroups", json!({ "default": true }), cx);
     });
     run(&workbench, "workbench.action.splitEditorRight", cx);
     let locked = workbench.read_with(cx, |workbench, _| workbench.groups_in_grid_order().into_iter().map(|group| workbench.editors.locked.contains(&group)).collect::<Vec<_>>());

@@ -427,13 +427,9 @@ impl Workbench {
             StatusPick::EncodingAction { reopen } => self.show_encoding_picker(reopen, window, cx),
             StatusPick::Encoding { id, reopen } => self.set_active_encoding(id, reopen, window, cx),
             StatusPick::UserSetting { key, value } => {
-                let mut settings = self.settings.lock().unwrap();
-                match settings.update_value(key, Some(&value), Target::User, None, &[]) {
-                    Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-                    Ok(_) => {}
-                    Err(error) => eprintln!("writing {key}: {error}"),
+                if let Err(error) = self.update_configuration_value(|settings| settings.update_value(&key, Some(&value), Target::User, None, &[]), cx) {
+                    eprintln!("writing {key}: {error}");
                 }
-                drop(settings);
                 cx.notify();
             }
             StatusPick::Nothing => {}
@@ -472,18 +468,16 @@ impl Workbench {
     fn write_file_association(&mut self, language_id: &str, cx: &mut Context<Self>) {
         let Some(editor) = self.editors.active() else { return };
         let key = association_key(&editor.document().path);
-        let mut settings = self.settings.lock().unwrap();
-        let inspected = settings.configuration.inspect("files.associations", &Overrides::default());
-        let in_workspace = inspected.workspace.value.as_ref().is_some_and(|value| value.get(&key).is_some_and(|value| !value.is_null() && value != false && value != ""));
-        let (target, layer) = if in_workspace { (Target::Workspace, inspected.workspace.value) } else { (Target::User, inspected.user_local.value) };
-        let mut associations = layer.filter(Value::is_object).unwrap_or_else(|| json!({}));
-        associations[key] = json!(language_id);
-        match settings.update_value("files.associations", Some(&associations), target, None, &[]) {
-            Ok(change) if !change.is_empty() => {
-                self.host.send_configuration_change(&settings, &change);
-                drop(settings);
-                self.files_associations_changed(cx);
-            }
+        let written = self.update_configuration_value(|settings| {
+            let inspected = settings.configuration.inspect("files.associations", &Overrides::default());
+            let in_workspace = inspected.workspace.value.as_ref().is_some_and(|value| value.get(&key).is_some_and(|value| !value.is_null() && value != false && value != ""));
+            let (target, layer) = if in_workspace { (Target::Workspace, inspected.workspace.value) } else { (Target::User, inspected.user_local.value) };
+            let mut associations = layer.filter(Value::is_object).unwrap_or_else(|| json!({}));
+            associations[key] = json!(language_id);
+            settings.update_value("files.associations", Some(&associations), target, None, &[])
+        }, cx);
+        match written {
+            Ok(change) if !change.is_empty() => self.files_associations_changed(cx),
             Ok(_) => {}
             Err(error) => eprintln!("writing files.associations: {error}"),
         }

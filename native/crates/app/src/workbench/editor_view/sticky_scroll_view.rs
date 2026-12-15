@@ -394,13 +394,9 @@ impl Workbench {
             }
             let enabled = workbench.setting(ENABLED) == json!(true);
             let focused = workbench.sticky_scroll.is_focused(window);
-            let mut settings = workbench.settings.lock().unwrap();
-            match settings.update_value_derived(ENABLED, Some(&json!(!enabled))) {
-                Ok(change) if !change.is_empty() => workbench.host.send_configuration_change(&settings, &change),
-                Ok(_) => {}
-                Err(error) => return Outcome::error(format!("writing {ENABLED}: {error}")),
+            if let Err(error) = workbench.update_configuration_value(|settings| settings.update_value_derived(ENABLED, Some(&json!(!enabled))), cx) {
+                return Outcome::error(format!("writing {ENABLED}: {error}"));
             }
-            drop(settings);
             if focused {
                 window.focus(&workbench.editor_focus, cx);
             }

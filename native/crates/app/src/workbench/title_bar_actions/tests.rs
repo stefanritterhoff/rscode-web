@@ -339,7 +339,7 @@ fn the_editor_actions_toggle_restores_the_hidden_location(cx: &mut TestAppContex
         workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command(crate::menus::EDITOR_ACTIONS_TOGGLE, Vec::new(), window, cx)));
         workbench.read_with(cx, |workbench, _| workbench.setting("workbench.editor.editorActionsLocation"))
     };
-    let set = |key: &str, value: Value, cx: &mut VisualTestContext| workbench.update(cx, |workbench, _| workbench.update_setting(key, value));
+    let set = |key: &str, value: Value, cx: &mut VisualTestContext| workbench.update(cx, |workbench, _| workbench.update_setting(key, value, cx));
 
     assert!(menu(cx).contains(&"Editor Actions [x]".to_string()));
     assert_eq!(toggle(cx), json!("hidden"));

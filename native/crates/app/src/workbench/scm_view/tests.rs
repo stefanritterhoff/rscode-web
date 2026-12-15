@@ -437,7 +437,7 @@ fn explorer_mode_lists_artifact_groups_and_refreshes_them(cx: &mut TestAppContex
     let (workbench, receiver, cx) = workbench_in("scm-repositories-artifacts", cx);
     workbench.update_in(cx, |workbench, window, cx| {
         drop(workbench.execute_command("workbench.scm.action.repositories.setSelectionMode.single", vec![], window, cx));
-        workbench.update_setting("scm.repositories.explorer", json!(true));
+        workbench.update_setting("scm.repositories.explorer", json!(true), cx);
         drop(workbench.handle_scm_request("$registerSourceControl", &register(0, "/w/repo"), window, cx));
         drop(workbench.handle_scm_request("$updateSourceControl", &[json!(0), json!({ "hasArtifactProvider": true })], window, cx));
         assert_eq!(tree_rows(workbench), ["0 repo0 +"]);
@@ -586,7 +586,7 @@ fn the_horizontal_activity_bar_shows_scm_count_and_progress(cx: &mut TestAppCont
         cx.debug_bounds("badge-workbench.view.scm")
     };
     workbench.update_in(cx, |workbench, window, cx| {
-        workbench.update_setting("workbench.activityBar.location", json!("top"));
+        workbench.update_setting("workbench.activityBar.location", json!("top"), cx);
         workbench.set_part_hidden(Part::SideBar, false, cx);
         drop(workbench.handle_scm_request("$registerSourceControl", &register(0, "/w/repo"), window, cx));
         drop(workbench.handle_scm_request("$updateSourceControl", &[json!(0), json!({ "count": 24 })], window, cx));
@@ -604,13 +604,13 @@ fn the_horizontal_activity_bar_shows_scm_count_and_progress(cx: &mut TestAppCont
     cx.executor().advance_clock(Duration::from_millis(300));
     assert_eq!(badge(cx).unwrap().size, count.size);
     workbench.update(cx, |workbench, cx| {
-        workbench.update_setting("workbench.activityBar.location", json!("bottom"));
+        workbench.update_setting("workbench.activityBar.location", json!("bottom"), cx);
         cx.notify();
     });
     let bottom = badge(cx).expect("the bottom bar shows the count too");
     assert!(bottom.origin.y > count.origin.y);
     workbench.update(cx, |workbench, cx| {
-        workbench.update_setting("scm.countBadge", json!("off"));
+        workbench.update_setting("scm.countBadge", json!("off"), cx);
         assert_eq!(workbench.scm_badge(), 0);
         cx.notify();
     });

@@ -133,7 +133,7 @@ impl Workbench {
         // actions.ts `ToggleSyncSplitViewAction` (#350132).
         self.commands.register("multiDiffEditor.toggleSyncSplitView", |workbench, _, _, cx| {
             let synced = workbench.setting("multiDiffEditor.syncSplitView") != json!(false);
-            workbench.update_setting("multiDiffEditor.syncSplitView", json!(!synced));
+            workbench.update_setting("multiDiffEditor.syncSplitView", json!(!synced), cx);
             cx.notify();
             Outcome::done()
         });

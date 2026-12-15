@@ -88,9 +88,9 @@ impl Workbench {
             std::fs::create_dir_all(&home).unwrap();
             *self.settings.lock().unwrap() = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), home, None);
         }
-        self.update_setting("editor.fontFamily", serde_json::json!(EDITOR_FONT));
-        self.update_setting("editor.fontSize", serde_json::json!(12));
-        self.update_setting("editor.lineHeight", serde_json::json!(1.5));
+        self.update_setting("editor.fontFamily", serde_json::json!(EDITOR_FONT), cx);
+        self.update_setting("editor.fontSize", serde_json::json!(12), cx);
+        self.update_setting("editor.lineHeight", serde_json::json!(1.5), cx);
         assert_eq!(self.global_editor_option(&LINE_HEIGHT), 1.5, "the settings take the pinned font");
     }
 }

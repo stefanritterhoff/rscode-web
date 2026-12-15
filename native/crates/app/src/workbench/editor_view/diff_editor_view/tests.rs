@@ -184,7 +184,7 @@ fn hide_unchanged_regions_collapses_both_sides(cx: &mut TestAppContext) {
     std::fs::write(dir.join("b.txt"), changed.join("\n")).unwrap();
     let (a, b) = (file_uri(&dir.join("a.txt")), file_uri(&dir.join("b.txt")));
     workbench.update_in(cx, |workbench, window, cx| {
-        workbench.update_setting("diffEditor.hideUnchangedRegions.enabled", json!(true));
+        workbench.update_setting("diffEditor.hideUnchangedRegions.enabled", json!(true), cx);
         drop(workbench.execute_command("_workbench.diff", vec![a, b], window, cx));
     });
     cx.run_until_parked();

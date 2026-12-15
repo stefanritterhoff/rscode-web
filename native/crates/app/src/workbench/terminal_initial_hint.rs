@@ -17,7 +17,7 @@ const HIDDEN_WIDTH: f32 = 240.;
 impl Workbench {
     pub(super) fn register_terminal_initial_hint_actions(&mut self) {
         self.commands.register(DISABLE_HINT, |workbench, _, _, _| {
-            workbench.update_setting("terminal.integrated.initialHint", json!(false));
+            workbench.update_setting("terminal.integrated.initialHint", json!(false), cx);
             Outcome::done()
         });
     }

@@ -342,7 +342,7 @@ fn escape_in_the_hover_hides_it_and_focuses_the_editor(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_focused_hover_stays_while_the_mouse_moves_over_the_text(cx: &mut TestAppContext) {
     let (workbench, cx, dir, messages) = open_with_provider(cx, "focus-move");
-    workbench.update(cx, |workbench, _| workbench.update_user_setting("editor.hover.sticky", json!(false)));
+    workbench.update(cx, |workbench, _| workbench.update_user_setting("editor.hover.sticky", json!(false), cx));
     let below_text = focused_hover(&workbench, &messages, cx);
     cx.simulate_mouse_move(below_text, None, gpui::Modifiers::none());
     cx.executor().advance_clock(Duration::from_millis(1000));
@@ -569,7 +569,7 @@ fn verbosity_actions(toolbar: &[(String, bool)]) -> ((bool, bool), usize) {
 #[gpui::test]
 fn the_accessible_view_reads_the_focused_hover_part(cx: &mut TestAppContext) {
     let (workbench, cx, dir, messages) = open_with_provider(cx, "accessible-part");
-    workbench.update(cx, |workbench, _| workbench.update_user_setting("editor.hover.sticky", json!(false)));
+    workbench.update(cx, |workbench, _| workbench.update_user_setting("editor.hover.sticky", json!(false), cx));
     let hover = focused_two_part_hover(&workbench, &messages, cx);
     // The first part, its +, - and copy button, then the second part.
     cx.simulate_keystrokes("tab tab tab tab tab");

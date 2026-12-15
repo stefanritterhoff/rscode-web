@@ -45,7 +45,7 @@ fn rows_advance_by_their_rounded_heights(cx: &mut TestAppContext) {
 fn a_solid_cursor_blinking_keeps_the_search_caret(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
     let carets = workbench.update(cx, |workbench, _| {
-        workbench.update_user_setting("editor.cursorBlinking", json!("solid"));
+        workbench.update_user_setting("editor.cursorBlinking", json!("solid"), cx);
         let off_phase = std::time::Duration::from_millis(600);
         (workbench.input_caret_on(InputId::SettingsSearch, off_phase), workbench.input_caret_on(InputId::Find, off_phase))
     });

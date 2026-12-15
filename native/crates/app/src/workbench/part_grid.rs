@@ -89,7 +89,7 @@ impl Workbench {
             ("workbench.action.activityBarLocation.hide", "hidden"),
         ] {
             self.commands.register(command, move |workbench, _, _, cx| {
-                workbench.update_setting("workbench.activityBar.location", json!(location));
+                workbench.update_setting("workbench.activityBar.location", json!(location), cx);
                 cx.notify();
                 Outcome::done()
             });
@@ -97,7 +97,7 @@ impl Workbench {
         // layoutDensityActions.ts: the Layout Density options write `window.density.layout`.
         for (command, density) in [("workbench.action.setLayoutDensity.default", "default"), ("workbench.action.setLayoutDensity.compact", "compact")] {
             self.commands.register(command, move |workbench, _, _, cx| {
-                workbench.update_setting("window.density.layout", json!(density));
+                workbench.update_setting("window.density.layout", json!(density), cx);
                 cx.notify();
                 Outcome::done()
             });
@@ -106,7 +106,7 @@ impl Workbench {
         for (command, position) in [("workbench.action.moveSideBarRight", Some("right")), ("workbench.action.moveSideBarLeft", Some("left")), ("workbench.action.toggleSidebarPosition", None)] {
             self.commands.register(command, move |workbench, _, _, cx| {
                 let toggled = if workbench.arrangement().side_bar == Position::Left { "right" } else { "left" };
-                workbench.update_setting("workbench.sideBar.location", json!(position.unwrap_or(toggled)));
+                workbench.update_setting("workbench.sideBar.location", json!(position.unwrap_or(toggled)), cx);
                 cx.notify();
                 Outcome::done()
             });

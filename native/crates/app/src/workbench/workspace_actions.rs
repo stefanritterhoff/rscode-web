@@ -356,7 +356,7 @@ impl Workbench {
             let mut hosts: Vec<Value> = self.setting("security.allowedUNCHosts").as_array().cloned().unwrap_or_default();
             if !hosts.iter().any(|allowed| allowed == host) {
                 hosts.push(host.into());
-                self.update_user_setting("security.allowedUNCHosts", Value::Array(hosts));
+                self.update_user_setting("security.allowedUNCHosts", Value::Array(hosts), cx);
             }
         }
         self.open_window_with(openables, at, config, window, cx);

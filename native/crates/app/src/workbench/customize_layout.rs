@@ -111,7 +111,7 @@ impl Workbench {
                     "hidden".to_owned()
                 }
             };
-            workbench.update_setting("workbench.activityBar.location", json!(next));
+            workbench.update_setting("workbench.activityBar.location", json!(next), cx);
             cx.notify();
             Outcome::done()
         });
@@ -228,12 +228,12 @@ impl Workbench {
     /// on top.
     fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for key in ["workbench.activityBar.location", "workbench.sideBar.location", "workbench.statusBar.visible", "workbench.panel.defaultLocation", "window.density.layout"] {
-            let mut settings = self.settings.lock().unwrap();
-            let default = settings.configuration.inspect(key, &Default::default()).default_value;
-            match settings.update_value_derived(key, default.as_ref()) {
-                Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-                Ok(_) => {}
-                Err(error) => eprintln!("writing {key}: {error}"),
+            let written = self.update_configuration_value(|settings| {
+                let default = settings.configuration.inspect(key, &Default::default()).default_value;
+                settings.update_value_derived(key, default.as_ref())
+            }, cx);
+            if let Err(error) = written {
+                eprintln!("writing {key}: {error}");
             }
         }
         drop(self.execute_command("workbench.action.alignPanelCenter", Vec::new(), window, cx));

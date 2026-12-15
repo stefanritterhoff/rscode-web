@@ -2643,7 +2643,7 @@ mod tests {
         let mut corners = Vec::new();
         for location in ["top", "default", "hidden", "bottom"] {
             workbench.update(cx, |workbench, cx| {
-                workbench.update_setting("workbench.activityBar.location", json!(location));
+                workbench.update_setting("workbench.activityBar.location", json!(location), cx);
                 cx.notify();
             });
             cx.run_until_parked();
@@ -2760,8 +2760,8 @@ mod tests {
         });
         cx.run_until_parked();
         workbench.update(cx, |workbench, _| {
-            workbench.update_setting("files.trimTrailingWhitespace", json!(true));
-            workbench.update_setting("files.trimFinalNewlines", json!(true));
+            workbench.update_setting("files.trimTrailingWhitespace", json!(true), cx);
+            workbench.update_setting("files.trimFinalNewlines", json!(true), cx);
         });
         receiver.try_iter().count();
 

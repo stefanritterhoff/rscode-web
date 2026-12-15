@@ -73,7 +73,7 @@ fn the_top_activity_bar_shows_contributed_containers(cx: &mut TestAppContext) {
     let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), dir.join("User"), Some(workspace.clone()))));
     let (workbench, cx) = cx.add_window_view(|_, cx| {
         let mut workbench = Workbench::new(theme, app_root.clone(), Some(workspace), Languages::new(&[]), settings, HostSync::new(std::sync::mpsc::channel().0), cx);
-        workbench.update_setting("workbench.activityBar.location", serde_json::json!("top"));
+        workbench.update_setting("workbench.activityBar.location", serde_json::json!("top"), cx);
         workbench.set_tree_views(std::slice::from_ref(&containers), cx);
         workbench
     });

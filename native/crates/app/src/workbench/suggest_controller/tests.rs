@@ -454,7 +454,7 @@ fn record_suggestions(cx: &mut TestAppContext, name: &str, providers: &[TestProv
             workbench.language_features.register("$registerCompletionsProvider", vec![json!(provider.handle), json!("*"), json!(provider.trigger_characters), json!(false)]);
         }
         for (key, value) in settings {
-            workbench.update_setting(key, value.clone());
+            workbench.update_setting(key, value.clone(), cx);
         }
     });
     // `_currentSelection` starts at the editor's selection; a cursor command in the empty file moves nothing.
@@ -467,7 +467,7 @@ fn record_suggestions(cx: &mut TestAppContext, name: &str, providers: &[TestProv
             "Right" => run(&workbench, cx, "cursorRight"),
             "Escape" => run(&workbench, cx, "hideSuggestWidget"),
             "TurnOffReopenOnDelete" => {
-                workbench.update(cx, |workbench, _| workbench.update_setting("editor.suggest.reopenOnDelete", json!(false)));
+                workbench.update(cx, |workbench, _| workbench.update_setting("editor.suggest.reopenOnDelete", json!(false), cx));
                 continue;
             }
             key => type_text(&workbench, cx, key),

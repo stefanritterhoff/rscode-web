@@ -94,7 +94,7 @@ impl Workbench {
                     _ => Map::new(),
                 };
                 never.insert(task_type, json!(true));
-                self.update_setting(NEVER_PROMPT, Value::Object(never));
+                self.update_setting(NEVER_PROMPT, Value::Object(never), cx);
             }
         }
         drop(self.run_task(task, window, cx));
