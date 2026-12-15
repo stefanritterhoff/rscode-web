@@ -61,7 +61,7 @@ use wasm_bindgen::prelude::*;
 use crate::find::Find;
 use crate::json::{self, Value};
 use crate::selection::Selection;
-use crate::theme::{CHROME_HEIGHT, EDITOR_X, EDITOR_Y};
+use crate::theme::{CHROME_HEIGHT, EDITOR_Y};
 use crate::workbench::Workbench;
 
 /// The setting `ToggleScreenReaderMode` writes, and the mirror reads: upstream's
@@ -397,7 +397,7 @@ pub(crate) fn publish(workbench: &Workbench) {
         column,
         mode,
         shown,
-        EDITOR_X,
+        workbench.editor_x(),
         EDITOR_Y,
         // The status bar, which is what `theme::CHROME_HEIGHT` adds to the editor's own top.
         CHROME_HEIGHT - EDITOR_Y,

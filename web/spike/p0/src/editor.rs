@@ -803,7 +803,10 @@ impl Workbench {
         let line_height = self.config.line_height();
         let width = self.wrap_width(window, advance);
         let y = point.y.as_f32() - EDITOR_Y;
-        let x = point.x.as_f32() - EDITOR_X - GUTTER_NUMBER_WIDTH;
+        // The column's own left edge, which moves when the sidebar is hidden: subtracting the
+        // constant here is what made a tap after `Ctrl+B` name the column it would have named with
+        // the sidebar still drawn.
+        let x = point.x.as_f32() - self.editor_x() - GUTTER_NUMBER_WIDTH;
         let row = (y / line_height).floor().max(0.0) as usize;
         let cells = (x / advance).round().max(0.0) as usize;
         let lines: Vec<&str> = self.buffer().text.split('\n').collect();
@@ -832,7 +835,7 @@ impl Workbench {
             return usize::MAX;
         }
         let pixels = window.bounds().size.width.as_f32()
-            - EDITOR_X
+            - self.editor_x()
             - GUTTER_NUMBER_WIDTH
             - self.minimap_layout(window).width
             - SCROLLBAR_WIDTH;

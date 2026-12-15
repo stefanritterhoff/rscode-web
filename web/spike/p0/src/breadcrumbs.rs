@@ -64,7 +64,7 @@ impl Workbench {
 
     fn breadcrumb_segments(&self, window: &Window) -> Vec<Segment> {
         let advance = advance(window, FONT_SIZE);
-        let mut x = EDITOR_X + BREADCRUMB_SEPARATOR_WIDTH;
+        let mut x = self.editor_x() + BREADCRUMB_SEPARATOR_WIDTH;
         let mut segments = Vec::new();
         let path = self.breadcrumb_path();
         for (index, label) in path.iter().enumerate() {

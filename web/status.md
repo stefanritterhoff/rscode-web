@@ -5,7 +5,7 @@ The tracker for the web target, in one file so a number cannot drift away from t
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
 - crates that check for `wasm32-unknown-unknown`: **6 of 12**
-- page weight after `wasm-bindgen`: 16,221,152 bytes, 4,848,265 bytes gzipped
+- page weight after `wasm-bindgen`: 16,221,362 bytes, 4,848,439 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.

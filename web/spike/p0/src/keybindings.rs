@@ -791,7 +791,7 @@ impl Workbench {
         // The row's two columns are sized from numbers, so the key's chip stays at the right edge
         // however long the command's id is: the chip is as wide as its label at the editor font's
         // 7.2px advance, which is the same measurement the caret uses.
-        let width = (window.bounds().size.width.as_f32() - EDITOR_X).max(320.0);
+        let width = (window.bounds().size.width.as_f32() - self.editor_x()).max(320.0);
         let rows = self.keyboard_rows();
         let mut drawn: Vec<AnyElement> = Vec::with_capacity(rows.len());
         for (position, binding) in rows.iter().copied().enumerate() {

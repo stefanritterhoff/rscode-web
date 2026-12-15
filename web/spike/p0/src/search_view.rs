@@ -416,6 +416,13 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Where the editor's column starts in the window: `theme::EDITOR_X` while the sidebar is drawn,
+    /// and the activity bar's width alone while it is not. Every window-absolute x is derived from
+    /// this rather than from the constant, because hiding the part moves them.
+    pub(crate) fn editor_x(&self) -> f32 {
+        crate::metrics::METRICS.editor_x_with(self.sidebar_visible)
+    }
+
     /// The `Aa` toggle: `matchCase`, and the results are the query's again.
     pub(crate) fn toggle_search_case(&mut self, cx: &mut Context<Self>) {
         self.search.match_case = !self.search.match_case;

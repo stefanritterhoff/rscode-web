@@ -681,7 +681,7 @@ impl Workbench {
         let (query, list, index, editing) =
             (view.query.clone(), view.list, view.index, view.editing.clone());
         // The column the editor draws in, less what a row's own padding and control take.
-        let width = (window.bounds().size.width.as_f32() - EDITOR_X).max(320.0);
+        let width = (window.bounds().size.width.as_f32() - self.editor_x()).max(320.0);
         let rows = self.settings_rows();
         let values: Vec<Value> = (0..ENTRIES.len()).map(|entry| self.config.value(entry)).collect();
         let modified: Vec<bool> = (0..ENTRIES.len()).map(|entry| self.config.modified(entry)).collect();

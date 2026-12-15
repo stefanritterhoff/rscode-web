@@ -102,7 +102,7 @@ impl Workbench {
     /// column as is left once the scrollbar has its own, whichever is narrower - and it is laid
     /// against the scrollbar's left edge.
     pub(crate) fn minimap_layout(&self, window: &Window) -> Layout {
-        let outer_width = window.bounds().size.width.as_f32() - EDITOR_X;
+        let outer_width = window.bounds().size.width.as_f32() - self.editor_x();
         let outer_height = window.bounds().size.height.as_f32() - CHROME_HEIGHT;
         let remaining = (outer_width - GUTTER_NUMBER_WIDTH).max(0.);
         let advance = advance(window, self.config.font_size());
@@ -110,7 +110,7 @@ impl Workbench {
         let fitting = (((remaining - SCROLLBAR_WIDTH - 2.) * CHAR_WIDTH) / (advance + CHAR_WIDTH)).floor();
         let width = max_width.min(fitting.max(0.) + GUTTER);
         Layout {
-            x: EDITOR_X + outer_width - width - SCROLLBAR_WIDTH,
+            x: self.editor_x() + outer_width - width - SCROLLBAR_WIDTH,
             y: EDITOR_Y,
             width,
             height: outer_height,

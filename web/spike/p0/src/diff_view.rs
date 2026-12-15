@@ -234,28 +234,28 @@ struct Layout {
     right_width: f32,
 }
 
-fn layout(window: &Window) -> Layout {
+fn layout(window: &Window, editor_x: f32) -> Layout {
     let width = window.bounds().size.width.as_f32();
-    let panes = (width - EDITOR_X).max(SPLIT + 2.0);
+    let panes = (width - editor_x).max(SPLIT + 2.0);
     // Whole pixels, so the 1px split lands on one device pixel and both a reader and the probe
     // can name it: the panes take what is left of the column, the right one a pixel more.
     let pane = ((panes - SPLIT) / 2.0).floor().max(1.0);
     Layout {
-        x: EDITOR_X,
+        x: editor_x,
         y: EDITOR_Y + DIFF_HEADER,
-        split: EDITOR_X + pane,
+        split: editor_x + pane,
         left_width: pane,
-        right_x: EDITOR_X + pane + SPLIT,
-        right_width: (width - (EDITOR_X + pane + SPLIT)).max(1.0),
+        right_x: editor_x + pane + SPLIT,
+        right_width: (width - (editor_x + pane + SPLIT)).max(1.0),
     }
 }
 
 /// Mirrors the view into `globalThis.__rscodeDiff`, or null while none is open. Only the rows
 /// on screen are described: `first` is the index of the first of them, so a row's id is
 /// `first` plus its position in `rows`.
-pub(crate) fn publish(view: Option<&DiffView>, scroll_top: usize, window: &Window) {
+pub(crate) fn publish(view: Option<&DiffView>, scroll_top: usize, window: &Window, editor_x: f32) {
     let payload = match view {
-        Some(view) => describe(view, scroll_top, window),
+        Some(view) => describe(view, scroll_top, window, editor_x),
         None => "null".to_string(),
     };
     let changed = PUBLISHED.with(|last| {
@@ -271,8 +271,8 @@ pub(crate) fn publish(view: Option<&DiffView>, scroll_top: usize, window: &Windo
     }
 }
 
-fn describe(view: &DiffView, scroll_top: usize, window: &Window) -> String {
-    let layout = layout(window);
+fn describe(view: &DiffView, scroll_top: usize, window: &Window, editor_x: f32) -> String {
+    let layout = layout(window, editor_x);
     let visible = visible_rows(window);
     let first = scroll_top.min(view.height().saturating_sub(1));
     let last = (first + visible).min(view.height());
@@ -385,7 +385,7 @@ impl Workbench {
         let Some(view) = self.diff.as_ref() else {
             return div().id("diff").flex_1().bg(rgb(BG)).into_any_element();
         };
-        let layout = layout(window);
+        let layout = layout(window, self.editor_x());
         let first = self.scroll_top.min(view.height().saturating_sub(1));
         let last = (first + visible_rows(window)).min(view.height());
         let mut left: Vec<AnyElement> = Vec::new();

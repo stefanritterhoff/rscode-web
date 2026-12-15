@@ -768,7 +768,7 @@ impl Render for Workbench {
             self.config.tab_sizing(),
             &labels,
             crate::editor::advance(window, FONT_SIZE),
-            (window.bounds().size.width.as_f32() - EDITOR_X).max(0.0),
+            (window.bounds().size.width.as_f32() - self.editor_x()).max(0.0),
         );
         let mut tabs: Vec<AnyElement> = Vec::new();
         for (position, index) in order.iter().take(strip.hidden).enumerate() {
@@ -789,7 +789,7 @@ impl Render for Workbench {
         };
         // The diff seam follows the view: the comparison while it is open, null while it is
         // closed - published here, not where the view draws, so closing it is published too.
-        crate::diff_view::publish(self.diff.as_ref(), self.scroll_top, window);
+        crate::diff_view::publish(self.diff.as_ref(), self.scroll_top, window, self.editor_x());
         // The two configuration seams are published on every frame for the same reason: the
         // settings in force and the bindings in force outlive the editors that show them.
         crate::settings::publish(&self.config, self.settings_view.as_ref());

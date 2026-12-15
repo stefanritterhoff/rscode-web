@@ -73,9 +73,17 @@ pub(crate) struct Metrics {
 }
 
 impl Metrics {
-    /// The x the editor's column starts at: the activity bar and the sidebar.
+    /// The x the editor's column starts at with the sidebar shown.
     pub(crate) const fn editor_x(&self) -> f32 {
-        self.activity_bar_width + self.sidebar_width
+        self.editor_x_with(true)
+    }
+
+    /// The x the editor's column starts at, given whether the sidebar is drawn. It has to be asked
+    /// rather than assumed: hiding the part moves every window-absolute x by `sidebar_width`, and a
+    /// hit test that keeps subtracting the old one names a column the pointer is not in - which is
+    /// exactly what tapping the text did after `Ctrl+B` until this existed.
+    pub(crate) const fn editor_x_with(&self, sidebar: bool) -> f32 {
+        self.activity_bar_width + if sidebar { self.sidebar_width } else { 0. }
     }
 
     /// The y the first editor row starts at: the menu bar, the tab strip and the breadcrumbs.
@@ -113,6 +121,12 @@ mod tests {
         assert_eq!(METRICS.editor_x(), 238.);
         assert_eq!(METRICS.editor_y(), 78.);
         assert_eq!(METRICS.chrome_height(), 100.);
+    }
+
+    #[test]
+    fn hiding_the_sidebar_moves_the_editor_left_by_its_width() {
+        assert_eq!(METRICS.editor_x_with(false), METRICS.activity_bar_width);
+        assert_eq!(METRICS.editor_x() - METRICS.editor_x_with(false), METRICS.sidebar_width);
     }
 
     #[test]

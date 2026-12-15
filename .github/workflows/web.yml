@@ -217,6 +217,9 @@ jobs:
           # The sidebar's glyphs, which a font that failed to load draws as .notdef boxes: the
           # activity bar's four codicons and the explorer's Seti file icons.
           node web/tools/probe-icons.mjs http://127.0.0.1:8083/ "$RUNNER_TEMP/sidebar.png"
+          # Where a tap names a character, before and after the sidebar is hidden: the hit test has to
+          # move with the column, which it did not.
+          node web/tools/probe-sidebar.mjs http://127.0.0.1:8083/ "$RUNNER_TEMP/hidden.png"
 
       # The frame the probe saw, on a red run as well: a screenshot is how a canvas drawing the wrong
       # thing is told from one drawing nothing.
@@ -228,6 +231,7 @@ jobs:
           path: |
             ${{ runner.temp }}/page.png
             ${{ runner.temp }}/sidebar.png
+            ${{ runner.temp }}/hidden.png
           if-no-files-found: ignore
 
       - name: Name the sizes this run built
