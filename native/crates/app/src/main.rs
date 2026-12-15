@@ -9,7 +9,6 @@
 mod action_list;
 mod app_icon;
 mod accessibility_signals;
-#[cfg(not(target_family = "wasm"))]
 mod anything_quick_access;
 mod argv;
 #[cfg(not(target_family = "wasm"))]
@@ -60,11 +59,9 @@ mod extension_enablement;
 mod extension_host_start;
 #[cfg(not(target_family = "wasm"))]
 mod extension_point_messages;
-#[cfg(not(target_family = "wasm"))]
 mod extension_recommendations;
 #[cfg(not(target_family = "wasm"))]
 mod extensions_model;
-#[cfg(not(target_family = "wasm"))]
 mod file_actions;
 #[cfg(not(target_family = "wasm"))]
 mod file_icons;
@@ -150,7 +147,6 @@ mod update;
 #[cfg(not(target_family = "wasm"))]
 mod profile_template;
 mod timer;
-#[cfg(not(target_family = "wasm"))]
 mod walkthroughs;
 #[cfg(not(target_family = "wasm"))]
 mod policy;
