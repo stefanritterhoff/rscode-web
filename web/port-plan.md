@@ -33,6 +33,14 @@ Each stage ends with a check that can fail, and a commit that moves the first nu
 
 Out of scope for v1, and cfg'd out rather than stubbed: extension host (`exthost`), terminal (`ghostty_vt`), debug adapters, notebooks, webviews, remote, updates, second instance, native menus. Features the port cannot offer are hidden behind a capability flag; nothing calls `unimplemented!` or `panic!` to hide work.
 
+## Local builds with many worktrees
+
+Agents working in parallel should each get their **own** `CARGO_TARGET_DIR`, not one shared directory, and should build through [`trucker`](https://github.com/alfredjeanlab/trucker) (`cargo install trucker`, then `[build] rustc-wrapper = "trucker"` in `.cargo/config.toml`). It is a `RUSTC_WRAPPER` that keeps compiled crates in `~/.cache/trucker` and restores them into each worktree by reflink, so a fresh worktree builds in a fraction of the time without a shared target directory.
+
+A shared `target/` looks like the obvious saving and is the wrong one: cargo takes a lock on it, so parallel worktrees wait for each other. Trucker's own benchmarks, four worktrees of one commit: Zed builds its first worktree in 39 s against 422 s with a shared target directory, and a deep edit in 157 s against 420 s. Disk use also falls — 23 GB against 90 GB for plain cargo across four worktrees of Zed — because each artifact is stored once. Requirements: cargo 1.100 or newer (this workspace pins 1.100.0), and the store and the target directory on one filesystem (APFS on macOS; ext4 works and copies instead of reflinking).
+
+This does not apply to CI. The tool's own documentation says it is not designed for GitHub Actions-like runners and points them at `rust-cache`, which is what `.github/workflows/web.yml` implements with `actions/cache`; runners are ephemeral, so there is no second worktree to save from.
+
 ## Rules
 
 - One module per change where possible; the check is the stage's own command, run locally, not a full test sweep.
