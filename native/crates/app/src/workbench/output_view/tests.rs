@@ -159,7 +159,7 @@ fn the_output_view_wraps_unless_log_settings_say_otherwise(cx: &mut TestAppConte
         workbench.read_with(cx, |workbench, _| workbench.output_editor().unwrap().wraps())
     };
     assert!(wraps(cx));
-    workbench.update(cx, |workbench, _| workbench.update_user_setting("[Log]", json!({ "editor.wordWrap": "off" })));
+    workbench.update(cx, |workbench, cx| workbench.update_user_setting("[Log]", json!({ "editor.wordWrap": "off" }), cx));
     assert!(!wraps(cx));
     std::fs::remove_dir_all(dir).unwrap();
 }

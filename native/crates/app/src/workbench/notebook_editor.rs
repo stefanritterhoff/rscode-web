@@ -628,7 +628,7 @@ impl Workbench {
         }
         self.commands.register("notebook.toggleLineNumbers", |workbench, _, _, cx| {
             let on = workbench.setting("notebook.lineNumbers") == "on";
-            workbench.update_setting("notebook.lineNumbers", json!(if on { "off" } else { "on" }));
+            workbench.update_setting("notebook.lineNumbers", json!(if on { "off" } else { "on" }), cx);
             cx.notify();
             crate::commands::Outcome::done()
         });

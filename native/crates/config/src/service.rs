@@ -76,6 +76,12 @@ fn read_std(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// How a settings layer writes a file: `std::fs` on a host through `write_file` and `write_user_data_file`, and in a
+/// page this port's own `std::fs` - `files::fs` - which the workbench installs with the reader (`Settings::set_writer`).
+/// The bytes are the whole new file, so a writer makes the folder and writes: a page's write is one operation through
+/// the file service, and the temporary-and-rename of `write_user_data_file` has nothing to buy there.
+pub type FileWriter = fn(&Path, &[u8]) -> std::io::Result<()>;
+
 /// `APPLY_ALL_PROFILES_SETTING`: the settings a profile with its own settings reads from the default profile.
 pub const APPLY_ALL_PROFILES_SETTING: &str = "workbench.settings.applyToAllProfiles";
 
@@ -114,6 +120,8 @@ pub struct Settings {
     provider_folders: HashMap<PathBuf, HashMap<String, String>>,
     /// How every layer reads a file: `std::fs`, or the port's own `std::fs` in a page (`FileReader`).
     reader: FileReader,
+    /// How every layer writes a file: `std::fs`, or the port's own `std::fs` in a page (`FileWriter`).
+    writer: Option<FileWriter>,
 }
 
 impl Settings {
@@ -129,7 +137,7 @@ impl Settings {
         let default_context_keys = registry.cached_context_keys();
         let has_workspace = workspace.is_some();
         let configuration = Configuration { defaults, has_workspace, default_context_keys, ..Configuration::default() };
-        let mut settings = Settings { registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new(), reader: read_std };
+        let mut settings = Settings { registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new(), reader: read_std, writer: None };
         settings.configuration.application = settings.load_application();
         settings.configuration.local_user = settings.load_user();
         // `FolderConfiguration` reads a folder's files through the file service: a folder of another scheme has no
@@ -174,6 +182,13 @@ impl Settings {
             changes.push(compare(previous, Some(model)));
         }
         merge_changes(&changes)
+    }
+
+    /// The writer a page's layers save with: `files::fs`, installed next to the reader, so a write and a read of
+    /// `settings.json` are the same file system and neither is `std::fs`. A host installs none: its
+    /// `write_user_data_file` writes a temporary file and renames it over the target (`enforceAtomicWriteFile`).
+    pub fn set_writer(&mut self, write: FileWriter) {
+        self.writer = Some(write);
     }
 
     /// `onDefaultConfigurationChanged` after extensions were added or removed: the defaults of the new registry.
@@ -423,18 +438,18 @@ impl Settings {
             _ => self.file_for(editable, "settings.json", resource)?,
         };
         if self.is_workspace_file(Some(&path)) {
-            let content = std::fs::read_to_string(&path).unwrap_or_default();
+            let content = (self.reader)(&path).unwrap_or_default();
             let parsed = json::parse(&content, &mut Vec::new(), ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..ParseOptions::default() });
             if parsed.is_some_and(|workspace| workspace.get("settings").is_none()) {
                 let options = formatting_options(&content, &self.configuration, &path);
                 let edits = set_property(&content, &[Segment::Key("settings".into())], Some(&Value::Object(Map::new())), &options);
-                if let Err(error) = write_file(&path, &crate::json_edit::apply_edits(&content, &edits)) {
+                if let Err(error) = self.write_settings_file(&path, &crate::json_edit::apply_edits(&content, &edits)) {
                     return Some(Err(format!("Unable to create '{}' ({error}).", path.display())));
                 }
             }
             return Some(Ok(path));
         }
-        if !path.exists()
+        if (self.reader)(&path).is_none()
             && let Err(error) = self.write_settings_file(&path, "{\n}")
         {
             return Some(Err(format!("Unable to create '{}' ({error}).", path.display())));
@@ -724,9 +739,9 @@ impl Settings {
     /// `resolveModelReference`, `updateConfiguration` and `save`: creates the file if missing, edits it in place
     /// with the file's own indentation and line breaks, and saves only when the text changed.
     fn write(&self, path: &Path, operation: &Operation, value: Option<&Value>, editable: Editable) -> Result<(), String> {
-        let content = match std::fs::read_to_string(path) {
-            Ok(content) => content,
-            Err(_) => {
+        let content = match (self.reader)(path) {
+            Some(content) => content,
+            None => {
                 let initial = if operation.standalone == Some("tasks") { TASKS_DEFAULT } else { "{}" };
                 self.write_settings_file(path, initial).map_err(|error| self.fs_error(editable, &error))?;
                 initial.to_owned()
@@ -753,7 +768,12 @@ impl Settings {
     }
 
     /// A profile's settings and tasks files are written atomically (`updateAtomicReadWritesResources`), the rest in place.
+    /// A page's writer answers both: its write is one operation through the file service, and a rename there would be a
+    /// write-then-remove of the same bytes.
     fn write_settings_file(&self, path: &Path, content: &str) -> std::io::Result<()> {
+        if let Some(write) = self.writer {
+            return write(path, content.as_bytes());
+        }
         let atomic = path.starts_with(&self.user_home) && path.file_name().is_some_and(|name| name == "settings.json" || name == "tasks.json");
         match atomic {
             true => write_user_data_file(path, content.as_bytes()),
@@ -916,6 +936,7 @@ mod profile_tests;
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::Mutex;
 
     struct Fixture {
         root: PathBuf,
@@ -973,7 +994,11 @@ mod tests {
     }
 
     fn parsed(path: &Path) -> Value {
-        json::parse(&std::fs::read_to_string(path).unwrap(), &mut Vec::new(), ParseOptions::default()).unwrap()
+        parsed_content(&std::fs::read_to_string(path).unwrap())
+    }
+
+    fn parsed_content(content: &str) -> Value {
+        json::parse(content, &mut Vec::new(), ParseOptions::default()).unwrap()
     }
 
     #[test]
@@ -1055,6 +1080,36 @@ mod tests {
         let mut empty_window = Fixture::new("no-workspace", false);
         let error = empty_window.write("configurationEditing.service.testSetting", Some(json!("value")), Target::Workspace).unwrap_err();
         assert_eq!(error, "Unable to write to Workspace Settings because no workspace is opened. Please open a workspace first and try again.");
+    }
+
+    /// The file system a page hands `Settings::set_writer` and `Settings::load_page`: one map, read and written by
+    /// the two function pointers, which is what `files::fs` is in a page (`crates/files/src/fs.rs`).
+    static PAGE: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
+
+    fn page_read(path: &Path) -> Option<String> {
+        PAGE.lock().unwrap().as_ref().and_then(|files| files.get(path).cloned())
+    }
+
+    fn page_write(path: &Path, content: &[u8]) -> std::io::Result<()> {
+        PAGE.lock().unwrap().get_or_insert_with(HashMap::new).insert(path.to_path_buf(), String::from_utf8_lossy(content).into_owned());
+        Ok(())
+    }
+
+    #[test]
+    fn a_page_writes_a_setting_through_the_file_system_it_installed() {
+        let mut fixture = Fixture::new("page-writer", true);
+        *PAGE.lock().unwrap() = Some(HashMap::new());
+        fixture.settings.set_writer(page_write);
+        let user_files = fixture.settings.user_files().clone();
+        fixture.settings.load_page(Workspace::folder(fixture.root.join("folder")), user_files, page_read);
+
+        let change = fixture.settings.update_value_derived("configurationEditing.service.testSetting", Some(&json!("value"))).unwrap();
+        assert_eq!(change.keys, ["configurationEditing.service.testSetting"], "the write reports the key it changed");
+        let written = PAGE.lock().unwrap().as_ref().and_then(|files| files.get(&fixture.user("settings.json")).cloned());
+        let written = written.expect("settings.json was written through the page's file system");
+        assert_eq!(parsed_content(&written)["configurationEditing.service.testSetting"], "value", "and nothing was left on std::fs");
+        assert_eq!(fixture.settings.get_value(Some("configurationEditing.service.testSetting"), &Overrides::default()), Some(json!("value")), "the layer it wrote is the layer it reads back");
+        assert!(!fixture.user("settings.json").exists(), "the page's file system is the only one it wrote through");
     }
 
     #[test]

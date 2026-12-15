@@ -238,7 +238,7 @@ impl Workbench {
             // An extension view's help has no setting key, which upstream announces as `undefined`.
             let key = shown.provider.verbosity_key();
             if let Some(key) = key {
-                workbench.update_user_setting(key, json!(false));
+                workbench.update_user_setting(key, json!(false), cx);
             }
             workbench.aria_alert(&format!("{} accessibility verbosity is now disabled", key.unwrap_or("undefined")));
             cx.notify();

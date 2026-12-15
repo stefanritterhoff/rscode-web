@@ -34,7 +34,7 @@ impl Workbench {
         // layoutActions.ts `ToggleStatusbarVisibilityAction` writes `workbench.statusBar.visible`.
         self.commands.register("workbench.action.toggleStatusbarVisibility", |workbench, _, _, cx| {
             let visible = workbench.setting("workbench.statusBar.visible") != json!(false);
-            workbench.update_setting("workbench.statusBar.visible", json!(!visible));
+            workbench.update_setting("workbench.statusBar.visible", json!(!visible), cx);
             cx.notify();
             Outcome::done()
         });

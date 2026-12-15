@@ -53,7 +53,7 @@ impl Workbench {
         for (id, setting, _) in NOTEBOOK_OUTLINE_FILTERS {
             self.commands.register(id, move |workbench, _, _, cx| {
                 let shown = workbench.setting(setting) == true;
-                workbench.update_user_setting(setting, json!(!shown));
+                workbench.update_user_setting(setting, json!(!shown), cx);
                 cx.notify();
                 Outcome::done()
             });

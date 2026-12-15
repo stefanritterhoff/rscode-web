@@ -674,7 +674,7 @@ impl Workbench {
         });
         for (command, compact) in [("workbench.action.activityBar.size.default", false), ("workbench.action.activityBar.size.compact", true)] {
             self.commands.register(command, move |workbench, _, _, cx| {
-                workbench.update_setting("workbench.activityBar.compact", json!(compact));
+                workbench.update_setting("workbench.activityBar.compact", json!(compact), cx);
                 cx.notify();
                 Outcome::done()
             });
@@ -696,7 +696,7 @@ impl Workbench {
         for (command, setting) in [(PANEL_SHOW_LABELS, "workbench.panel.showLabels"), (AUXILIARY_BAR_SHOW_LABELS, "workbench.secondarySideBar.showLabels")] {
             self.commands.register(command, move |workbench, _, _, cx| {
                 let shown = workbench.setting(setting) != false;
-                workbench.update_setting(setting, json!(!shown));
+                workbench.update_setting(setting, json!(!shown), cx);
                 cx.notify();
                 Outcome::done()
             });

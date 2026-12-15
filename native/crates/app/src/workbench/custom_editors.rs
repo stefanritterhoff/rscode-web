@@ -707,7 +707,7 @@ impl Workbench {
                     return self.show_open_with_picker(picker.resource, picker.current, true, picker.reopen, window, cx);
                 }
                 if picker.configure_default {
-                    self.set_default_editor(&picker.resource, editor_id, false);
+                    self.set_default_editor(&picker.resource, editor_id, false, cx);
                 }
                 match picker.reopen {
                     true => {
@@ -726,7 +726,7 @@ impl Workbench {
 
     /// editorResolverService.ts `setDefaultEditor`: the association for the default rule's glob, removed when the
     /// editor is the one the resource opens with without it; a diff's goes to `workbench.diffEditorAssociations`.
-    pub(super) fn set_default_editor(&mut self, resource: &Value, editor_id: &str, diff: bool) {
+    pub(super) fn set_default_editor(&mut self, resource: &Value, editor_id: &str, diff: bool, cx: &mut Context<Self>) {
         let Ok((scheme, path)) = uri_parts(resource) else { return };
         let setting = if diff { DIFF_ASSOCIATIONS_SETTING } else { ASSOCIATIONS_SETTING };
         let (default_id, pattern) = self.default_editor(scheme, &path, true, diff);
@@ -737,14 +737,14 @@ impl Workbench {
         };
         if editor_id == natural_id {
             if associations.remove(&pattern).is_some() {
-                return self.update_setting(setting, Value::Object(associations));
+                return self.update_setting(setting, Value::Object(associations), cx);
             }
             if default_id == editor_id {
                 return;
             }
         }
         associations.insert(pattern, json!(editor_id));
-        self.update_setting(setting, Value::Object(associations));
+        self.update_setting(setting, Value::Object(associations), cx);
     }
 
     /// `workbench.editorAssociations` as glob and editor id, the longest glob first.

@@ -38,7 +38,7 @@ impl Workbench {
     pub(in crate::workbench) fn register_diff_editor_commands(&mut self) {
         self.commands.register("_workbench.diff", |workbench, args, window, cx| workbench.open_diff_editor(args, window, cx));
         self.commands.register(REMOVE_DIFF_LIMIT, |workbench, _, _, cx| {
-            workbench.update_setting("diffEditor.maxComputationTime", json!(0));
+            workbench.update_setting("diffEditor.maxComputationTime", json!(0), cx);
             cx.notify();
             Outcome::done()
         });
@@ -52,15 +52,15 @@ impl Workbench {
         });
         self.commands.register("toggle.diff.renderSideBySide", |workbench, _, _, cx| {
             let side_by_side = workbench.setting("diffEditor.renderSideBySide") != json!(false);
-            workbench.update_setting("diffEditor.renderSideBySide", json!(!side_by_side));
+            workbench.update_setting("diffEditor.renderSideBySide", json!(!side_by_side), cx);
             cx.notify();
             Outcome::done()
         });
         for (id, side_by_side, automatic) in [("diffEditor.setViewMode.inline", false, None), ("diffEditor.setViewMode.sideBySide", true, Some(false)), ("diffEditor.setViewMode.automatic", true, Some(true))] {
             self.commands.register(id, move |workbench, _, _, cx| {
-                workbench.update_setting("diffEditor.renderSideBySide", json!(side_by_side));
+                workbench.update_setting("diffEditor.renderSideBySide", json!(side_by_side), cx);
                 if let Some(automatic) = automatic {
-                    workbench.update_setting("diffEditor.useInlineViewWhenSpaceIsLimited", json!(automatic));
+                    workbench.update_setting("diffEditor.useInlineViewWhenSpaceIsLimited", json!(automatic), cx);
                 }
                 cx.notify();
                 Outcome::done()
@@ -98,13 +98,13 @@ impl Workbench {
         });
         self.commands.register("diffEditor.toggleCollapseUnchangedRegions", |workbench, _, _, cx| {
             let enabled = workbench.setting("diffEditor.hideUnchangedRegions.enabled") == json!(true);
-            workbench.update_setting("diffEditor.hideUnchangedRegions.enabled", json!(!enabled));
+            workbench.update_setting("diffEditor.hideUnchangedRegions.enabled", json!(!enabled), cx);
             cx.notify();
             Outcome::done()
         });
         self.commands.register("toggle.diff.ignoreTrimWhitespace", |workbench, _, _, cx| {
             let ignore = workbench.setting("diffEditor.ignoreTrimWhitespace") != json!(false);
-            workbench.update_setting("diffEditor.ignoreTrimWhitespace", json!(!ignore));
+            workbench.update_setting("diffEditor.ignoreTrimWhitespace", json!(!ignore), cx);
             cx.notify();
             Outcome::done()
         });
@@ -377,7 +377,7 @@ impl Workbench {
             // The editor under the widget would take the press and move its cursor.
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|workbench, _, _, cx| {
-                workbench.update_setting("diffEditor.ignoreTrimWhitespace", json!(false));
+                workbench.update_setting("diffEditor.ignoreTrimWhitespace", json!(false), cx);
                 cx.notify();
             }));
         Some(widget.into_any_element())

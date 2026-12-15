@@ -81,16 +81,16 @@ impl Workbench {
     /// For tests that measure in the editor's font: macOS's default Menlo 12px with 18px lines, on every platform
     /// (elsewhere upstream's default is 14px at a 1.35 ratio). `editor.lineHeight` 1.5 is a multiple of the size, so
     /// a test that changes `editor.fontSize` gets the same line height everywhere.
-    pub(in crate::workbench) fn pin_editor_font(&mut self) {
+    pub(in crate::workbench) fn pin_editor_font(&mut self, cx: &mut Context<Self>) {
         // `default_settings` has no user folder to write to: settings of a folder of the test's own.
         if !self.settings.lock().unwrap().user_home().exists() {
             let home = std::env::temp_dir().join(format!("code-gpui-{}-{}", crate::test_name(), std::process::id()));
             std::fs::create_dir_all(&home).unwrap();
             *self.settings.lock().unwrap() = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), home, None);
         }
-        self.update_setting("editor.fontFamily", serde_json::json!(EDITOR_FONT));
-        self.update_setting("editor.fontSize", serde_json::json!(12));
-        self.update_setting("editor.lineHeight", serde_json::json!(1.5));
+        self.update_setting("editor.fontFamily", serde_json::json!(EDITOR_FONT), cx);
+        self.update_setting("editor.fontSize", serde_json::json!(12), cx);
+        self.update_setting("editor.lineHeight", serde_json::json!(1.5), cx);
         assert_eq!(self.global_editor_option(&LINE_HEIGHT), 1.5, "the settings take the pinned font");
     }
 }

@@ -225,7 +225,7 @@ impl Workbench {
         let dismiss = link("empty-editor-hint-actions-dismiss", "dismiss", "Hide for this editor").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.close_empty_editor_hint(window, cx)));
         let dont_show = link("empty-editor-hint-actions-dont-show", "Don't Show Again", "Disable the empty editor hint").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
             window.focus(&workbench.editor_focus, cx);
-            workbench.update_setting(SETTING, json!("hidden"));
+            workbench.update_setting(SETTING, json!("hidden"), cx);
             cx.notify();
         }));
         let footer = div()

@@ -59,7 +59,7 @@ fn a_path_on_a_refused_unc_host_asks_before_it_opens(cx: &mut TestAppContext) {
     let (unc, host) = on_unc_host(&dir.join("a.txt"));
     files::unc::restrict_unc_access_on_this_thread(Some(&[]));
     workbench.update_in(cx, |workbench, window, cx| {
-        workbench.update_user_setting("window.dialogStyle", "custom".into());
+        workbench.update_user_setting("window.dialogStyle", "custom".into(), cx);
         workbench.open_window(vec![super::super::workspace_actions::Openable::of(unc.clone())], None, false, window, cx)
     });
     cx.run_until_parked();

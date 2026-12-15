@@ -69,7 +69,7 @@ impl Workbench {
         self.commands.register("workbench.action.toggleSplitEditorInGroupLayout", |workbench, _, _, cx| {
             let vertical = workbench.setting("workbench.editor.splitInGroupLayout") == json!("vertical");
             let layout = if vertical { "horizontal" } else { "vertical" };
-            workbench.update_user_setting("workbench.editor.splitInGroupLayout", json!(layout));
+            workbench.update_user_setting("workbench.editor.splitInGroupLayout", json!(layout), cx);
             cx.notify();
             crate::commands::Outcome::done()
         });

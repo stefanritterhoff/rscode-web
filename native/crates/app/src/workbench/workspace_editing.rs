@@ -593,7 +593,7 @@ pub(super) async fn save_untitled_before_shutdown(workbench: &WeakEntity<Workben
     let Ok(Some((untitled, user_data, answer))) = asked else { return false };
     let Ok((button, checked)) = answer.await else { return true };
     if button != 2 && checked {
-        let _ = workbench.update(cx, |workbench, _| workbench.update_setting("window.confirmSaveUntitledWorkspace", json!(false)));
+        let _ = workbench.update(cx, |workbench, cx| workbench.update_setting("window.confirmSaveUntitledWorkspace", json!(false), cx));
     }
     match button {
         0 => {

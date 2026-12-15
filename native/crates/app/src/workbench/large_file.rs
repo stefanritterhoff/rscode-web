@@ -15,7 +15,7 @@ const FORCE_ENABLE_COMMAND: &str = "_largeFileOptimizations.forceEnable";
 impl Workbench {
     pub(super) fn register_large_file_commands(&mut self) {
         self.commands.register(FORCE_ENABLE_COMMAND, |workbench, _, _, cx| {
-            workbench.update_setting("editor.largeFileOptimizations", json!(false));
+            workbench.update_setting("editor.largeFileOptimizations", json!(false), cx);
             workbench.notify(Notification::new(Severity::Info, "Please reopen file in order for this setting to take effect."));
             cx.notify();
             Outcome::done()

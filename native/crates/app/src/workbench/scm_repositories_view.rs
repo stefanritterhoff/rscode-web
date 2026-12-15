@@ -181,7 +181,7 @@ impl Workbench {
         for mode in ["single", "multiple"] {
             // `toggleSelectionMode`
             self.commands.register(format!("workbench.scm.action.repositories.setSelectionMode.{mode}"), move |workbench, _, _, cx| {
-                workbench.update_setting("scm.repositories.selectionMode", json!(mode));
+                workbench.update_setting("scm.repositories.selectionMode", json!(mode), cx);
                 workbench.scm_selection_mode_changed();
                 workbench.scm_explorer_changed(cx);
                 cx.notify();

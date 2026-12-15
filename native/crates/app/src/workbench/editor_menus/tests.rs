@@ -474,9 +474,9 @@ fn a_drag_into_the_vertical_scrollbar_without_the_minimap_scrolls_right(cx: &mut
     let (dir, workbench, cx) = workbench_with("drag-scroll-right", &["a.txt"], cx);
     std::fs::create_dir_all(dir.join("User")).unwrap();
     let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         *workbench.settings.lock().unwrap() = settings;
-        workbench.update_setting("editor.minimap.enabled", json!(false));
+        workbench.update_setting("editor.minimap.enabled", json!(false), cx);
         let edit = (Position::new(0, 0), Position::new(1, 11), "x".repeat(2000), false);
         workbench.editors.active_mut().unwrap().execute_edits(vec![edit], None, crate::editor::EditReason::Unknown("test"));
     });
@@ -590,7 +590,7 @@ fn the_scrollbar_menu_writes_the_minimap_settings(cx: &mut TestAppContext) {
     workbench.update_in(cx, |workbench, window, cx| workbench.execute_command(&id, vec![], window, cx));
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.setting("editor.minimap.size")), json!("fill"));
 
-    workbench.update(cx, |workbench, _| workbench.update_setting("editor.minimap.enabled", json!(false)));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("editor.minimap.enabled", json!(false), cx));
     workbench.update_in(cx, |workbench, window, cx| workbench.show_scrollbar_context_menu(pointer, window, cx));
     assert_eq!(menu_titles(&workbench, cx), ["Minimap", "---", "(Render Characters)", "(Vertical size)", "(Slider)", "(Side)"]);
     assert_eq!(checked(cx), ["Render Characters"], "disabled, still checked as upstream");

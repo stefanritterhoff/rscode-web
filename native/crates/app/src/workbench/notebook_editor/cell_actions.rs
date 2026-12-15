@@ -388,7 +388,7 @@ impl Workbench {
             let Some((key, _)) = workbench.cell_from_args(&args) else { return Outcome::done() };
             let view_type = workbench.host.notebooks.model(&key).expect("found above").view_type.clone();
             let toggled = toggled_cell_toolbar_position(&workbench.setting("notebook.cellToolbarLocation"), &view_type);
-            workbench.update_setting("notebook.cellToolbarLocation", toggled);
+            workbench.update_setting("notebook.cellToolbarLocation", toggled, cx);
             cx.notify();
             Outcome::done()
         });

@@ -443,10 +443,10 @@ fn a_locked_group_hands_opened_editors_to_an_unlocked_group(cx: &mut TestAppCont
 #[gpui::test]
 fn auto_lock_groups_locks_a_new_group_of_a_listed_editor(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_with("auto-lock", &["a.txt"], cx);
-    workbench.update(cx, |workbench, _| {
+    workbench.update(cx, |workbench, cx| {
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
-        workbench.update_setting("workbench.editor.autoLockGroups", json!({ "default": true }));
+        workbench.update_setting("workbench.editor.autoLockGroups", json!({ "default": true }), cx);
     });
     run(&workbench, "workbench.action.splitEditorRight", cx);
     let locked = workbench.read_with(cx, |workbench, _| workbench.groups_in_grid_order().into_iter().map(|group| workbench.editors.locked.contains(&group)).collect::<Vec<_>>());

@@ -21,7 +21,7 @@ impl Workbench {
         // editorCommands.ts `TOGGLE_KEEP_EDITORS_COMMAND_ID`: Enable Preview Editors.
         self.commands.register("workbench.action.toggleKeepEditors", |workbench, _, _, cx| {
             let enabled = workbench.setting("workbench.editor.enablePreview") == json!(true);
-            workbench.update_setting("workbench.editor.enablePreview", json!(!enabled));
+            workbench.update_setting("workbench.editor.enablePreview", json!(!enabled), cx);
             workbench.editors.set_previews_disabled(enabled);
             cx.notify();
             Outcome::done()
@@ -49,7 +49,7 @@ impl Workbench {
         ];
         for (id, setting, value) in setters {
             self.commands.register(id, move |workbench, _, _, cx| {
-                workbench.update_setting(setting, json!(value));
+                workbench.update_setting(setting, json!(value), cx);
                 cx.notify();
                 Outcome::done()
             });
@@ -289,7 +289,7 @@ impl Workbench {
         let id = format!("_editor.scrollbarContextMenu.{key}={value}");
         if self.commands.get(&id).is_none() {
             self.commands.register(id.clone(), move |workbench, _, _, cx| {
-                workbench.update_setting(key, value.clone());
+                workbench.update_setting(key, value.clone(), cx);
                 cx.notify();
                 Outcome::done()
             });

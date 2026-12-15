@@ -365,7 +365,7 @@ fn paste_and_right_click_paste_check_the_text(cx: &mut TestAppContext) {
     assert!(workbench.read_with(cx, |workbench, _| workbench.context_menu.is_some()), "Shift+right-click opens the context menu");
     workbench.update_in(cx, |workbench, window, cx| {
         workbench.hide_context_menu(window, cx);
-        workbench.update_setting("terminal.integrated.rightClickBehavior", serde_json::json!("nothing"));
+        workbench.update_setting("terminal.integrated.rightClickBehavior", serde_json::json!("nothing"), cx);
     });
     for (modifiers, menu) in [(gpui::Modifiers::none(), false), (gpui::Modifiers::shift(), true)] {
         cx.simulate_mouse_down(center, gpui::MouseButton::Right, modifiers);
@@ -431,20 +431,20 @@ fn a_bracketed_paste_does_not_ask(cx: &mut TestAppContext) {
     assert_eq!(dialog_messages(&workbench, cx), Vec::<String>::new());
     assert_eq!(pasted(), "\x1b[200~a\rb\x1b[201~");
     // Clipboard.ts `paste`: `ignoreBracketedPasteMode` drops the markers; the check still sees the mode, so no prompt.
-    workbench.update(cx, |workbench, _| workbench.update_setting("terminal.integrated.ignoreBracketedPasteMode", serde_json::json!(true)));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("terminal.integrated.ignoreBracketedPasteMode", serde_json::json!(true), cx));
     run_paste(&workbench, cx);
     assert_eq!(dialog_messages(&workbench, cx), Vec::<String>::new());
     assert_eq!(pasted(), "a\rb");
-    workbench.update(cx, |workbench, _| workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", serde_json::json!("always")));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", serde_json::json!("always"), cx));
     run_paste(&workbench, cx);
     assert_eq!(dialog_messages(&workbench, cx), ["Are you sure you want to paste 2 lines of text into the terminal?"], "`always` asks in bracketed paste mode too");
     workbench.update(cx, |workbench, cx| workbench.close_custom_dialog(0, cx));
     cx.run_until_parked();
     assert_eq!(pasted(), "a\rb", "the answered paste ignores the mode too");
-    workbench.update(cx, |workbench, _| workbench.update_setting("terminal.integrated.ignoreBracketedPasteMode", serde_json::json!(false)));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("terminal.integrated.ignoreBracketedPasteMode", serde_json::json!(false), cx));
     // The legacy `false` is `never`, also outside bracketed paste mode.
-    workbench.update(cx, |workbench, _| {
-        workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", serde_json::json!(false));
+    workbench.update(cx, |workbench, cx| {
+        workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", serde_json::json!(false), cx);
         let id = workbench.active_terminal_editor().unwrap();
         let colors = crate::terminal::colors::TerminalColors::new(&workbench.theme);
         workbench.terminal_view.instance_mut(id).unwrap().process(b"\x1b[?2004l", &colors);
@@ -625,7 +625,7 @@ fn middle_click_pastes_with_middle_click_behavior_paste(cx: &mut TestAppContext)
     };
     middle_click(cx);
     assert_eq!(pasted(), "", "`default` does not paste the clipboard");
-    workbench.update(cx, |workbench, _| workbench.update_setting("terminal.integrated.middleClickBehavior", serde_json::json!("paste")));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("terminal.integrated.middleClickBehavior", serde_json::json!("paste"), cx));
     middle_click(cx);
     assert_eq!(pasted(), "echo hi");
     // The click made the editor's terminal active; `_paste`'s `focus()` tells the host.

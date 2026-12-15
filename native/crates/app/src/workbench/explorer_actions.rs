@@ -455,12 +455,9 @@ impl Workbench {
     }
 
     /// `configurationService.updateValue(key, value)`: written where the key is set, else in user settings.
-    pub(super) fn update_setting(&mut self, key: &str, value: Value) {
-        let mut settings = self.settings.lock().unwrap();
-        match settings.update_value_derived(key, Some(&value)) {
-            Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-            Ok(_) => {}
-            Err(error) => eprintln!("writing {key}: {error}"),
+    pub(super) fn update_setting(&mut self, key: &str, value: Value, cx: &mut Context<Self>) {
+        if let Err(error) = self.update_configuration_value(|settings| settings.update_value_derived(key, Some(&value)), cx) {
+            eprintln!("writing {key}: {error}");
         }
     }
 
@@ -1670,7 +1667,7 @@ async fn confirm_or_stop_asking(workbench: &WeakEntity<Workbench>, cx: &mut Asyn
         Err(_) => return false,
     };
     if checked {
-        let _ = workbench.update(cx, |workbench, _| workbench.update_setting(setting, json!(false)));
+        let _ = workbench.update(cx, |workbench, cx| workbench.update_setting(setting, json!(false), cx));
     }
     true
 }

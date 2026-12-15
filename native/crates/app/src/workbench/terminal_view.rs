@@ -1206,7 +1206,7 @@ impl Workbench {
                 let picked = selected.map(|handle| profiles[handle as usize].clone());
                 self.hide_quick_input_by_id(id, window, cx);
                 match (picked, set_default) {
-                    (Some(pick), true) => self.update_setting(&profiles::setting("defaultProfile"), json!(pick.name())),
+                    (Some(pick), true) => self.update_setting(&profiles::setting("defaultProfile"), json!(pick.name()), cx),
                     (Some(ProfilePick::Shell(profile)), false) if in_editor => self.create_terminal_editor(Some(profile), super::terminal_editor::EditorTarget::Active, window, cx),
                     (Some(ProfilePick::Shell(profile)), false) => self.create_terminal(Some(profile), false, window, cx),
                     // TerminalLocation.Editor or .Panel
@@ -1250,13 +1250,13 @@ impl Workbench {
                 }
                 self.hide_quick_input_by_id(id, window, cx);
                 let key = &profiles::setting("profiles");
-                let mut settings = self.settings.lock().unwrap();
-                let mut profiles = settings.configuration.inspect(key, &Overrides::default()).user_local.value.filter(Value::is_object).unwrap_or_else(|| json!({}));
-                profiles[name.as_str()] = config;
-                match settings.update_value(key, Some(&profiles), Target::User, None, &[]) {
-                    Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-                    Ok(_) => {}
-                    Err(error) => eprintln!("writing {key}: {error}"),
+                let written = self.update_configuration_value(|settings| {
+                    let mut profiles = settings.configuration.inspect(key, &Overrides::default()).user_local.value.filter(Value::is_object).unwrap_or_else(|| json!({}));
+                    profiles[name.as_str()] = config;
+                    settings.update_value(key, Some(&profiles), Target::User, None, &[])
+                }, cx);
+                if let Err(error) = written {
+                    eprintln!("writing {key}: {error}");
                 }
             }
             (event, TerminalInput::RunRecent { kind, picks, fuzzy, instance }) => self.run_recent_input_event(id, event, kind, picks, fuzzy, instance, window, cx),
@@ -1277,7 +1277,7 @@ impl Workbench {
             }
             (Event::Hide, _) => self.quick_inputs.remove(id),
             (Event::Accept(_), TerminalInput::DecorationVisibility) => self.hide_quick_input_by_id(id, window, cx),
-            (event, TerminalInput::DecorationVisibility) => self.decoration_visibility_event(event),
+            (event, TerminalInput::DecorationVisibility) => self.decoration_visibility_event(event, cx),
             (event, input @ (TerminalInput::SendSequence | TerminalInput::WriteData | TerminalInput::Signal | TerminalInput::ManualSignal)) => self.terminal_contrib_input_event(id, event, input, window, cx),
             _ => {}
         }
@@ -1641,7 +1641,7 @@ impl Workbench {
             if let Some((text, checked)) = text {
                 let _ = workbench.update_in(cx, |workbench, window, cx| {
                     if checked {
-                        workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", json!("never"));
+                        workbench.update_setting("terminal.integrated.enableMultiLinePasteWarning", json!("never"), cx);
                     }
                     workbench.deliver_paste(id, &text, window, cx);
                 });
@@ -2050,7 +2050,7 @@ impl Workbench {
         cx.stop_propagation();
         let modifiers = event.modifiers;
         if (modifiers.platform || modifiers.control) && !modifiers.shift && !modifiers.alt && self.setting("terminal.integrated.mouseWheelZoom") == true {
-            self.terminal_wheel_zoom(event.delta);
+            self.terminal_wheel_zoom(event.delta, cx);
             return;
         }
         let Some(metrics) = self.terminal_view.metrics.clone() else { return };

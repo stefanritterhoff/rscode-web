@@ -136,13 +136,10 @@ impl Workbench {
                 let Some(&handle) = self.quick_inputs.get(id).and_then(|input| input.selected_handles().first().copied()).as_ref() else { return };
                 self.hide_quick_input_by_id(id, window, cx);
                 // `configurationService.updateValue(key, value)` without a target.
-                let mut settings = self.settings.lock().unwrap();
-                match settings.update_value_derived(METERED_SETTING, Some(&Value::from(METERED_PICKS[handle as usize].0))) {
-                    Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
-                    Ok(_) => {}
-                    Err(error) => eprintln!("writing {METERED_SETTING}: {error}"),
+                let value = Value::from(METERED_PICKS[handle as usize].0);
+                if let Err(error) = self.update_configuration_value(|settings| settings.update_value_derived(METERED_SETTING, Some(&value)), cx) {
+                    eprintln!("writing {METERED_SETTING}: {error}");
                 }
-                drop(settings);
                 self.update_metered_connection(cx);
             }
             Event::Hide => self.quick_inputs.remove(id),

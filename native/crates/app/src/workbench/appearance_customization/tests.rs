@@ -68,7 +68,7 @@ fn workbench<'a>(cx: &'a mut TestAppContext, name: &str) -> (Entity<Workbench>, 
     let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, Languages::new(&[]), settings, HostSync::new(std::sync::mpsc::channel().0), cx));
     workbench.update_in(cx, |workbench, window, _| {
         workbench.auxiliary_windows.main_window = Some(window.window_handle());
-        workbench.update_setting("workbench.appearanceCustomization.enabled", json!(true));
+        workbench.update_setting("workbench.appearanceCustomization.enabled", json!(true), cx);
     });
     (workbench, cx)
 }
@@ -217,7 +217,7 @@ fn the_change_color_and_change_icon_commands_open_the_panel_on_its_own(cx: &mut 
         assert_eq!(workbench.appearance.as_ref().unwrap().focused, Some((Row::Color, 8)));
         workbench.hide_context_menu(window, cx);
 
-        workbench.update_setting("workbench.appearanceCustomization.enabled", json!(false));
+        workbench.update_setting("workbench.appearanceCustomization.enabled", json!(false), cx);
         workbench.execute_command("workbench.action.terminal.changeIcon", Vec::new(), window, cx);
         assert!(workbench.context_menu.is_none());
         assert!(matches!(workbench.icon_select.picker.as_ref().map(|picker| &picker.target), Some(IconTarget::Terminal(_))));

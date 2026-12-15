@@ -68,10 +68,10 @@ fn a_notebook_shown_as_repl_executes_its_last_cell(cx: &mut TestAppContext) {
     assert_eq!(hint(cx), None, "no keybindings loaded yet");
     workbench.update(cx, |workbench, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("User/keybindings.json")));
     assert_eq!(hint(cx), Some(vec!["Enter".to_owned()]));
-    workbench.update(cx, |workbench, _| workbench.update_setting("interactiveWindow.executeWithShiftEnter", json!(true)));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("interactiveWindow.executeWithShiftEnter", json!(true), cx));
     let shift = if matches!(crate::keybindings::OS, crate::keybindings::Os::Macintosh) { "⇧" } else { "Shift" };
     assert_eq!(hint(cx), Some(vec![shift.to_owned(), "Enter".to_owned()]));
-    workbench.update(cx, |workbench, _| workbench.update_setting("interactiveWindow.executeWithShiftEnter", json!(false)));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("interactiveWindow.executeWithShiftEnter", json!(false), cx));
 
     run(&workbench, "type", vec![json!({ "text": "1+1" })], cx);
     assert_eq!(sources(&workbench, cx), ["# Notes", "1+1"], "the input box is the last cell");

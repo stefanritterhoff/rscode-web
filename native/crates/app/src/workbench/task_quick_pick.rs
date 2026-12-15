@@ -416,7 +416,7 @@ impl Workbench {
                 return;
             }
             let _ = workbench.update_in(cx, |workbench, window, cx| {
-                workbench.update_setting(&format!("{task_type}.autoDetect"), json!("on"));
+                workbench.update_setting(&format!("{task_type}.autoDetect"), json!("on"), cx);
                 let mut input = QuickInput::new(0, Kind::QuickPick);
                 input.placeholder = Some("Select the task to run".into());
                 let id = workbench.quick_inputs.add(input, Owner::Tasks(TaskPicker { picks: Vec::new(), action: PickAction::Run, pins: None }));
@@ -663,7 +663,7 @@ impl Workbench {
                 if self.setting(INSERT_SPACES.key) == true {
                     content = tabs_to_spaces(&content, self.setting(TAB_SIZE.key).as_u64().unwrap_or(4) as usize);
                 }
-                match self.write_task_template(&path, &content) {
+                match self.write_task_template(&path, &content, cx) {
                     Ok(()) => self.open_tasks_file(path, true, window, cx),
                     Err(error) => self.notify_error(format!("Unable to write {}: {error}", path.display())),
                 }
@@ -675,15 +675,13 @@ impl Workbench {
 
     /// A new file gets the template's text; only the user tasks.json can exist here (a folder's opens without a
     /// template), and gets the template's value as its `tasks` through the configuration service.
-    fn write_task_template(&mut self, path: &Path, content: &str) -> Result<(), String> {
+    fn write_task_template(&mut self, path: &Path, content: &str, cx: &mut Context<Self>) -> Result<(), String> {
         if !path.exists() {
             let parent = path.parent().expect("tasks.json is in a folder");
             return std::fs::create_dir_all(parent).and_then(|()| std::fs::write(path, content)).map_err(|error| error.to_string());
         }
         let value = config::json::parse(content, &mut Vec::new(), Default::default());
-        let mut settings = self.settings.lock().unwrap();
-        let change = settings.update_value("tasks", value.as_ref(), config::service::Target::User, None, &[])?;
-        self.host.send_configuration_change(&settings, &change);
+        self.update_configuration_value(|settings| settings.update_value("tasks", value.as_ref(), config::service::Target::User, None, &[]), cx)?;
         Ok(())
     }
 

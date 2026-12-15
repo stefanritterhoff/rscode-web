@@ -59,7 +59,7 @@ impl Workbench {
                 window.focus(&workbench.editor_focus, cx);
                 match index {
                     0 => drop(workbench.execute_command(CHANGE_LANGUAGE, Vec::new(), window, cx)),
-                    _ => workbench.update_setting(SETTING, json!("hidden")),
+                    _ => workbench.update_setting(SETTING, json!("hidden"), cx),
                 }
                 cx.notify();
             });
@@ -95,7 +95,7 @@ mod tests {
         assert!(!shows(cx), "typing dismisses it");
         run(&workbench, cx, "deleteLeft");
         assert!(shows(cx));
-        workbench.update(cx, |workbench, _| workbench.update_setting(super::SETTING, json!("hidden")));
+        workbench.update(cx, |workbench, cx| workbench.update_setting(super::SETTING, json!("hidden"), cx));
         assert!(!shows(cx), "don't show");
     }
 }

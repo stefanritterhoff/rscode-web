@@ -247,7 +247,7 @@ mod tests {
         let (workbench, cx) = cx.add_window_view(|window, cx| {
             let mut workbench = Workbench::new(theme, app_root.clone(), None, Languages::new(&[]), settings_service, HostSync::new(std::sync::mpsc::channel().0), cx);
             for (key, value) in settings.as_object().unwrap() {
-                workbench.update_setting(key, value.clone());
+                workbench.update_setting(key, value.clone(), cx);
             }
             for index in 0..30 {
                 let path = dir.join(format!("file-{index:02}.txt"));
@@ -308,7 +308,7 @@ mod tests {
         assert!(offset < px(0.));
         // With `normal` sizing they scroll with the others.
         workbench.update(cx, |workbench, cx| {
-            workbench.update_setting("workbench.editor.pinnedTabSizing", json!("normal"));
+            workbench.update_setting("workbench.editor.pinnedTabSizing", json!("normal"), cx);
             cx.notify();
         });
         cx.run_until_parked();

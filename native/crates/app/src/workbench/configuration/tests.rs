@@ -175,3 +175,46 @@ fn settings_files_edited_outside_the_app_reach_the_watcher(cx: &mut TestAppConte
     wait_for(5.into(), cx);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// `configurationService.updateValue`: the write into the settings model and the change it reports are one call
+/// (`triggerConfigurationChange` fires `onDidChangeConfiguration` inside it, and mainThreadConfiguration.ts's
+/// listener is one subscriber, which is what reaches the extension host). What a host does with the event is this
+/// test's half: exactly one `$acceptConfigurationChanged` per write that changed a key, none for a write that
+/// changed nothing and none for a write that failed. A page has no host and no settings watcher, so
+/// `configuration_written` calls `configuration_changed` there instead - a branch this target does not compile,
+/// which is why the check for it is the wasm gate and not a test.
+#[gpui::test]
+fn a_write_through_the_configuration_service_reports_the_keys_it_changed_once(cx: &mut TestAppContext) {
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = ["theme-defaults"].map(|name| scan_extension(&app_root.join("extensions").join(name), true).unwrap());
+    let theme = load_theme(&themes, "Dark 2026").unwrap();
+    let dir = std::env::temp_dir().join(format!("code-gpui-configuration-write-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("User")).unwrap();
+    std::fs::write(dir.join("User/settings.json"), "{}\n").unwrap();
+    let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), dir.join("User"), None)));
+    let (sender, messages) = std::sync::mpsc::channel();
+    let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, Languages::new(&[]), settings, HostSync::new(sender), cx));
+    cx.run_until_parked();
+    _ = messages.try_iter().count();
+
+    let write = |key: &str, value: Value, cx: &mut gpui::VisualTestContext| {
+        workbench.update(cx, |workbench, cx| workbench.update_configuration_value(|settings| settings.update_value_derived(key, Some(&value)), cx))
+    };
+    let sent = || -> Vec<(&'static str, Vec<Value>)> { messages.try_iter().map(|message| (message.method, message.args)).collect() };
+
+    assert!(write("editor.minimap.enabled", serde_json::json!(false), cx).is_ok());
+    let written = sent();
+    let methods: Vec<&str> = written.iter().map(|(method, _)| *method).collect();
+    assert_eq!(methods, ["$acceptConfigurationChanged"], "one change, announced once");
+    let keys = written[0].1[1]["keys"].as_array().cloned().unwrap_or_default();
+    assert!(keys.contains(&serde_json::json!("editor.minimap.enabled")), "the key that changed is what the host hears: {keys:?}");
+
+    assert!(write("editor.minimap.enabled", serde_json::json!(false), cx).is_ok());
+    assert_eq!(sent().len(), 0, "a write that changes nothing announces nothing");
+
+    assert!(write("no.such.setting", serde_json::json!(true), cx).is_err(), "an unregistered key is an error");
+    assert_eq!(sent().len(), 0, "a failed write announces nothing");
+
+    std::fs::remove_dir_all(dir).unwrap();
+}

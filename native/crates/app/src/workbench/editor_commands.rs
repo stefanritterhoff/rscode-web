@@ -189,7 +189,7 @@ impl Workbench {
         ];
         for (id, key) in unicode_highlight_actions {
             self.commands.register(id, move |workbench, _, _, cx| {
-                workbench.update_setting(key, false.into());
+                workbench.update_setting(key, false.into(), cx);
                 cx.notify();
                 Outcome::done()
             });
@@ -257,7 +257,7 @@ impl Workbench {
         }
         self.commands.register("editor.action.toggleRenderWhitespace", |workbench, _, _, cx| {
             let next = if workbench.setting("editor.renderWhitespace") == "none" { "all" } else { "none" };
-            workbench.update_setting("editor.renderWhitespace", json!(next));
+            workbench.update_setting("editor.renderWhitespace", json!(next), cx);
             cx.notify();
             Outcome::done()
         });
@@ -267,26 +267,26 @@ impl Workbench {
         });
         self.commands.register("editor.action.toggleRenderControlCharacter", |workbench, _, _, cx| {
             let on = workbench.setting("editor.renderControlCharacters") == json!(true);
-            workbench.update_setting("editor.renderControlCharacters", json!(!on));
+            workbench.update_setting("editor.renderControlCharacters", json!(!on), cx);
             cx.notify();
             Outcome::done()
         });
         // breadcrumbsControl.ts `ToggleBreadcrumb`.
         self.commands.register("breadcrumbs.toggle", |workbench, _, _, cx| {
             let enabled = workbench.setting("breadcrumbs.enabled") != json!(false);
-            workbench.update_setting("breadcrumbs.enabled", json!(!enabled));
+            workbench.update_setting("breadcrumbs.enabled", json!(!enabled), cx);
             cx.notify();
             Outcome::done()
         });
         self.commands.register("editor.action.toggleMinimap", |workbench, _, _, cx| {
             let enabled = workbench.setting("editor.minimap.enabled") != json!(false);
-            workbench.update_setting("editor.minimap.enabled", json!(!enabled));
+            workbench.update_setting("editor.minimap.enabled", json!(!enabled), cx);
             cx.notify();
             Outcome::done()
         });
         self.commands.register("editor.action.toggleColumnSelection", |workbench, _, _, cx| {
             let on = workbench.setting("editor.columnSelection") != json!(true);
-            workbench.update_setting("editor.columnSelection", json!(on));
+            workbench.update_setting("editor.columnSelection", json!(on), cx);
             if let Some(editor) = workbench.editors.active_mut() {
                 let before = editor.selections.clone();
                 let reveal = editor.column_selection_mode_changed(on);
@@ -299,7 +299,7 @@ impl Workbench {
         self.commands.register("workbench.action.toggleMultiCursorModifier", |workbench, _, _, cx| {
             // toggleMultiCursorModifier.ts reads `configurationService.getValue('editor')`, no `[lang]` block.
             let next = if workbench.global_editor_option(&MULTI_CURSOR_MODIFIER) == "ctrlCmd" { "alt" } else { "ctrlCmd" };
-            workbench.update_setting("editor.multiCursorModifier", json!(next));
+            workbench.update_setting("editor.multiCursorModifier", json!(next), cx);
             cx.notify();
             Outcome::done()
         });

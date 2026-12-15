@@ -74,7 +74,7 @@ fn the_wheel_and_the_scroll_commands_move_the_explorer(cx: &mut TestAppContext) 
     assert_eq!(scroll_top(&workbench, cx), 60.);
     wheel(&workbench, -1., Modifiers::alt(), cx);
     assert_eq!(scroll_top(&workbench, cx), 310.);
-    workbench.update(cx, |workbench, _| workbench.update_setting("workbench.list.mouseWheelScrollSensitivity", json!(2)));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("workbench.list.mouseWheelScrollSensitivity", json!(2), cx));
     wheel(&workbench, 1., Modifiers::none(), cx);
     assert_eq!(scroll_top(&workbench, cx), 210.);
     run(&workbench, "list.scrollUp", cx);
@@ -89,9 +89,9 @@ fn the_wheel_and_the_scroll_commands_move_the_explorer(cx: &mut TestAppContext) 
 fn the_window_edge_beside_the_side_bar_presses_the_explorer_scrollbar(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = explorer("edge", cx);
     run(&workbench, "workbench.action.moveSideBarRight", cx);
-    workbench.update(cx, |workbench, _| {
-        workbench.update_setting("workbench.activityBar.location", json!("top"));
-        workbench.update_setting("workbench.list.scrollByPage", json!(true));
+    workbench.update(cx, |workbench, cx| {
+        workbench.update_setting("workbench.activityBar.location", json!("top"), cx);
+        workbench.update_setting("workbench.list.scrollByPage", json!(true), cx);
     });
     workbench.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();

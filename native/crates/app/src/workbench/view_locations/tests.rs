@@ -496,7 +496,7 @@ fn the_compact_activity_bar_tabs_have_the_item_menu_and_drag(cx: &mut TestAppCon
     let user = dir.join("User");
     workbench.update(cx, |workbench, cx| {
         workbench.settings = Arc::new(Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), user, None)));
-        workbench.update_setting("workbench.activityBar.location", json!("top"));
+        workbench.update_setting("workbench.activityBar.location", json!("top"), cx);
         cx.notify();
     });
     right_click(SEARCH_CONTAINER, cx);
@@ -678,7 +678,7 @@ fn the_secondary_side_bar_shows_icons_over_a_title_with_the_activity_bar_on_top(
     let dir = std::env::temp_dir().join(format!("rscode-{}-{}", crate::test_name(), std::process::id()));
     workbench.update_in(cx, |workbench, window, cx| {
         workbench.settings = Arc::new(Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None)));
-        workbench.update_setting("workbench.activityBar.location", json!("top"));
+        workbench.update_setting("workbench.activityBar.location", json!("top"), cx);
         workbench.drop_composite(MARKERS_CONTAINER_ID, Part::AuxiliaryBar, None, window, cx);
         workbench.set_part_hidden(Part::AuxiliaryBar, false, cx);
     });
@@ -709,7 +709,7 @@ fn auto_hide_hides_the_secondary_side_bar_tabs_with_one_container(cx: &mut TestA
     };
     assert!(tab_shown(cx), "the tabs show without auto-hide");
     workbench.update(cx, |workbench, cx| {
-        workbench.update_setting("workbench.activityBar.autoHide", json!(true));
+        workbench.update_setting("workbench.activityBar.autoHide", json!(true), cx);
         cx.notify();
     });
     assert!(!tab_shown(cx), "one container: no tabs");

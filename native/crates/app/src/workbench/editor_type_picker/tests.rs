@@ -78,9 +78,9 @@ fn markdown_editor_files_offer_their_editors_in_the_breadcrumbs(cx: &mut TestApp
     };
     let reopen_with = "Reopen Editor With [Text Editor *, Markdown Editor, -, Set Default for '*.txt' [Text Editor *, Markdown Editor]]";
     assert_eq!(title_menu(cx), [reopen_with, "-"], "the title's `...` ends with the same editor types");
-    workbench.update_in(cx, |workbench, _, _| workbench.update_setting("breadcrumbs.showEditorType", json!(false)));
+    workbench.update_in(cx, |workbench, _, cx| workbench.update_setting("breadcrumbs.showEditorType", json!(false), cx));
     assert_eq!(title_menu(cx), [reopen_with, "-"], "breadcrumbs.showEditorType hides the breadcrumbs' control only");
-    workbench.update_in(cx, |workbench, _, _| workbench.update_setting("breadcrumbs.showEditorType", json!(true)));
+    workbench.update_in(cx, |workbench, _, cx| workbench.update_setting("breadcrumbs.showEditorType", json!(true), cx));
 
     let uri = |path: &Path| json!({ "scheme": "file", "path": path.to_string_lossy() });
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("selectForCompare", vec![uri(&a)], window, cx)));

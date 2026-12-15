@@ -448,7 +448,7 @@ fn the_modal_header_of_a_custom_diff_offers_reopen_as_text(cx: &mut TestAppConte
     let side = |name: &str| crate::diff_editor::Side { scheme: "file".into(), path: dir.join("folder").join(name) };
     let modified = Uri::file(&dir.join("folder/b.txt").to_string_lossy()).to_json();
     workbench.update_in(cx, |workbench, window, cx| {
-        workbench.update_setting("workbench.editor.useModal", json!("all"));
+        workbench.update_setting("workbench.editor.useModal", json!("all"), cx);
         drop(workbench.handle_custom_editors_request("$registerTextEditorProvider", &args, window, cx));
         drop(workbench.open_custom_editor("test.text".into(), modified, Some((side("a.txt"), None)), json!({}), window, cx));
     });
@@ -486,7 +486,7 @@ fn a_custom_editor_s_when_clause_hides_it_from_the_resolver(cx: &mut TestAppCont
     };
     assert_eq!(offered(cx, true), (true, Some("test.markdownEditor".to_owned())));
     assert_eq!(offered(cx, false), (false, None));
-    workbench.update(cx, |workbench, _| workbench.update_setting("workbench.editorAssociations", json!({ "*.md": "test.markdownEditor" })));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("workbench.editorAssociations", json!({ "*.md": "test.markdownEditor" }), cx));
     assert_eq!(offered(cx, false), (false, None), "the association falls back to the text editor");
     assert_eq!(offered(cx, true), (true, Some("test.markdownEditor".to_owned())));
     let max_file_size = workbench.read_with(cx, |workbench, _| workbench.registered_editor_contributions().into_iter().find(|editor| editor.view_type == "test.markdownEditor").and_then(|editor| editor.max_file_size));
@@ -560,10 +560,10 @@ fn undo_in_a_read_only_custom_editor_does_nothing(cx: &mut TestAppContext) {
     let text = |cx: &mut VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.editors.model("file", &b).unwrap().document().lines.join("\n"));
     workbench.update(cx, |workbench, _| drop(workbench.editors.model_mut("file", &b).unwrap().type_text("x")));
     assert_eq!(text(cx), "xb");
-    workbench.update(cx, |workbench, _| workbench.update_setting("files.readonlyInclude", json!({ "**/b.txt": true })));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("files.readonlyInclude", json!({ "**/b.txt": true }), cx));
     run(&workbench, "undo", cx);
     assert_eq!(text(cx), "xb");
-    workbench.update(cx, |workbench, _| workbench.update_setting("files.readonlyInclude", json!({})));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("files.readonlyInclude", json!({}), cx));
     run(&workbench, "undo", cx);
     assert_eq!(text(cx), "b");
     let _ = std::fs::remove_dir_all(dir);

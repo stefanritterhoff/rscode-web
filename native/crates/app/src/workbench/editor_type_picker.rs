@@ -252,7 +252,7 @@ impl Workbench {
             let editor_id = id.clone();
             let default_resource = types.resource.clone();
             self.commands.register(&default_command, move |workbench, _, window, cx| {
-                workbench.set_default_editor(&default_resource, &editor_id, diff);
+                workbench.set_default_editor(&default_resource, &editor_id, diff, cx);
                 match workbench.available_editor_types(&[]) {
                     Some(types) => workbench.reopen_editor_type(&types, &editor_id, window, cx),
                     None => Outcome::done(),

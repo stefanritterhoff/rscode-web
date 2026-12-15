@@ -66,7 +66,7 @@ impl Workbench {
         // Enabled only while the breadcrumbs are off, which it turns on before it focuses and selects.
         self.commands.register("breadcrumbs.toggleToOn", |workbench, _, window, cx| {
             if workbench.setting("breadcrumbs.enabled") == json!(false) {
-                workbench.update_user_setting("breadcrumbs.enabled", json!(true));
+                workbench.update_user_setting("breadcrumbs.enabled", json!(true), cx);
             }
             workbench.focus_and_select_breadcrumbs(true, window, cx);
             Outcome::done()

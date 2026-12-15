@@ -104,10 +104,10 @@ impl Workbench {
     }
 
     /// The page's messages: `releaseNotesReady` asks for the checkbox's state, `showReleaseNotes` sets it.
-    pub(super) fn handle_release_notes_message(&mut self, message: &Value) {
+    pub(super) fn handle_release_notes_message(&mut self, message: &Value, cx: &mut Context<Self>) {
         match message["type"].as_str() {
             Some("releaseNotesReady") => self.update_release_notes_checkbox(),
-            Some("showReleaseNotes") if message["value"].is_boolean() => self.update_setting("update.showReleaseNotes", message["value"].clone()),
+            Some("showReleaseNotes") if message["value"].is_boolean() => self.update_setting("update.showReleaseNotes", message["value"].clone(), cx),
             _ => {}
         }
     }

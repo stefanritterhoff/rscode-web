@@ -128,13 +128,13 @@ impl Workbench {
         });
         self.commands.register("testing.toggleCoverageInExplorer", |workbench, _, _, cx| {
             let shown = workbench.setting("testing.showCoverageInExplorer") != false;
-            workbench.update_setting("testing.showCoverageInExplorer", json!(!shown));
+            workbench.update_setting("testing.showCoverageInExplorer", json!(!shown), cx);
             cx.notify();
             Outcome::done()
         });
         self.commands.register("testing.coverageToggleToolbar", |workbench, _, _, cx| {
             let enabled = workbench.setting("testing.coverageToolbarEnabled") != false;
-            workbench.update_setting("testing.coverageToolbarEnabled", json!(!enabled));
+            workbench.update_setting("testing.coverageToolbarEnabled", json!(!enabled), cx);
             cx.notify();
             Outcome::done()
         });

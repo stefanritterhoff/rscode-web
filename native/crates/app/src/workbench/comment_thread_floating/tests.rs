@@ -195,7 +195,7 @@ fn a_floating_thread_shows_on_a_diffs_original_side(cx: &mut TestAppContext) {
 fn a_multi_diff_file_makes_room_for_its_floating_thread(cx: &mut TestAppContext) {
     let text: String = (1..=60).map(|line| format!("line {line}\n")).collect();
     let (workbench, cx, _, dir) = open(cx, "comment-thread-floating-multi", &text);
-    workbench.update(cx, |workbench, _| workbench.pin_editor_font());
+    workbench.update(cx, |workbench, cx| workbench.pin_editor_font(cx));
     std::fs::write(dir.join("b.txt"), text.replace("line 20\n", "line twenty\n")).unwrap();
     let uri = |name: &str| exthost::scan::file_uri(&dir.join(name));
     let options = json!({ "multiDiffSourceUri": { "scheme": "scm-history-item", "path": "/repo/1..2" }, "title": "Changes", "resources": [{ "originalUri": uri("a.txt"), "modifiedUri": uri("b.txt") }] });

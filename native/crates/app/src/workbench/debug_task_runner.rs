@@ -97,7 +97,7 @@ pub(super) async fn run_task_and_check_errors(this: &WeakEntity<Workbench>, cx: 
     on_workbench(this, cx, |workbench, _, cx| {
         if remember {
             let value = ["debugAnyway", "showErrors", "abort"][choice];
-            workbench.update_setting("debug.onTaskErrors", json!(value));
+            workbench.update_setting("debug.onTaskErrors", json!(value), cx);
         }
         if choice == 1 {
             workbench.open_panel_view(MARKERS_VIEW_ID, cx);
@@ -346,7 +346,7 @@ mod tests {
     #[gpui::test]
     fn a_failed_pre_launch_task_aborts_the_start_with_on_task_errors_abort(cx: &mut TestAppContext) {
         let (workbench, cx, _host) = start_with_pre_launch_task(cx);
-        workbench.update(cx, |workbench, _| workbench.update_setting("debug.onTaskErrors", json!("abort")));
+        workbench.update(cx, |workbench, cx| workbench.update_setting("debug.onTaskErrors", json!("abort"), cx));
         end_task(&workbench, cx, 3);
         assert!(!notifications(&workbench, cx).contains(&PAST_THE_TASKS.to_owned()));
         assert!(!workbench.read_with(cx, |workbench, _| workbench.debug.initializing));

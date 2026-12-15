@@ -180,7 +180,7 @@ impl Workbench {
         });
         self.commands.register(ALWAYS_SHOW_INLINE_TOOLBAR, |workbench, _, _, cx| {
             let always = workbench.setting(SHOW_TOOLBAR) == "always";
-            workbench.update_setting(SHOW_TOOLBAR, json!(if always { "onHover" } else { "always" }));
+            workbench.update_setting(SHOW_TOOLBAR, json!(if always { "onHover" } else { "always" }), cx);
             workbench.ask_explicitly_for_the_hints(cx);
             cx.notify();
             Outcome::done()

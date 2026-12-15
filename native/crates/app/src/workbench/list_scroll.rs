@@ -434,7 +434,7 @@ impl Workbench {
         }
         self.commands.register("tree.toggleStickyScroll", |workbench, _, _, cx| {
             let enabled = workbench.setting("workbench.tree.enableStickyScroll") != json!(false);
-            workbench.update_setting("workbench.tree.enableStickyScroll", json!(!enabled));
+            workbench.update_setting("workbench.tree.enableStickyScroll", json!(!enabled), cx);
             cx.notify();
             Outcome::done()
         });

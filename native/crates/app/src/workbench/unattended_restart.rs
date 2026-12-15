@@ -560,7 +560,7 @@ mod tests {
     fn blockers_name_the_editor_kind_and_the_window_that_does_not_come_back(cx: &mut gpui::TestAppContext) {
         let (workbench, cx) = workbench(cx);
         workbench.update_in(cx, |workbench, window, cx| {
-            workbench.update_setting("files.hotExit", serde_json::json!("off"));
+            workbench.update_setting("files.hotExit", serde_json::json!("off"), cx);
             drop(workbench.execute_command("workbench.action.files.newUntitledFile", Vec::new(), window, cx));
         });
         cx.run_until_parked();
