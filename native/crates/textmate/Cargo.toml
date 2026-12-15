@@ -10,9 +10,19 @@ workspace = true
 [features]
 default = ["grammar"]
 # The grammar and its matcher: Oniguruma 6.9, the engine vscode-oniguruma compiles to WASM, built from the bundled C
-# sources, no bindgen. Off, the crate is the theme side alone, which needs no C toolchain and builds for wasm32.
-grammar = ["dep:onig"]
+# sources, no bindgen. Off, the crate is the theme side alone, which needs no regex engine at all.
+#
+# On wasm the same feature pulls a different crate: `onig-wasm` is Oniguruma's API over the `regex` crate, so `rule.rs`
+# and `grammar.rs` are not touched at all and the dialect is the only thing that differs (`web/decisions.md`). The two
+# cannot share the dependency name `onig` - cargo refuses one name with two sources - so the wasm one is imported under
+# its own name and aliased back to `onig` in `lib.rs`.
+grammar = ["dep:onig", "dep:onig_wasm"]
 
 [dependencies]
-onig = { version = "6.5", default-features = false, optional = true }
 serde_json.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+onig = { version = "6.5", default-features = false, optional = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+onig_wasm = { path = "../onig-wasm", package = "onig-wasm", optional = true }

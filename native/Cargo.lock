@@ -245,6 +245,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
  "onig",
+ "onig-wasm",
  "openssl",
  "pulldown-cmark",
  "raw-window-handle",
@@ -4920,6 +4921,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "onig-wasm"
+version = "0.1.0"
+dependencies = [
+ "regex",
+]
+
+[[package]]
 name = "onig_sys"
 version = "69.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6904,6 +6912,7 @@ name = "textmate"
 version = "0.1.0"
 dependencies = [
  "onig",
+ "onig-wasm",
  "serde_json",
 ]
 

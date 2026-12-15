@@ -19,9 +19,12 @@ restore() {
     cp "$backup" "$main"
     rm -f "$backup"
 }
-trap restore EXIT INT TERM
+# PIPE is in the list because the failure mode is silent: piping this script into `head` kills it
+# with SIGPIPE, and a shell that dies on a signal it does not trap never runs its EXIT trap, so the
+# gates stay lifted. The body prints through `sed` rather than `head` for the same reason.
+trap restore EXIT INT TERM PIPE
 
-[ "$1" = "--keep" ] && trap - EXIT INT TERM
+[ "$1" = "--keep" ] && trap - EXIT INT TERM PIPE
 filter=""
 [ "$1" = "--filter" ] && filter=$2
 
@@ -55,16 +58,16 @@ done
 echo
 echo "worst files:"
 if [ -n "$filter" ]; then
-    sed 's/:.*//' "$errors" | grep "$filter" | sort | uniq -c | sort -rn | head -15
+    sed 's/:.*//' "$errors" | grep "$filter" | sort | uniq -c | sort -rn | sed -n '1,15p'
 else
-    sed 's/:.*//' "$errors" | sort | uniq -c | sort -rn | head -15
+    sed 's/:.*//' "$errors" | sort | uniq -c | sort -rn | sed -n '1,15p'
 fi
 echo
 echo "the errors themselves:"
 if [ -n "$filter" ]; then
-    grep "$filter" "$errors" | head -40
+    grep "$filter" "$errors" | sed -n '1,40p'
 else
-    head -40 "$errors"
+    sed -n '1,40p' "$errors"
 fi
 kept=${TMPDIR:-/tmp}/port-errors.txt
 cp "$errors" "$kept"

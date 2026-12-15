@@ -36,12 +36,15 @@ semver = "1"
 sha2 = "0.10"
 serde_json.workspace = true
 regex = "1"
+# TextMate's grammar half runs Oniguruma, which on wasm is `onig-wasm` behind the same `grammar` feature, so the crate
+# is target-agnostic and the editor's token colours are the same code in the browser (`crates/onig-wasm`).
+textmate = { path = "../textmate" }
 search = { path = "../search" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
 
 # What a browser cannot load: a C library, a system service, or a process API. `ghostty_vt` is
-# libghostty-vt, `onig` and `textmate` are Oniguruma, `treesitter` loads grammars through wasmtime,
+# libghostty-vt, `onig` is Oniguruma's C, `treesitter` loads grammars through wasmtime,
 # `storage` is system SQLite, `exthost` is the extension host the web build does not have, and
 # `libc` is libc. Their modules are cfg'd out of the wasm build instead of being stubbed
 # (`web/port-plan.md`, stage S1); `gpui_platform`'s platform features are what make it a native
@@ -52,7 +55,6 @@ libc = "0.2"
 exthost = { path = "../exthost" }
 onig = { version = "6.5", default-features = false }
 storage = { path = "../storage" }
-textmate = { path = "../textmate" }
 treesitter = { path = "../treesitter" }
 gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 
@@ -62,6 +64,9 @@ gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 # matching the workspace's `gpui_platform` (`web/port-plan.md`, stage S3).
 [target.'cfg(target_family = "wasm")'.dependencies]
 console_error_panic_hook = "0.1"
+# Oniguruma's API over the `regex` crate: `crate::onig_wasm` re-exports it, so the call sites that already say
+# `use crate::onig_wasm as onig;` on wasm are unchanged.
+onig_wasm = { path = "../onig-wasm", package = "onig-wasm" }
 gpui_web = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]

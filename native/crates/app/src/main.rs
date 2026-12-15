@@ -127,7 +127,6 @@ mod menus;
 mod merge_editor;
 #[cfg(not(target_family = "wasm"))]
 mod multi_diff_editor;
-#[cfg(not(target_family = "wasm"))]
 mod nls;
 mod outline_model;
 #[cfg(not(target_family = "wasm"))]

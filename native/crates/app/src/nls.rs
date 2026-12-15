@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use config::json::{self, ParseOptions, Segment};
 use config::json_edit::{FormattingOptions, apply_edits, set_property};
+#[cfg(not(target_family = "wasm"))]
 use exthost::language_packs::Nls;
 use serde_json::Value;
 
@@ -21,6 +22,10 @@ static TRANSLATIONS: OnceLock<HashMap<String, String>> = OnceLock::new();
 static CONTENTS: OnceLock<Value> = OnceLock::new();
 
 /// The window's translations: the language pack's main translation file read through the index.
+///
+/// A browser has no language pack: the extension host is out of the web build and a pack is an extension,
+/// so the wasm arm has nothing to read and every message stays the English it was written as.
+#[cfg(not(target_family = "wasm"))]
 pub fn init(nls: &Nls) {
     let main = nls.translations.get("vscode").and_then(Value::as_str);
     let Some(text) = main.and_then(|path| std::fs::read_to_string(path).ok()) else { return };
@@ -28,6 +33,9 @@ pub fn init(nls: &Nls) {
     let _ = TRANSLATIONS.set(translations_from(INDEX, &pack["contents"]));
     let _ = CONTENTS.set(pack["contents"].clone());
 }
+
+#[cfg(target_family = "wasm")]
+pub fn init() {}
 
 /// English message to translation; the first module translating a message wins.
 // shortcut: a message two modules translate differently gets the first module's text; surfaces whose strings carry
@@ -95,11 +103,19 @@ pub fn localize_in<'a>(scope: &str, english: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// `command_palette::REFERENCE` is a build artifact of the reference's call sites, and the palette is not
+/// in the web build yet, so a surface whose key it would supply keeps its English.
+#[cfg(not(target_family = "wasm"))]
 fn scoped<'a>(contents: &Value, scope: &str, english: &'a str) -> Cow<'a, str> {
     match crate::command_palette::REFERENCE["nlsKeys"][scope][english].as_str() {
         Some(key) => keyed(contents, key, english),
         None => Cow::Borrowed(english),
     }
+}
+
+#[cfg(target_family = "wasm")]
+fn scoped<'a>(_contents: &Value, _scope: &str, english: &'a str) -> Cow<'a, str> {
+    Cow::Borrowed(english)
 }
 
 fn keyed<'a>(contents: &Value, key: &str, english: &'a str) -> Cow<'a, str> {
@@ -130,6 +146,11 @@ pub fn user_locale(locale_flag: Option<&str>, argv_file: &Path) -> String {
         Some(locale) => locale.to_lowercase(),
         None => process_zh_locale(&os_locale().to_lowercase()),
     }
+}
+
+#[cfg(target_family = "wasm")]
+fn os_locale() -> String {
+    "en".to_owned()
 }
 
 #[cfg(target_os = "macos")]

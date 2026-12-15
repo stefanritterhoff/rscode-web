@@ -12,7 +12,12 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use color_theme::ColorTheme;
+// A browser has no extension host, so there is nothing to scan: the wasm build gets the same shape
+// from `no_extensions`, always empty, and the themes it loads are the ones the page ships.
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
+#[cfg(target_family = "wasm")]
+use crate::no_extensions::ScannedExtension;
 use gpui::Rgba;
 use serde_json::Value;
 
