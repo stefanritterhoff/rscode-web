@@ -11,13 +11,14 @@ below was read out of the code before it was written down - "verified" means the
 that a browser was opened, because the module is now too large for the sandbox that writes these
 notes (16.2 MB served, and CI is the only browser).
 
-## 1. The window is 1100x720 whatever the viewport is - M, and it blocks phones
+## 1. The window is 1100x720 whatever the viewport is - M
 
 `web/spike/p0/src/main.rs` opens the window at `Bounds::centered(None, size(px(1100.), px(720.)),
-cx)` and `gpui_web` sizes the canvas to the window it was given, so on a 390x844 phone the page
-draws a 1100x720 canvas: the activity bar and the sidebar are visible, the editor starts at x=238,
-and the rest is off screen. The status bar sits at the canvas's bottom edge, 720px down, below the
-fold.
+cx)` and `gpui_web` sizes the canvas to the window it was given, so a 390x844 phone draws a
+1100x720 canvas: the activity bar and the sidebar are visible, the editor starts at x=238, and the
+rest is off screen. The status bar sits at the canvas's bottom edge, 720px down, below the fold.
+Nobody has reported this - it is what the two files say - so it is worth a look on a phone before
+it is believed, but if it holds, it is the whole of "does this work on a phone".
 
 Work: open at the viewport's own size, keep it there across an orientation change or a resize (the
 platform's `on_resize` is what says the canvas moved), and decide the sidebar's fate under a
@@ -91,15 +92,16 @@ same multiplication the setting performs, so they land with the zoom setting rat
 ## What cannot match, and is not a task
 
 - **Ctrl+W in a real browser tab** closes the page and cannot be cancelled (recorded in
-  `web/decisions.md`). The X on the tab is the reliable close.
+`web/decisions.md`). The X on the tab is the reliable close.
 - **Touch**: a canvas has no text field, so no native selection handles, no magnifier, no
-  long-press menu. What the page can do is the wheel-to-scroll translation it already has and the
-  IME mirror for typing. Anything more is a surface of its own.
+long-press menu. What the page can do is the wheel-to-scroll translation it already has and the IME
+mirror for typing. Anything more is a surface of its own.
 - **Extension-contributed behaviour** (menus, commands, views) stays out, per `decisions.md`.
 
 ## Order
 
-1. The window size (item 1) - it is the difference between "works on my phone" and "does not".
+1. The window size (item 1) - if it reads the way the code says, it is the whole of "works on a
+   phone".
 2. The activity bar toggle and Ctrl+B (2, 3) - one afternoon, and the first thing a VS Code hand
    reaches for.
 3. Preview tabs and the explorer's order (4, 6) - the two ways the explorer surprises you.
