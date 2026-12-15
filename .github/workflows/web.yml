@@ -44,8 +44,12 @@ env:
   CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
   # Debug info and incremental artifacts are most of target/'s size and nothing here reads them (ci.yml sets
   # CARGO_PROFILE_DEV_DEBUG for the same reason). Without them the wasm32 target is ~1/4 of the size, which
-  # matters because the whole directory is a cache entry.
+  # matters because the whole directory is a cache entry. The release side matters more here than anywhere:
+  # native/Cargo.toml asks for `debug = "limited"`, which for the wasm module is 96 MB of DWARF that
+  # `wasm-bindgen` strips off anyway (108 MB in, 13 MB out), so building it costs link time and cache space
+  # for information nothing in this job ever reads.
   CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_RELEASE_DEBUG: 0
   CARGO_INCREMENTAL: 0
   # The tree the build scripts of app, diff, exthost and files read through VSCODE_SRC (default: upstream/).
   VSCODE_VERSION: '1.150.0'
@@ -164,11 +168,18 @@ jobs:
           path: ~/.cargo/bin/wasm-bindgen
           key: ${{ steps.wasm-bindgen-bin.outputs.cache-primary-key }}
 
+      # The compiled artifacts, keyed per commit and restored by prefix. The commit in the key is what makes
+      # this work: with a key that only hashes the lockfiles, every run hits the cache, and a save step
+      # gated on `cache-hit != 'true'` then throws away everything that run compiled - which is why the port
+      # rebuilt from scratch every time (214 s) while the feasibility page, sharing the same directory,
+      # took 13 s. Restore-keys still find the newest previous entry, so a run starts warm and only the
+      # crates whose inputs moved are rebuilt, and each run saves its own entry so the next one inherits
+      # what it compiled. GitHub evicts the oldest entries over the repository's cache budget.
       - id: target
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: native/target
-          key: web-cargo-target-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/feasibility/Cargo.toml', 'native/rust-toolchain.toml') }}
+          key: web-cargo-target-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'web/feasibility/Cargo.toml', 'native/rust-toolchain.toml') }}-${{ github.sha }}
           restore-keys: |
             web-cargo-target-${{ runner.os }}-
 
@@ -387,8 +398,13 @@ jobs:
             web/feasibility/Cargo.lock
           key: ${{ steps.registry.outputs.cache-primary-key }}
 
-      - if: ${{ !cancelled() && steps.target.outputs.cache-hit != 'true' }}
+      # Saved whenever there is a target directory, not only on a miss: with a per-commit key there is no
+      # miss to speak of, and this step is the half that carries a run's 200 s of compiling into the next
+      # one. Skipped only when the job was cancelled before the first build wrote anything.
+      - if: ${{ !cancelled() && steps.target.outputs.cache-matched-key != steps.target.outputs.cache-primary-key }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          TARGET_SIZE: native/target
         with:
           path: native/target
           key: ${{ steps.target.outputs.cache-primary-key }}

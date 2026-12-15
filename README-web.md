@@ -21,6 +21,7 @@ The goal is not to write a browser editor. It is to carry rscode into a tab: tak
 | `native/` | rscode itself, as forked: the thing being ported, and where the port's work lands | yes - this is the product |
 | `native/crates/app` | the workbench, 343,858 lines; not yet in the wasm build | yes |
 | `web/feasibility/` | the page that proved the UI stack runs on wasm, and the page published from this repo | **no** - frozen, `web/tools/frozen.mjs` fails CI if it grows |
+| `web/app/` | the port's own page shell: `native/crates/app` built for wasm and served at `/app/`, beside the feasibility page while the workbench is pulled back in | yes - this is the port's page |
 | `web/visual/` | a pixel probe behind the `box-shadow` finding | **no** - frozen |
 | `web/tools/` | `build.sh`, `serve.mjs`, the Playwright probes, `status.mjs`, `frozen.mjs` | yes |
 | `web/*.md` | `status.md` (the tracker), `decisions.md` (the why), `briefs.md` (agent briefs), the plans, the feasibility report | yes |
