@@ -2378,6 +2378,7 @@ impl Workbench {
         right.extend(self.editor_status_items(foreground, window, cx));
         right.extend(self.extension_status_items(false, |priority| priority <= EDITOR_STATUS_PRIORITY, foreground, cx));
         right.extend(self.notifications_status_item(false, foreground, cx).and_then(|item| self.status_bar_entry("status.notifications", "Notifications", None, false, item, cx)));
+        right.extend(self.hardware_status_item().map(|item| (false, item.into_any_element())));
         let height = self.status_bar_height();
         div()
             .relative()
@@ -2428,6 +2429,22 @@ impl Workbench {
         let shell = self.shell_background(active);
         let bytes = |color: Rgba| [color.r, color.g, color.b].map(|channel| (channel * 255.).round() as u8);
         !self.compact_density() && bytes(crate::theme::make_opaque(background, shell)) == bytes(shell)
+    }
+
+    /// What the device reports, as the page publishes it (`files::browser::hardware`): `8 cores · 8 GB`, a plain label
+    /// like `status.message`'s. Not a status entry - it is the page's own addition, not an upstream item, so it has no
+    /// id to hide and no command to run - and nothing at all where the page publishes neither number, because the two
+    /// are claims the browser may clamp (`web/plan.md`, hide do not stub).
+    #[cfg(target_family = "wasm")]
+    fn hardware_status_item(&self) -> Option<Div> {
+        let label = files::browser::hardware()?.describe();
+        let (margin, padding) = self.status_item_spacing();
+        Some(div().h_full().ml(px(margin)).px(px(padding)).flex().items_center().child(label))
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn hardware_status_item(&self) -> Option<Div> {
+        None
     }
 
     /// The `status.message` entry: multi-chord mode, else the latest status message (notificationsStatus.ts).

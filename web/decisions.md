@@ -324,3 +324,7 @@ Agents get a worktree only because two concurrent edits to `workbench.rs`/`edito
 otherwise clobber each other. The coordinator merges `task/<ID>` into `web` directly,
 reconciles overlapping edits by hand, runs the probes and pushes; no PR is opened for a
 three-commit task.
+
+## The device numbers are the page's own, and the page's to clamp
+
+The cores and the memory at the right of the status bar are this page's addition and not an upstream status bar item: `web/app/index.html` publishes `globalThis.rscode.hardware = { cores, memory }` from `navigator.hardwareConcurrency` and `navigator.deviceMemory`, and `files::browser::hardware` reads it, because the owner wants to know what his low-end Chromium 111 television is working with. `deviceMemory` is Chromium's alone and bucketed to 0.25/0.5/1/2/4/8 GB, and fingerprinting protection may clamp or remove either figure, so both are a claim the browser makes rather than a measurement: the item shows them and nothing acts on them, and where the page publishes neither, the item is hidden rather than stubbed (`web/plan.md`).
