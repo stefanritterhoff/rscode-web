@@ -87,9 +87,22 @@ unsafe extern "C" {
 
     /// `showOpenDialog`'s picker: `1` when the page started the browser's own (`showOpenFilePicker` for `files`,
     /// `showDirectoryPicker` for `folders`), which registers what the user chose (`register`) and answers the waiting
-    /// dialog (`crate::file_dialog::page_answer`); `0` when the browser has no picker at all.
+    /// dialog (`rscode_open_dialog`); `0` when the browser has no picker at all.
     #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = openDialog, catch)]
     fn page_open_dialog(files: bool, folders: bool, multiple: bool) -> std::result::Result<u32, JsValue>;
+
+    /// A write into a root a dialog registered: the same three calls as `write`, `mkdir` and `remove`, with the root
+    /// they belong to - two roots can hold the same relative path, and the boot root's plain `write` cannot name the
+    /// other one. `catch` because a page shell that predates a picked root has none of these, and a write that cannot
+    /// be done must answer `0` rather than trap.
+    #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = writeIn, catch)]
+    fn page_write_in_root(root: &str, path: &str, text: &str) -> std::result::Result<u32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = mkdirIn, catch)]
+    fn page_mkdir_in_root(root: &str, path: &str) -> std::result::Result<u32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = removeIn, catch)]
+    fn page_remove_in_root(root: &str, path: &str) -> std::result::Result<u32, JsValue>;
 }
 
 /// The tree the page published, as JSON: `{"root":"/my-project","source":"folder","entries":[…]}` with
@@ -306,7 +319,7 @@ fn read_tree<T>(resource: &Resource, read: impl FnOnce(&Tree, String) -> Result<
     })
 }
 
-fn write_tree<T>(resource: &Resource, write: impl FnOnce(&mut Tree, String) -> Result<T>) -> Result<T> {
+fn write_tree<T>(resource: &Resource, write: impl FnOnce(&mut Tree, String, bool) -> Result<T>) -> Result<T> {
     ensure_loaded();
     let answer = HELD.with(|cell| {
         let mut held = cell.borrow_mut();
@@ -317,12 +330,12 @@ fn write_tree<T>(resource: &Resource, write: impl FnOnce(&mut Tree, String) -> R
         if let Some(Loaded::Tree(tree)) = boot.as_mut()
             && let Some(relative) = in_tree(tree, resource)
         {
-            return Some(write(tree, relative));
+            return Some(write(tree, relative, true));
         }
         // The registered roots, through the same borrow so the write lands in the tree it was found in.
         let index = picked.iter().position(|tree| in_tree(tree, resource).is_some())?;
         let relative = in_tree(&picked[index], resource).expect("found just above");
-        Some(write(&mut picked[index], relative))
+        Some(write(&mut picked[index], relative, false))
     });
     match answer {
         Some(answer) => answer,
@@ -537,6 +550,34 @@ pub fn read_file(resource: &Resource) -> Result<Vec<u8>> {
     })
 }
 
+/// The page's write of one file, into the root its tree is.
+///
+/// The boot root keeps `write(path, text)`, which is what the seam has always meant by a path; a root a dialog
+/// registered is named (`writeIn(root, path, text)`), because two roots can hold the same relative path and the plain
+/// call cannot say which. A page shell without the second pair answers `Err` for it, which reads as `0` here - the
+/// honest "no writable handle" rather than a write into the wrong root.
+fn page_write_tree(boot: bool, tree: &Tree, relative: &str, text: &str) -> u32 {
+    match boot {
+        true => page_write(relative, text),
+        false => page_write_in_root(&tree.root.to_string_lossy(), relative, text).unwrap_or(0),
+    }
+}
+
+/// `page_write_tree`'s folder and deletion halves, on the same rule.
+fn page_mkdir_tree(boot: bool, tree: &Tree, relative: &str) -> u32 {
+    match boot {
+        true => page_mkdir(relative),
+        false => page_mkdir_in_root(&tree.root.to_string_lossy(), relative).unwrap_or(0),
+    }
+}
+
+fn page_remove_tree(boot: bool, tree: &Tree, relative: &str) -> u32 {
+    match boot {
+        true => page_remove(relative),
+        false => page_remove_in_root(&tree.root.to_string_lossy(), relative).unwrap_or(0),
+    }
+}
+
 /// `DiskFileSystemProvider.writeFile`: the page writes the text through its handle and this side records it,
 /// so a read after a write answers what the page has.
 ///
@@ -550,14 +591,14 @@ pub fn write_file(resource: &Resource, content: &[u8], create: bool, overwrite: 
         )));
     };
     let text = text.to_owned();
-    write_tree(resource, |tree, relative| {
+    write_tree(resource, |tree, relative, boot| {
         match tree.entry(&relative) {
             Some(entry) if entry.directory => return Err(provider_error(FILE_IS_A_DIRECTORY, "File is a directory")),
             Some(_) if !overwrite => return Err(provider_error(FILE_EXISTS, "File already exists")),
             None if !create => return Err(provider_error(FILE_NOT_FOUND, "File does not exist")),
             _ => {}
         }
-        if page_write(&relative, &text) == 0 {
+        if page_write_tree(boot, tree, &relative, &text) == 0 {
             return Err(provider_error(NO_PERMISSIONS, format!("Unable to write '{}': the page has no writable handle for it", resource.for_error())));
         }
         let size = content.len() as u64;
@@ -569,14 +610,14 @@ pub fn write_file(resource: &Resource, content: &[u8], create: bool, overwrite: 
 /// `DiskFileSystemProvider.mkdir`: one folder, as `std::fs::create_dir`, whose missing parents
 /// `files::create_folder`'s `mkdirp` walks.
 pub fn mkdir(resource: &Resource) -> Result<()> {
-    write_tree(resource, |tree, relative| {
+    write_tree(resource, |tree, relative, boot| {
         if relative.is_empty() {
             return Err(provider_error(FILE_EXISTS, "File already exists"));
         }
         if tree.entry(&relative).is_some() {
             return Err(provider_error(FILE_EXISTS, "File already exists"));
         }
-        if page_mkdir(&relative) == 0 {
+        if page_mkdir_tree(boot, tree, &relative) == 0 {
             return Err(provider_error(NO_PERMISSIONS, format!("Unable to create folder '{}': the page has no writable handle for it", resource.for_error())));
         }
         tree.put(relative, Entry { directory: true, size: 0, text: None, reason: None });
@@ -591,7 +632,7 @@ pub fn delete(resource: &Resource, recursive: bool, use_trash: bool) -> Result<(
     if use_trash {
         return Err(unavailable(format!("Unable to move '{}' to the Trash: a browser has no Trash", resource.for_error())));
     }
-    write_tree(resource, |tree, relative| {
+    write_tree(resource, |tree, relative, boot| {
         if relative.is_empty() {
             return Err(unavailable("a browser cannot delete the folder it opened, which is the page's whole file system".to_owned()));
         }
@@ -599,7 +640,7 @@ pub fn delete(resource: &Resource, recursive: bool, use_trash: bool) -> Result<(
         if entry.directory && !recursive && !tree.children(&relative).is_empty() {
             return Err(provider_error(UNKNOWN, format!("ENOTEMPTY: directory not empty, rmdir '{}'", resource.for_error())));
         }
-        if page_remove(&relative) == 0 {
+        if page_remove_tree(boot, tree, &relative) == 0 {
             return Err(provider_error(NO_PERMISSIONS, format!("Unable to delete '{}': the page has no writable handle for it", resource.for_error())));
         }
         tree.remove(relative);
