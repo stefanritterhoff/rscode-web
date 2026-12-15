@@ -5,7 +5,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+// A browser has no extension host, so there is nothing to scan: the wasm build gets the same shape
+// from `no_extensions`, always empty (`web/port-plan.md`).
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
+#[cfg(target_family = "wasm")]
+use crate::no_extensions::ScannedExtension;
 use files::glob::{self, Glob};
 use serde_json::Value;
 
@@ -15,7 +20,11 @@ use crate::editor::folding::FoldingMarkers;
 use crate::theme::strip_jsonc;
 
 
+// VS Code's own tree-sitter grammars load through wasmtime, and a browser runs wasm itself, so the
+// grammar registry is desktop-only and `tokenization` never asks it for one on wasm.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) mod grammars;
+#[cfg(not(target_family = "wasm"))]
 pub use grammars::{PREFER_TREE_SITTER, TreeSitterGrammar, set_app_root, tree_sitter_grammar};
 
 pub const PLAINTEXT: &str = "plaintext";
@@ -111,6 +120,12 @@ impl Languages {
         if too_large {
             return crate::syntax::Tokenization::new(None);
         }
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = (settings, lines);
+            crate::syntax::Tokenization::new(self.grammars.grammar(language_id))
+        }
+        #[cfg(not(target_family = "wasm"))]
         match tree_sitter_grammar(language_id, settings) {
             Some(grammar) => crate::syntax::Tokenization::tree_sitter(grammar, lines),
             None => crate::syntax::Tokenization::new(self.grammars.grammar(language_id)),

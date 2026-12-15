@@ -6,7 +6,12 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+// A browser has no extension host, so there is nothing to scan: the wasm build gets the same shape
+// from `no_extensions`, always empty (`web/port-plan.md`).
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
+#[cfg(target_family = "wasm")]
+use crate::no_extensions::ScannedExtension;
 use serde_json::Value;
 
 use crate::commands::Commands;

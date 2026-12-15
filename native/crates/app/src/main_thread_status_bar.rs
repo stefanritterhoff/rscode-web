@@ -1,7 +1,12 @@
 //! The main-thread side of `window.createStatusBarItem`: workbench/api/browser/mainThreadStatusBar.ts and the
 //! `statusBarItems` contribution of statusBarExtensionPoint.ts.
 
+// A browser has no extension host, so there is nothing to scan: the wasm build gets the same shape
+// from `no_extensions`, always empty (`web/port-plan.md`).
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
+#[cfg(target_family = "wasm")]
+use crate::no_extensions::ScannedExtension;
 use gpui::Context;
 use serde_json::{Value, json};
 

@@ -12,12 +12,16 @@ use serde_json::{Map, Value, json};
 use textmate::{Grammar, State, Token};
 
 use crate::brackets::{BracketCache, BracketGuide, BracketGuideOptions, BracketRange, DocumentBrackets, Span, line_brackets};
-use crate::languages::{Languages, TreeSitterGrammar};
+use crate::languages::Languages;
+#[cfg(not(target_family = "wasm"))]
+use crate::languages::TreeSitterGrammar;
 use crate::theme::{Theme, ThemeKind};
 
 mod invalid_lines;
+#[cfg(not(target_family = "wasm"))]
 pub mod tree_sitter;
 use invalid_lines::InvalidLines;
+#[cfg(not(target_family = "wasm"))]
 use tree_sitter::{TreeSitterBackend, TreeSitterJob, TreeSitterResult};
 
 /// How many untrusted lines pairing brackets after an edit tokenizes first (about 2 ms of TypeScript in a release
@@ -150,6 +154,10 @@ enum Backend {
     #[default]
     None,
     TextMate(Rc<Grammar>),
+    /// tree-sitter is not in the web build: its grammar loader is wasmtime, and a browser runs wasm
+    /// itself, so the variant, its module and its loop are all cfg'd out rather than stubbed
+    /// (`web/port-plan.md`, out of scope for v1).
+    #[cfg(not(target_family = "wasm"))]
     TreeSitter(RefCell<TreeSitterBackend>),
 }
 
@@ -160,6 +168,7 @@ impl Tokenization {
     }
 
     /// The tokens of `lines` from a tree-sitter grammar, parsed by the background.
+    #[cfg(not(target_family = "wasm"))]
     pub fn tree_sitter(grammar: &'static TreeSitterGrammar, lines: &[String]) -> Self {
         Tokenization { backend: Backend::TreeSitter(RefCell::new(TreeSitterBackend::new(grammar, lines))), ..Default::default() }
     }
@@ -168,8 +177,16 @@ impl Tokenization {
         !matches!(self.backend, Backend::None)
     }
 
+    /// The web build has no tree-sitter backend, so this is `false` there by construction - the
+    /// honest answer rather than a stub: there is no branch to reach.
+    #[cfg(not(target_family = "wasm"))]
     pub fn is_tree_sitter(&self) -> bool {
         matches!(self.backend, Backend::TreeSitter(_))
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub fn is_tree_sitter(&self) -> bool {
+        false
     }
 
     /// The TextMate grammar the document is tokenized with.
@@ -181,6 +198,7 @@ impl Tokenization {
     }
 
     /// The tree of the model's version, whose text the model's lines are; none while a parse is to come.
+    #[cfg(not(target_family = "wasm"))]
     pub fn tree_sitter_tree(&self) -> Option<Arc<treesitter::ParsedTree>> {
         match &self.backend {
             Backend::TreeSitter(backend) => backend.borrow().published_tree(),
@@ -189,6 +207,7 @@ impl Tokenization {
     }
 
     /// The next step of the tree-sitter loop, none when no step is left.
+    #[cfg(not(target_family = "wasm"))]
     pub fn next_tree_sitter_job(&self) -> Option<TreeSitterJob> {
         match &self.backend {
             Backend::TreeSitter(backend) => backend.borrow_mut().next_job(),
@@ -198,6 +217,7 @@ impl Tokenization {
 
     /// A tree-sitter step's result; the lines whose tokens it changed are read again. None when the document is no
     /// longer tokenized by tree-sitter.
+    #[cfg(not(target_family = "wasm"))]
     pub fn accept_tree_sitter_result(&self, lines: &[String], result: TreeSitterResult) -> Option<tree_sitter::Accepted> {
         let Backend::TreeSitter(backend) = &self.backend else { return None };
         let accepted = backend.borrow_mut().accept(result);
@@ -215,6 +235,7 @@ impl Tokenization {
     }
 
     /// A line of the tree-sitter view read again from the offset store when its tokens changed.
+    #[cfg(not(target_family = "wasm"))]
     fn read_tree_sitter_line(&self, store: &mut TokenStore, lines: &[String], line: usize) {
         let Backend::TreeSitter(backend) = &self.backend else { return };
         if !store.invalid.contains(line) {
@@ -377,6 +398,7 @@ impl Tokenization {
 
     /// textModelTokens.ts `hasAccurateTokensForLine`: line `index` is before the first one with an untrusted end state.
     pub fn has_accurate_tokens_for_line(&self, lines: &[String], index: usize) -> bool {
+        #[cfg(not(target_family = "wasm"))]
         if let Backend::TreeSitter(backend) = &self.backend {
             let mut backend = backend.borrow_mut();
             return backend.in_sync(lines.len()) && backend.has_accurate_tokens(index, lines[index].len());
@@ -463,6 +485,7 @@ impl Tokenization {
         let tokenizing = match &self.backend {
             Backend::None => false,
             Backend::TextMate(_) => self.synced(lines).invalid.min().is_some(),
+            #[cfg(not(target_family = "wasm"))]
             Backend::TreeSitter(backend) => !backend.borrow().completed() || !self.synced(lines).invalid.is_empty(),
         };
         if tokenizing {
@@ -500,6 +523,7 @@ impl Tokenization {
     pub fn accept_edit(&mut self, lines: &[String], start: usize, start_byte: usize, removed: &str, inserted: &str) {
         let end = start + removed.matches('\n').count();
         let new_line_count = inserted.matches('\n').count() + 1;
+        #[cfg(not(target_family = "wasm"))]
         if let Backend::TreeSitter(backend) = &mut self.backend {
             backend.get_mut().accept_edit(lines, start, start_byte, removed, inserted);
         }
@@ -521,6 +545,11 @@ impl Tokenization {
         *self.brackets.get_mut() = None;
         let textmate = matches!(self.backend, Backend::TextMate(_));
         self.lines.get_mut().reset(lines.len(), textmate);
+        #[cfg(target_family = "wasm")]
+        if self.textmate_grammar().is_some() && !lines.is_empty() {
+            self.tokenize_to(lines, lines.len() - 1);
+        }
+        #[cfg(not(target_family = "wasm"))]
         if let Backend::TreeSitter(backend) = &mut self.backend {
             backend.get_mut().restart(lines);
         } else if self.textmate_grammar().is_some() && !lines.is_empty() {
@@ -562,6 +591,7 @@ impl Tokenization {
     fn document_brackets(&self, theme: &textmate::Theme, languages: &Languages, lines: &[String], language: &str, plain: bool) -> DocumentBrackets {
         match &self.backend {
             Backend::TextMate(_) => self.tokenize_for(lines, Duration::MAX, BRACKET_TOKENIZE_LINES),
+            #[cfg(not(target_family = "wasm"))]
             Backend::TreeSitter(backend) => {
                 let viewport = backend.borrow().viewport();
                 let mut store = self.synced(lines);
@@ -600,6 +630,7 @@ impl Tokenization {
     /// tokenizerSyntaxTokenBackend.ts `refreshRange` for lines `first..=last` in view, once per range
     /// (`AttachedViewHandler.update`).
     pub fn tokenize_viewport(&self, lines: &[String], first: usize, last: usize) {
+        #[cfg(not(target_family = "wasm"))]
         if let Backend::TreeSitter(backend) = &self.backend {
             backend.borrow_mut().set_viewport(lines, first, last);
             return;
@@ -644,6 +675,7 @@ impl Tokenization {
     /// The view's reads: tokenizerSyntaxTokenBackend.ts `getLineTokens` takes the tokens as they are while the lines
     /// in view hold guessed ones, else the lines up to `index` are tokenized.
     fn tokenize_for_view(&self, lines: &[String], index: usize) {
+        #[cfg(not(target_family = "wasm"))]
         if self.is_tree_sitter() {
             self.read_tree_sitter_line(&mut self.synced(lines), lines, index);
             return;
@@ -658,6 +690,7 @@ impl Tokenization {
     fn tokenize_to(&self, lines: &[String], index: usize) {
         match &self.backend {
             Backend::None => {}
+            #[cfg(not(target_family = "wasm"))]
             Backend::TreeSitter(_) => self.read_tree_sitter_line(&mut self.synced(lines), lines, index),
             Backend::TextMate(_) => {
                 let mut store = self.synced(lines);
@@ -680,6 +713,7 @@ impl Tokenization {
     }
 
     /// With tree-sitter, whether a step of its loop waits and no loop runs; the caller then runs the loop.
+    #[cfg(not(target_family = "wasm"))]
     pub fn begin_tree_sitter_jobs(&self) -> bool {
         match &self.backend {
             Backend::TreeSitter(backend) => backend.borrow_mut().begin(),
@@ -694,10 +728,12 @@ impl Tokenization {
             Backend::None => {}
             Backend::TextMate(_) => self.tokenize_for(lines, budget, usize::MAX),
             // A line read while out of sync stays waiting, so the loop would wake every 1 ms with nothing to do.
+            #[cfg(not(target_family = "wasm"))]
             Backend::TreeSitter(backend) if !backend.borrow_mut().in_sync(lines.len()) => {
                 self.background_scheduled.set(false);
                 return false;
             }
+            #[cfg(not(target_family = "wasm"))]
             Backend::TreeSitter(_) => self.read_tree_sitter_lines(&mut self.synced(lines), lines, budget, usize::MAX),
         }
         let left = self.has_grammar() && !self.synced(lines).invalid.is_empty();
@@ -709,6 +745,7 @@ impl Tokenization {
 
     /// Reads lines of the tree-sitter view whose tokens changed, the first ones first, at least one, until `budget`
     /// has passed or `max_lines` are read.
+    #[cfg(not(target_family = "wasm"))]
     fn read_tree_sitter_lines(&self, store: &mut TokenStore, lines: &[String], budget: Duration, max_lines: usize) {
         let started = Instant::now();
         let mut read = 0;
