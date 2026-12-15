@@ -6,7 +6,7 @@ The goal is to pull `native/crates/app` into the wasm build and patch what a bro
 
 Every brief is aimed at one number: what `sh web/tools/port-errors.sh` reports. It lifts every module gate in `main.rs`, compiles for `wasm32-unknown-unknown`, prints the total, the same total grouped by *cause*, the worst files and the first errors, and writes the whole list to `/tmp/port-errors.txt`. It restores `main.rs` on the way out, including on Ctrl-C, so a run never leaves the tree lifted. `sh web/tools/port-errors.sh --filter workbench` narrows the file tables to one path. The gates that survive the run are the port's current answer; the errors are what the gates are hiding.
 
-Today: **190 errors** with every gate lifted, and **175** with the workbench in and only the terminal cut. `textmate`, `onig`, `exthost` and `storage` are at **zero** (B1-B5 landed), and what is left is not a cause but a batch - see "What is left" below.
+Today: **140 errors** with every gate lifted, and **126** with the workbench in and only the terminal cut. `textmate`, `onig`, `exthost` and `storage` are at **zero** (B1-B5 landed), and what is left is not a cause but a batch - see "What is left" below.
 
 ## Open briefs, one per cause
 
@@ -90,17 +90,29 @@ The causes are answered. `onig` and `textmate` are at zero, and two crates that 
 
 What remains is a gate state, and there is a tool for it: **`sh web/tools/port-batch.sh`**. It opens the set the workbench shell needs - `workbench`, its core, and the modules both import - closes the five features v1 cuts, and reports what is left, grouped by file and by what is missing. It restores `main.rs` and `editor.rs` on the way out. `port-errors.sh` answers a different question ("how far is the whole crate", 190 errors) and counts files that are already out of the build, which is why the two numbers differ.
 
-Today: **175 errors**, and they are no longer one shape. The name-resolution layer is done: the surviving files no longer *name* a cut feature, because the features kept their names - `workbench/editor_ids.rs` and `workbench/view_ids.rs` hold the schemes, the serializer ids, the container id and the quick-open prefixes, `crate::mime`, `crate::terminal_text` and `crate::ansi` hold the table, the format string and the palette, and `webview` grew the wasm arm the three desktops already had (`supported()` is false, so the webview views compile and show nothing). What the compiler reports now is one layer down, and it is five kinds of work:
+Today: **126 errors**, and they are no longer one shape. The name-resolution layer is done: the surviving files no longer *name* a cut feature, because the features kept their names - `workbench/editor_ids.rs` and `workbench/view_ids.rs` hold the schemes, the serializer ids, the container id and the quick-open prefixes, `crate::mime`, `crate::terminal_text` and `crate::ansi` hold the table, the format string and the palette, and `webview` grew the wasm arm the three desktops already had (`supported()` is false, so the webview views compile and show nothing). What the compiler reports now is one layer down, and it is five kinds of work:
 
 | Kind | Count | What it is |
 |---|---:|---|
-| the clock | ~15 | files `use std::time::Instant` while the executor's `now()` is `scheduler::Instant`, which is `web_time` in a page because `std::time::Instant::now` panics there |
-| `onig-wasm`'s API | ~6 | the shim returns tuples where `onig::Match` is expected, and has no `foreach_name`; `editor/section_headers.rs` and the snippet transform are what reach for them |
-| methods on `Workbench` | ~20 | `create_terminal`, `terminal_editor_body`, `run_terminal_quick_fix`, `begin_tree_sitter_jobs`, `revive_terminal_editor` and their like are defined in the cut files; the callers are surviving views |
+| methods on `Workbench` | ~25 | `create_terminal`, `terminal_editor_body`, `run_terminal_quick_fix`, `serialized_terminal_editor`, `record_terminal_command`, `begin_tree_sitter_jobs` and their like are defined in the cut files; the callers are surviving views |
 | the second window | ~20 | `AppState`, `WindowRequest`, `open_window(_or_log)`, `windows_state`, `add_recently_opened`: a page has one window and no window manager |
+| `onig-wasm`'s API | ~6 | the shim returns tuples where `onig::Match` is expected, and has no `foreach_name`; `editor/section_headers.rs` and the snippet transform are what reach for them |
 | the terminal core | 22 | `ghostty_vt` itself, which v1 cuts |
 
-The first two are one decision each and a sweep; the third and fourth are per-file gates; the fifth is not to be done at all in v1.
+The clock is done (`crate::clock`), and so are the pure parts: `crate::mime`, `crate::terminal_text`, `crate::ansi`, `workbench/editor_ids.rs`, `workbench/view_ids.rs` and `webview/web.rs`. What is left is per-file gates plus the two decisions below.
+
+## The two decisions left
+
+**One window.** `AppState` is the global every window shares, and the wasm build has nowhere to put it yet: it holds the runtime, the scanned extensions, the app root and `user_data`. A page needs one field of it (`user_data`, which the workspace mtime and the recent list write through), so the arm is small - but where `user_data` *points* is stage F7's decision (OPFS, and a path under it), and inventing one here would put a made-up path in the build. Answer F7 first, then add `#[cfg(target_family = "wasm")] struct AppState { user_data: PathBuf }` and set it in the wasm `main`, which is three lines in `crates/app/src/main.rs`. The five callers in `workspace_editing`, `workspace_actions`, `lifecycle` and `unattended_restart` then keep working, and `WindowRequest`/`open_window`/`windows_state` stay gated where a page has no window manager.
+
+**The terminal's methods.** ~25 call sites in surviving views call `Workbench` methods that live in `terminal_view`, `terminal_editor`, `terminal_contrib` and `terminal_host`. Every one is a view asking a terminal to do something no page can do, so every one is a gate on the call site - not a stub on the `Workbench`, which would compile the call and leave it doing nothing at runtime.
+
+## The wall, in order of how much it buys
+
+1. the ~25 terminal method calls (5-10 a file, all one shape)
+2. the multi-window call sites, once F7 answers where `user_data` is (~15)
+3. `crates/onig-wasm`'s remaining API (~6, one crate, its own tests)
+4. `&Vec<ScannedExtension>` where a `&[_]` is expected (3), `SoundPlayer::play` and `ExtensionHost::terminate` arms (2)
 
 So a brief here owns one file and one cut feature: gate the references out of that file, run `sh web/tools/port-batch.sh`, and show the total falling. Nothing in this batch needs a feature written.
 
