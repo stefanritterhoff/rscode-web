@@ -119,6 +119,8 @@ mod main_thread_status_bar;
 mod markdown;
 mod mime;
 mod terminal_text;
+#[cfg(not(target_family = "wasm"))]
+mod ansi;
 mod markers;
 mod markers_filter;
 #[cfg(not(target_family = "wasm"))]

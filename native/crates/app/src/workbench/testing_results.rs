@@ -873,7 +873,7 @@ impl Workbench {
             Some((id, written)) => (id, Some(written)),
             None => (self.terminal_view.create_detached(80, 10, self.terminal_config()), None),
         };
-        let colors = crate::terminal::colors::TerminalColors::new(&self.theme);
+        let colors = crate::ansi::TerminalColors::new(&self.theme);
         let instance = self.terminal_view.instance_mut(id).expect("created above");
         match written.as_deref().and_then(|written| output.strip_prefix(written)) {
             Some(added) => {

@@ -549,12 +549,12 @@ impl Workbench {
     /// debugANSIHandling.ts `handleANSIOutput` with repl.css's `code-*` rules; the theme's ANSI colors keep a
     /// contrast ratio of 4 against the panel, as its theming participant does.
     fn ansi_output(&self, value: &str) -> (String, Vec<(std::ops::Range<usize>, gpui::HighlightStyle)>) {
-        let palette = crate::terminal::colors::TerminalColors::new(&self.theme).palette;
+        let palette = crate::ansi::TerminalColors::new(&self.theme).palette;
         let background = self.color("panel.background");
         let resolve = |color: AnsiColor| -> gpui::Hsla {
             match color {
                 AnsiColor::Rgb(r, g, b) => gpui::Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: 1. }.into(),
-                AnsiColor::Theme(index) => crate::terminal::colors::ensure_contrast_ratio(background, palette[index], 4.).unwrap_or(palette[index]).into(),
+                AnsiColor::Theme(index) => crate::ansi::ensure_contrast_ratio(background, palette[index], 4.).unwrap_or(palette[index]).into(),
             }
         };
         let mut text = String::new();
@@ -803,8 +803,8 @@ mod tests {
         let (range, style) = &highlights[0];
         assert_eq!(&text[range.clone()], "failed");
         assert_eq!(style.font_weight, Some(gpui::FontWeight::BOLD));
-        let red = workbench.read_with(cx, |workbench, _| crate::terminal::colors::TerminalColors::new(&workbench.theme).palette[1]);
-        let red = workbench.read_with(cx, |workbench, _| crate::terminal::colors::ensure_contrast_ratio(workbench.color("panel.background"), red, 4.).unwrap_or(red));
+        let red = workbench.read_with(cx, |workbench, _| crate::ansi::TerminalColors::new(&workbench.theme).palette[1]);
+        let red = workbench.read_with(cx, |workbench, _| crate::ansi::ensure_contrast_ratio(workbench.color("panel.background"), red, 4.).unwrap_or(red));
         assert_eq!(style.color, Some(red.into()));
     }
 

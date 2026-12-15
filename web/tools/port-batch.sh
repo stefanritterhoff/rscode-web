@@ -43,7 +43,7 @@ python3 - <<'PY'
 import pathlib, re
 open_mods = """
 nls syntax extension_point_messages menus main_thread_quick_open file_icons product_icons
-clipboard host_sync recently_opened policy workspace_trust power webview profile_template
+clipboard host_sync recently_opened policy workspace_trust power webview profile_template ansi
 command_palette editor languages main_thread_status_bar workbench backups brackets commands
 default_settings diff_editor dialog file_dialog navigation explorer hierarchy_model debug notebook update scm
 main_thread_commands main_thread_github main_thread_errors main_thread_message main_thread_output
@@ -67,7 +67,7 @@ lines = w.read_text().splitlines(keepends=True)
 out = []
 for line in lines:
     m = re.match(r'\s*(pub(?:\(crate\)|\(super\))? )?mod ([a-z_0-9]+);\s*$', line)
-    cut = m and any(key in m.group(2) for key in ('terminal', 'webview'))
+    cut = m and any(key in m.group(2) for key in ('terminal',))
     if cut and not (out and 'not(target_family' in out[-1]):
         out.append('#[cfg(not(target_family = "wasm"))]\n')
     out.append(line)

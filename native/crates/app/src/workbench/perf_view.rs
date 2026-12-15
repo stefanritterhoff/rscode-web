@@ -7,6 +7,7 @@ use gpui::{Context, Window};
 
 use super::Workbench;
 use crate::commands::Outcome;
+#[cfg(not(target_family = "wasm"))]
 use crate::diagnostics::Machine;
 use crate::editor::TextDocument;
 

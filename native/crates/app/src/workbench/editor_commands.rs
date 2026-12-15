@@ -378,6 +378,12 @@ impl Workbench {
             let language = workbench.languages.language_of(&path, content.split(['\r', '\n']).next().unwrap_or_default()).to_string();
             let themes = crate::theme::default_themes(&workbench.extensions);
             let settings = workbench.settings.lock().unwrap();
+            #[cfg(target_family = "wasm")]
+            {
+                let _ = (&settings, &language, &content, &themes);
+                Outcome::error("tree-sitter is not in the web build".to_owned())
+            }
+            #[cfg(not(target_family = "wasm"))]
             match crate::syntax::tree_sitter::capture_syntax_tokens(&settings, &language, &content, &themes) {
                 Ok(tokens) => Outcome::Ready(Ok(Value::Array(tokens))),
                 Err(error) => Outcome::error(error),

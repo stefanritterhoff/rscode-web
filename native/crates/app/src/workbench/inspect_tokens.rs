@@ -312,6 +312,9 @@ fn text_width(text: &str, window: &Window) -> f32 {
 fn inspect(document: &TextDocument, position: Position, theme: &Theme, semantic: Option<&SemanticTokens>, textmate: Option<ScopedToken>) -> Option<TokenInspection> {
     let line = &document.lines[position.line];
     let semantic = semantic.and_then(|tokens| semantic_token_at(tokens, line, position, &theme.semantic, &document.language_id));
+    #[cfg(target_family = "wasm")]
+    let tree_sitter: Option<TreeSitterToken> = None;
+    #[cfg(not(target_family = "wasm"))]
     let tree_sitter = tree_sitter_token_at(document, position);
     if semantic.is_none() && textmate.is_none() && tree_sitter.is_none() {
         return None;
@@ -413,6 +416,7 @@ struct TreeSitterToken {
 
 /// `_getTreeSitterTokenAtPosition` with `_walkTreeforPosition` over the document's tree, as `getInjectionTrees`
 /// gives no injected tree; none before the tree of the model's version.
+#[cfg(not(target_family = "wasm"))]
 fn tree_sitter_token_at(document: &TextDocument, position: Position) -> Option<TreeSitterToken> {
     use treesitter::TextSource;
     let parsed = document.tokens.tree_sitter_tree()?;

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::super::Workbench;
 use super::super::notebooks::{NotebookInput, NotebookRestore};
-use super::super::terminal_editor::{TERMINAL_EDITOR_INPUT, TERMINAL_EDITOR_SCHEME};
+use super::super::editor_ids::{TERMINAL_EDITOR_INPUT, TERMINAL_EDITOR_SCHEME};
 use super::super::editor_ids::WEBVIEW_INPUT;
 use super::MAIN_PART;
 use crate::editor_grid::{EditorGrid, Orientation, SerializedNode};

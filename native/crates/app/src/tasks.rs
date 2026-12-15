@@ -2,8 +2,6 @@
 
 pub mod configuration;
 pub mod definitions;
-#[cfg(not(target_family = "wasm"))]
 pub mod problem_collector;
-#[cfg(not(target_family = "wasm"))]
 pub mod problem_matcher;
 pub mod templates;

@@ -155,6 +155,9 @@ impl Workbench {
                 return;
             }
             let _ = workbench.update_in(cx, |workbench, _, cx| match workbench.write_locale(Some(&item.locale)) {
+                #[cfg(target_family = "wasm")]
+                Ok(()) => (),
+                #[cfg(not(target_family = "wasm"))]
                 Ok(()) => relaunch(cx),
                 Err(error) => workbench.notify_error(error.to_string()),
             });
@@ -167,6 +170,9 @@ impl Workbench {
         let answer = self.restart_dialog(language, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             if answer.await.map(|(index, _)| index) == Ok(0) {
+                #[cfg(target_family = "wasm")]
+                let _ = workbench;
+                #[cfg(not(target_family = "wasm"))]
                 let _ = workbench.update(cx, |_, cx| relaunch(cx));
             }
         })

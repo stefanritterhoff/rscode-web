@@ -1,5 +1,7 @@
 //! terminalColorRegistry.ts defaults and xterm.js color handling: the 256-color palette (`DEFAULT_ANSI_COLORS`)
-//! and `rgba.ensureContrastRatio` (common/Color.ts) behind `terminal.integrated.minimumContrastRatio`.
+//! and `rgba.ensureContrastRatio` (common/Color.ts) behind `terminal.integrated.minimumContrastRatio`. The palette
+//! is the theme's, so it is here rather than inside the terminal: the debug console and the test results colour
+//! their ANSI output with it and never open one.
 
 use gpui::Rgba;
 
