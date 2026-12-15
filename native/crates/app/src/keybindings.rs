@@ -9,7 +9,7 @@ pub(crate) mod scan_codes;
 mod tests;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 // A browser has no extension host, so there is nothing to scan: the wasm build gets the same
 // shape from `no_extensions`, always empty (`web/plan.md`).
@@ -1087,13 +1087,34 @@ pub(crate) fn command_enablements(extensions: &[ScannedExtension]) -> HashMap<&s
 }
 
 /// The user's keybindings.json (`KeybindingIO.readUserKeybindingItem`); a missing or broken file adds nothing.
-/// Reads `keybindings.json`. In a page `std::fs` reads nothing (`web/plan.md`, stage S5: the reader
-/// waits for the host seam), so there are no user keybindings until the seam lands.
+///
+/// The read is `files::fs::read`, this port's `std::fs`: the standard library on a host, and the folder the page opened
+/// in a browser (`crates/files/src/fs.rs`). It is the call the workbench reads a document with
+/// (`workbench::text_files` `read_document`), so a page reads the `keybindings.json` it has rather than answering
+/// `Unsupported` as `std::fs` does on `wasm32-unknown-unknown`.
 pub fn user_keybindings(path: &Path) -> Vec<Item> {
-    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+    let Some(text) = files::fs::read(path).ok().and_then(|bytes| String::from_utf8(bytes).ok()) else { return Vec::new() };
     let Ok(Value::Array(rules)) = serde_json::from_str::<Value>(&color_theme::strip_jsonc(&text)) else {
         eprintln!("keybindings: {} is not a JSON array", path.display());
         return Vec::new();
     };
     rules.iter().filter_map(|rule| rule_item(rule, rule.get("key").and_then(Value::as_str).unwrap_or(""), false)).collect()
+}
+
+/// Where the user's own keybindings are, in the host this build runs in.
+///
+/// A host has a profile folder and the workbench is handed its `keybindings.json` (`<user data>/User/keybindings.json`,
+/// `crates/app/src/main.rs`). A page has no such folder: it holds exactly one, the one it opened, published at
+/// `files::browser::root()` (`/opfs` for the origin private file system, `/<name>` for a picked folder), and the data
+/// folder's path has nothing behind it. So in a page the file is `keybindings.json` at the root of that folder - the one
+/// place a user can put it - and it is read through the same seam as the host's (`user_keybindings`).
+///
+/// When the page's data folder has a home of its own (`web/plan.md`, "Where `user_data` points") this arm goes and the
+/// profile path is read in the page too.
+pub fn user_keybindings_file(path: PathBuf) -> PathBuf {
+    #[cfg(target_family = "wasm")]
+    if let Some(root) = files::browser::root() {
+        return root.join("keybindings.json");
+    }
+    path
 }

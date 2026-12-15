@@ -67,6 +67,8 @@ impl Default for Keybindings {
 impl Workbench {
     /// Sets the default and user keybindings.
     pub fn load_keybindings(&mut self, defaults: Vec<Item>, user_file: PathBuf) {
+        // A page has no profile folder: the file it reads is the one in the folder it opened (`keybindings::user_keybindings_file`).
+        let user_file = keybindings::user_keybindings_file(user_file);
         self.keybindings.user_file = Some(user_file.clone());
         self.set_default_keybindings(defaults);
         let menu = std::mem::take(&mut self.quick_access.menu);
