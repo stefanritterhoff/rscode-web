@@ -99,7 +99,7 @@ impl Workbench {
 
     /// breadcrumbsControl.ts `update`: every editor with a resource has breadcrumbs but untitled and merge editors.
     pub(super) fn breadcrumbs_possible(&self, editor: &crate::editor::OpenEditor) -> bool {
-        !matches!(editor.document().scheme.as_str(), "untitled" | super::terminal_editor::TERMINAL_EDITOR_SCHEME) && self.editors.active_merge().is_none()
+        !matches!(editor.document().scheme.as_str(), "untitled" | super::editor_ids::TERMINAL_EDITOR_SCHEME) && self.editors.active_merge().is_none()
     }
 
     pub(super) fn breadcrumbs_visible(&self, editor: &crate::editor::OpenEditor) -> bool {

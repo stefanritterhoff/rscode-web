@@ -461,7 +461,7 @@ impl Workbench {
                 self.revert_untitled(&path, cx);
                 true
             }
-            super::webview_panels::WEBVIEW_PANEL_SCHEME => {
+            super::editor_ids::WEBVIEW_PANEL_SCHEME => {
                 self.revert_custom_document(&path, cx);
                 false
             }

@@ -24,13 +24,11 @@ use crate::host_sync::WebviewTab;
 use crate::theme::ThemeKind;
 use crate::webview::{self, Webview, WebviewEvent};
 
-/// `Schemas.webviewPanel`.
-pub const WEBVIEW_PANEL_SCHEME: &str = "webview-panel";
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
 /// editorService.ts `ACTIVE_GROUP` and `SIDE_GROUP`, as a `viewColumn` of the show options.
 const ACTIVE_GROUP: i64 = -1;
-pub(super) const SIDE_GROUP: i64 = -2;
-/// webviewEditorInput.ts `WebviewInput.typeId`, the id of a webview editor in the editor state.
-pub(super) const WEBVIEW_INPUT: &str = "workbench.editors.webviewInput";
+use super::editor_ids::SIDE_GROUP;
+use super::editor_ids::WEBVIEW_INPUT;
 /// mainThreadWebviewPanels.ts `WebviewViewTypeTransformer`: the editor's view type is the extension's with this prefix.
 const VIEW_TYPE_PREFIX: &str = "mainThreadWebview-";
 

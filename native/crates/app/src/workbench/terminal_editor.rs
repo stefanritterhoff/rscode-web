@@ -15,7 +15,7 @@ use crate::terminal::profiles::Profile;
 use crate::terminal::{ShellLaunchConfig, TerminalInstance, format_loud_message_for_terminal};
 
 /// network.ts `Schemas.vscodeTerminal`.
-pub const TERMINAL_EDITOR_SCHEME: &str = "vscode-terminal";
+use super::editor_ids::TERMINAL_EDITOR_SCHEME;
 
 /// Where `createTerminal({ location: { viewColumn } })` opens the editor.
 #[derive(Clone, Copy)]
@@ -403,7 +403,7 @@ impl Workbench {
 }
 
 /// terminalEditorInput.ts `TerminalEditorInput.ID`.
-pub(super) const TERMINAL_EDITOR_INPUT: &str = "workbench.editors.terminal";
+use super::editor_ids::TERMINAL_EDITOR_INPUT;
 /// terminalStorageKeys.ts `TerminalBufferState`.
 const BUFFER_STATE_KEY: &str = "terminal.integrated.bufferState";
 /// terminalStorageKeys.ts `TerminalLayoutInfo`.

@@ -551,6 +551,13 @@ pub(crate) fn screen_reader_running() -> bool {
     SCREEN_READER_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A page has no accessibility API to ask: the canvas draws no tree for a screen reader to read
+/// (`port-plan.md`, "the DOM layer"), so nothing is on.
+#[cfg(target_family = "wasm")]
+pub(crate) fn screen_reader_running() -> bool {
+    false
+}
+
 /// Chromium on Windows: `SPI_GETSCREENREADER`, which Narrator, NVDA and JAWS set while they run.
 #[cfg(target_os = "windows")]
 pub(crate) fn screen_reader_running() -> bool {

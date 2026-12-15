@@ -471,7 +471,7 @@ impl Workbench {
                 if button == 0 {
                     // `forceOpenSideBySide`: SIDE_GROUP, then `TriggerAction.CLOSE_PICKER`.
                     self.hide_quick_input_by_id(id, window, cx);
-                    self.activate_column(&Value::from(super::webview_panels::SIDE_GROUP), Some(("file", &path)));
+                    self.activate_column(&Value::from(super::editor_ids::SIDE_GROUP), Some(("file", &path)));
                     self.open_file_pick(path, false, window, cx);
                     return;
                 }

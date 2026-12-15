@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use super::keybindings_editor_view::ModalHeader;
-use super::webview_panels::WEBVIEW_PANEL_SCHEME;
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
 use crate::editor::{MODAL_GROUP, OpenEditor, TextDocument};
 use crate::theme::ThemeKind;
 

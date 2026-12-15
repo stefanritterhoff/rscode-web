@@ -226,7 +226,7 @@ impl Workbench {
         let selection = json!({ "startLineNumber": line, "startColumn": column, "endLineNumber": line, "endColumn": column });
         let mut options = json!({ "selection": selection, "selectionRevealType": 1 });
         if side_by_side {
-            options["position"] = json!(super::webview_panels::SIDE_GROUP);
+            options["position"] = json!(super::editor_ids::SIDE_GROUP);
         }
         let uri = editor.document().uri();
         // The frame's model is open, so showing it cannot fail on reading it.

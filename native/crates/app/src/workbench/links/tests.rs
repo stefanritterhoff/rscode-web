@@ -87,7 +87,7 @@ fn an_extension_link_provider_is_not_asked_for_a_webview_panel(cx: &mut gpui::Te
     assert!(asked(cx).unwrap().contains(&42), "the text file asks the extension");
     let init = json!({ "title": "Preview", "panelOptions": {}, "webviewOptions": {} });
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.handle_webview_request("$createWebviewPanel", &[json!({ "id": "ext" }), json!("h1"), json!("preview"), init, json!({ "viewColumn": 0 })], window, cx)));
-    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.editors.active().map(|editor| editor.document().scheme.clone())).as_deref(), Some(super::super::webview_panels::WEBVIEW_PANEL_SCHEME));
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.editors.active().map(|editor| editor.document().scheme.clone())).as_deref(), Some(super::super::editor_ids::WEBVIEW_PANEL_SCHEME));
     assert!(!asked(cx).unwrap_or_default().contains(&42), "the webview panel does not");
     std::fs::remove_dir_all(dir).unwrap();
 }

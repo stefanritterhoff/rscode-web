@@ -24,7 +24,7 @@ use crate::multi_diff_editor::MULTI_DIFF_EDITOR_SCHEME;
 use crate::editor::{ContentChanged, EditReason, EditorGroup, OpenEditor, Position, Selection, uri_string, uri_value};
 use crate::notebook::{CELL_SCHEME, NOTEBOOK_EDITOR_SCHEME};
 use crate::theme::ThemeKind;
-use crate::workbench::terminal_editor::TERMINAL_EDITOR_SCHEME;
+use crate::workbench::editor_ids::TERMINAL_EDITOR_SCHEME;
 
 #[derive(Debug)]
 pub struct HostMessage {

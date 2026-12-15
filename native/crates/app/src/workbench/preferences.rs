@@ -247,7 +247,7 @@ impl Workbench {
         };
         // `getEditorGroupFromOptions`: the modal group comes first, else SIDE_GROUP for `openToSide`.
         if options.open_to_side && !self.uses_modal_group() {
-            self.activate_column(&json!(super::webview_panels::SIDE_GROUP), Some((scheme, &path)));
+            self.activate_column(&json!(super::editor_ids::SIDE_GROUP), Some((scheme, &path)));
         }
         self.open_preferences_file(scheme, path, window, cx);
         // `doOpenSplitJSON`: the default settings of the target beside the file, read-only (`SplitSettingsEditorInput`).

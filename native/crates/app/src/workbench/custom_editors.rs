@@ -527,7 +527,7 @@ impl Workbench {
         }
         let editor = self.editors.pane_editor()?;
         // terminalMainContribution.ts registers the terminal editor `exclusive`: `getEditors` lists none for it.
-        if editor.document().scheme == super::terminal_editor::TERMINAL_EDITOR_SCHEME {
+        if editor.document().scheme == super::editor_ids::TERMINAL_EDITOR_SCHEME {
             return None;
         }
         match self.webview_panels.panels.iter().find(|panel| panel.shows(editor)) {

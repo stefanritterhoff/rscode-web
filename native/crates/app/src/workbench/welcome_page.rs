@@ -1919,7 +1919,7 @@ mod tests {
         });
         cx.run_until_parked();
         let scheme = workbench.read_with(cx, |workbench, _| workbench.editors.active().map(|editor| editor.document().scheme.clone()));
-        assert_eq!(scheme.as_deref(), Some(super::super::terminal_editor::TERMINAL_EDITOR_SCHEME));
+        assert_eq!(scheme.as_deref(), Some(super::super::editor_ids::TERMINAL_EDITOR_SCHEME));
     }
 
     #[gpui::test]

@@ -19,6 +19,7 @@ mod content_hover;
 mod content_hover_view;
 mod code_editors;
 mod editor_groups;
+pub(crate) mod editor_ids;
 pub(crate) mod auxiliary_windows;
 mod history_actions;
 mod configuration_resolver;

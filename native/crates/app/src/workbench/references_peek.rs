@@ -318,7 +318,7 @@ impl Workbench {
         let selection = json!({ "startLineNumber": range.start.0, "startColumn": range.start.1, "endLineNumber": range.end.0, "endColumn": range.end.1 });
         let mut options = json!({ "selection": selection, "pinned": pinned });
         if side_by_side {
-            options["position"] = json!(super::webview_panels::SIDE_GROUP);
+            options["position"] = json!(super::editor_ids::SIDE_GROUP);
         }
         let _ = self.try_show_text_document(&location.resource, &options, window, cx);
     }

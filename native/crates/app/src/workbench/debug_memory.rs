@@ -122,7 +122,7 @@ impl Workbench {
         if !self.debug.memory_resources.contains(&resource) {
             self.debug.memory_resources.push(resource.clone());
         }
-        self.activate_column(&json!(super::webview_panels::SIDE_GROUP), None);
+        self.activate_column(&json!(super::editor_ids::SIDE_GROUP), None);
         self.open_with_resolver(&resource, Some(HEX_EDITOR_EDITOR_ID), json!({ "revealIfOpened": true }), window, cx)
     }
 

@@ -42,6 +42,24 @@ pub fn logo(look: &str, dark: bool) -> &'static [u8] {
     image(look, dark, false).expect("a run outside the bundle has a PNG for every look")
 }
 
+/// A page has no Dock: the tab's icon is `web/app/index.html`'s, and the setting's looks are the
+/// desktop's alone.
+#[cfg(target_family = "wasm")]
+pub fn image(_look: &str, _dark: bool, _bundled: bool) -> Option<&'static [u8]> {
+    None
+}
+
+/// The product logo of the update tooltip. A page never shows one (`update::Config`), but the workbench
+/// reads it while it builds the theme, so it answers the desktop's image.
+#[cfg(target_family = "wasm")]
+pub fn logo(_look: &str, _dark: bool) -> &'static [u8] {
+    include_bytes!("../../../../port/AppIcon.png")
+}
+
+/// A page sets no Dock icon.
+#[cfg(all(not(test), target_family = "wasm"))]
+pub fn set(_image: Option<&[u8]>) {}
+
 /// The desktop file's icon, as package-linux installs it.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn logo(_look: &str, _dark: bool) -> &'static [u8] {

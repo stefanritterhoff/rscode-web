@@ -57,6 +57,14 @@ pub fn host_color_scheme(cx: &gpui::App) -> HostColorScheme {
     HostColorScheme { dark, high_contrast: crate::power::high_contrast() }
 }
 
+/// A page's dark appearance is `prefers-color-scheme`, which `gpui_web` reports through `window_appearance` the
+/// way the desktops do; `forced-colors` is a media query GPUI does not ask for, so never high contrast.
+#[cfg(target_family = "wasm")]
+pub fn host_color_scheme(cx: &gpui::App) -> HostColorScheme {
+    let dark = matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark);
+    HostColorScheme { dark, high_contrast: crate::power::high_contrast() }
+}
+
 pub fn logo_image(look: &str, dark: bool) -> std::sync::Arc<gpui::Image> {
     std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, crate::app_icon::logo(look, dark).to_vec()))
 }

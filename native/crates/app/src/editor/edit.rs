@@ -165,7 +165,7 @@ impl OpenEditor {
         if matches!(self.document().scheme.as_str(), crate::notebook::CELL_SCHEME | crate::workbench::interactive::INPUT_SCHEME | crate::workbench::walkthrough_part::SNIPPET_SCHEME | crate::workbench::comments::INPUT_SCHEME) {
             return false;
         }
-        if self.document().scheme == crate::workbench::webview_panels::WEBVIEW_PANEL_SCHEME {
+        if self.document().scheme == crate::workbench::editor_ids::WEBVIEW_PANEL_SCHEME {
             return self.text_model().custom_document_dirty;
         }
         self.text_model().history.alternative_version_id != self.text_model().history.saved_alternative_version_id

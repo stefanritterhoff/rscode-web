@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::Workbench;
 use crate::editor::minimap::MinimapLayoutInfo;
 use super::search_editor_view::SEARCH_EDITOR_SCHEME;
-use super::webview_panels::WEBVIEW_PANEL_SCHEME;
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
 use crate::commands::Outcome;
 use crate::editor::{MODAL_GROUP, is_panel_group};
 use crate::editor_grid::{Direction, EditorGrid, GridSash, GroupLayout, Orientation, SashId, SplitSizing};

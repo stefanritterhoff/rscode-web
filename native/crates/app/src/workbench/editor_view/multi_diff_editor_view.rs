@@ -225,7 +225,7 @@ impl Workbench {
         let path = PathBuf::from(format!("/multi-diff-editor-layout-{id}.jsonl"));
         let line = json!({ "timestamp": now_millis(), "set": state });
         let document = TextDocument::from_text("inmemory", &path, &format!("{line}\n"), "utf8".into(), Some("jsonl"), &self.languages, &self.settings.lock().unwrap());
-        self.activate_column(&json!(crate::workbench::webview_panels::SIDE_GROUP), Some(("inmemory", &path)));
+        self.activate_column(&json!(crate::workbench::editor_ids::SIDE_GROUP), Some(("inmemory", &path)));
         self.editors.open(document, false);
         self.multi_diff_layout_logs.push(MultiDiffLayoutLog { multi_diff, log: path, previous: state });
         self.editors_changed(cx);

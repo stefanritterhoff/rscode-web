@@ -103,7 +103,7 @@ impl Workbench {
         let uri = editor.document().uri();
         let (line, column) = (position.line + 1, crate::editor::utf16_column(&editor.document().lines[position.line], position.column) + 1);
         let selection = serde_json::json!({ "startLineNumber": line, "startColumn": column, "endLineNumber": line, "endColumn": column });
-        let options = serde_json::json!({ "selection": selection, "pinned": modifiers.platform || open_editor_pinned, "preserveFocus": in_background, "position": super::super::webview_panels::SIDE_GROUP });
+        let options = serde_json::json!({ "selection": selection, "pinned": modifiers.platform || open_editor_pinned, "preserveFocus": in_background, "position": super::super::editor_ids::SIDE_GROUP });
         let _ = self.try_show_text_document(&uri, &options, window, cx);
     }
 

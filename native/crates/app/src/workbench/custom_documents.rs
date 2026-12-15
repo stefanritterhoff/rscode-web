@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use super::host_requests::uri_parts;
-use super::webview_panels::WEBVIEW_PANEL_SCHEME;
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
 use crate::backups;
 use crate::commands::Outcome;
 use crate::editor::edit_stack::UndoElement;

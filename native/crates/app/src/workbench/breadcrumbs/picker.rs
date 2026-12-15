@@ -289,7 +289,7 @@ impl Workbench {
         self.focus_group(group, window, cx);
         if side_by_side {
             // documentSymbolsOutline.ts `reveal`: the selection range collapsed to its start, near the top if outside.
-            let mut options = json!({ "pinned": pinned, "preserveFocus": false, "position": crate::workbench::webview_panels::SIDE_GROUP });
+            let mut options = json!({ "pinned": pinned, "preserveFocus": false, "position": crate::workbench::editor_ids::SIDE_GROUP });
             if let Some((_, (line, column))) = symbol {
                 options["selection"] = json!({ "startLineNumber": line, "startColumn": column, "endLineNumber": line, "endColumn": column });
                 options["selectionRevealType"] = json!(3);

@@ -227,7 +227,7 @@ impl Workbench {
         if scheme == super::url_actions::TRUSTED_DOMAINS_SCHEME {
             return self.save_trusted_domains(&path, cx);
         }
-        if scheme == super::webview_panels::WEBVIEW_PANEL_SCHEME {
+        if scheme == super::editor_ids::WEBVIEW_PANEL_SCHEME {
             return self.save_custom_document(&path, cx);
         }
         let (sender, receiver) = oneshot::channel();
@@ -444,7 +444,7 @@ impl Workbench {
 
     /// `saveAs` without a target: the save dialog at `suggestSavePath`, then the save to the picked path.
     pub(super) fn save_as(&mut self, scheme: String, path: PathBuf, options: SaveOptions, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
-        if scheme == super::webview_panels::WEBVIEW_PANEL_SCHEME {
+        if scheme == super::editor_ids::WEBVIEW_PANEL_SCHEME {
             return self.save_custom_document_as(&path, cx);
         }
         let (sender, receiver) = oneshot::channel();

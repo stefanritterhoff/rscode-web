@@ -328,7 +328,7 @@ impl Workbench {
         let selection = json!({ "startLineNumber": range.start.0, "startColumn": range.start.1, "endLineNumber": range.start.0, "endColumn": range.start.1 });
         let mut options = json!({ "selection": selection, "selectionRevealType": 3 });
         if side_by_side {
-            options["position"] = json!(super::webview_panels::SIDE_GROUP);
+            options["position"] = json!(super::editor_ids::SIDE_GROUP);
         }
         if self.try_show_text_document(&location.resource, &options, window, cx).is_err() {
             return false;

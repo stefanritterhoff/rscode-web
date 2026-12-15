@@ -624,7 +624,7 @@ impl Workbench {
 
     fn open_problems_target(&mut self, target: &Value, side: bool, window: &mut Window, cx: &mut Context<Self>) {
         if side && let Ok(("file", path)) = super::host_requests::uri_parts(&target["resource"]) {
-            self.activate_column(&Value::from(super::webview_panels::SIDE_GROUP), Some(("file", &path)));
+            self.activate_column(&Value::from(super::editor_ids::SIDE_GROUP), Some(("file", &path)));
         }
         self.open_marker_related(target, window, cx);
     }

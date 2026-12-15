@@ -543,6 +543,7 @@ fn registry_default(key: &str, kind: ThemeKind) -> ColorValue {
     if let Some(defaults) = crate::symbol_icons::color_default(key) {
         return defaults[index];
     }
+    #[cfg(not(target_family = "wasm"))]
     if let Some(defaults) = crate::terminal::colors::ansi_default(key) {
         return ColorValue::Hex(defaults[index]);
     }

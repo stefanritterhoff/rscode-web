@@ -98,14 +98,14 @@ impl Workbench {
         let custom = self.webview_panels.panels.iter().any(|panel| panel.custom.is_some() && panel.shows(editor));
         let type_id = match document.scheme.as_str() {
             _ if custom => "workbench.editors.webviewEditor",
-            super::webview_panels::WEBVIEW_PANEL_SCHEME => "workbench.editors.webviewInput",
+            super::editor_ids::WEBVIEW_PANEL_SCHEME => "workbench.editors.webviewInput",
             "untitled" => "workbench.editors.untitledEditorInput",
             scheme if crate::editor::on_disk(scheme) => "workbench.editors.files.fileEditorInput",
             crate::diff_editor::DIFF_EDITOR_SCHEME => "workbench.editors.diffEditorInput",
             crate::merge_editor::MERGE_EDITOR_SCHEME => "mergeEditor.Input",
             crate::multi_diff_editor::MULTI_DIFF_EDITOR_SCHEME => "workbench.input.multiDiffEditor",
             crate::notebook::NOTEBOOK_EDITOR_SCHEME => "workbench.input.notebook",
-            super::terminal_editor::TERMINAL_EDITOR_SCHEME => "workbench.editors.terminal",
+            super::editor_ids::TERMINAL_EDITOR_SCHEME => "workbench.editors.terminal",
             super::extension_editor::EXTENSION_EDITOR_SCHEME => "workbench.extensions.input2",
             super::search_editor_view::SEARCH_EDITOR_SCHEME => "workbench.editorinputs.searchEditorInput",
             super::perf_view::PERF_SCHEME => "PerfviewInput",

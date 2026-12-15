@@ -47,6 +47,8 @@ clipboard host_sync recently_opened policy workspace_trust power
 command_palette editor languages main_thread_status_bar workbench backups brackets commands
 default_settings diff_editor dialog file_dialog navigation explorer hierarchy_model debug notebook update scm
 main_thread_commands main_thread_github main_thread_errors main_thread_message main_thread_output
+extension_enablement extensions_model extension_recommendations no_extensions main_thread
+user_keybindings user_data_profile encoding_guess diagnostics cli_process
 keybinding_editing keybindings_editor local_history main_thread_progress merge_editor
 multi_diff_editor metered_connection output ps references_model search_editor search_model
 semantic_tokens default_document_colors ghost_text settings_editor smart_snippet_inserter
@@ -65,9 +67,7 @@ lines = w.read_text().splitlines(keepends=True)
 out = []
 for line in lines:
     m = re.match(r'\s*(pub(?:\(crate\)|\(super\))? )?mod ([a-z_0-9]+);\s*$', line)
-    cut = m and any(key in m.group(2) for key in (
-        'terminal', 'webview', 'extension', 'trusted_publishers', 'manage_stores', 'workspace_trust_view',
-    ))
+    cut = m and any(key in m.group(2) for key in ('terminal', 'webview'))
     if cut and not (out and 'not(target_family' in out[-1]):
         out.append('#[cfg(not(target_family = "wasm"))]\n')
     out.append(line)
