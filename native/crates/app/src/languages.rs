@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-// A browser has no extension host, so there is nothing to scan: the wasm build gets the same shape
-// from `no_extensions`, always empty (`web/plan.md`).
+// A browser has no extension host, so there is nothing to scan and nothing installed: the wasm build gets the same
+// shape from `no_extensions`, and the built-in extensions from the module itself (`web/`, N5).
 #[cfg(not(target_family = "wasm"))]
 use exthost::scan::ScannedExtension;
 #[cfg(target_family = "wasm")]
@@ -19,6 +19,10 @@ use crate::editor::auto_indent::LanguageRules;
 use crate::editor::folding::FoldingMarkers;
 use crate::theme::strip_jsonc;
 
+// A page has neither a scanner to find the built-in extensions with nor a folder to read a grammar out of, so both
+// arrive compiled into the module (`web/plan.md`, N5).
+#[cfg(target_family = "wasm")]
+mod web;
 
 // VS Code's own tree-sitter grammars load through wasmtime, and a browser runs wasm itself, so the
 // grammar registry is desktop-only and `tokenization` never asks it for one on wasm.
@@ -73,9 +77,35 @@ pub struct Languages {
     api_configurations: Vec<(u64, String, Value)>,
 }
 
+/// The text of a file a built-in extension contributes: its own folder on a desktop, the compiled-in list in a browser
+/// (`web/`), which has no folder to read one from. `None` for a file that is not there, which `register` reads as an
+/// empty configuration - `languageConfigurationRegistry.ts`'s answer to a missing file too.
+fn contributed_text(path: &Path) -> Option<String> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        std::fs::read_to_string(path).ok()
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        web::file(path).map(str::to_owned)
+    }
+}
+
 impl Languages {
     pub fn new(extensions: &[ScannedExtension]) -> Self {
         let mut languages = Languages { associations: Vec::new(), ids: Vec::new(), names: HashMap::new(), lowercase_names: HashMap::new(), off_side: HashMap::new(), folding_markers: HashMap::new(), block_comments: HashMap::new(), line_comments: HashMap::new(), first_lines: Vec::new(), grammars: textmate::Registry::default(), brackets: HashMap::new(), rules: HashMap::new(), file_configurations: HashMap::new(), api_configurations: Vec::new() };
+        // A browser has no scanner, so the built-in extensions are the ones the build compiled in, and they come first:
+        // a scan finds them before anything the user installed, and the order settles which contribution of a language
+        // or a scope wins (`_mergeLanguage`). The slice a page's boot passes holds only the user's, which a page does
+        // not have - and which would still lose to these, as a user's extension does on the desktop.
+        #[cfg(target_family = "wasm")]
+        let extensions: Vec<ScannedExtension> = web::builtin_extensions().iter().chain(extensions).cloned().collect();
+        #[cfg(target_family = "wasm")]
+        let extensions: &[ScannedExtension] = &extensions;
+        // The grammars themselves: a page cannot read them off a disk, so this is where the registry is told where they
+        // are (`textmate::Registry::compile_in`, upstream's `loadGrammar` callback).
+        #[cfg(target_family = "wasm")]
+        languages.grammars.compile_in(web::file);
         languages.register(&serde_json::json!({ "id": PLAINTEXT, "extensions": [".txt"], "aliases": ["Plain Text", "text"] }), None);
         // languageConfigurationRegistry.ts registers plaintext's configuration itself.
         let pairs = ["{}", "[]", "()", "<>", "\"\"", "''", "``"].map(|pair| serde_json::json!({ "open": &pair[..1], "close": &pair[1..] }));
@@ -210,8 +240,7 @@ impl Languages {
             }
         }
         if let (Some(location), Some(configuration)) = (location, language["configuration"].as_str()) {
-            let config = std::fs::read_to_string(location.join(configuration))
-                .ok()
+            let config = contributed_text(&location.join(configuration))
                 .and_then(|text| serde_json::from_str::<Value>(&strip_jsonc(&text)).ok())
                 .unwrap_or_default();
             self.configure(id, &config);

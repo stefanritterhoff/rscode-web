@@ -1,5 +1,7 @@
 //! The NLS index: every `localize`/`localize2` call of src/vs with literal key and message, as
 //! `module\tkey\tmessage` lines (the message's escapes kept), for the display language (src/nls.rs).
+//! The built-in extensions' `contributes.languages` and `contributes.grammars` and the files they name, for the
+//! wasm build (`src/languages/web.rs`), which has no extension folder to read them from.
 //! The binary's own Info.plist, for a run outside RSCode.app (`cargo run`), and the Dock icons; on Windows the
 //! executable's icon and version resource.
 
@@ -29,6 +31,7 @@ fn main() {
         }
     }
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("nls_index.tsv"), index).unwrap();
+    emit_languages(&vscode);
     match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
         "macos" => {
             embed_info_plist();
@@ -37,6 +40,93 @@ fn main() {
         "windows" => embed_windows_resources(&vscode),
         _ => {}
     }
+}
+
+/// The built-in extensions' `contributes.languages` and `contributes.grammars`, and every file those name, for the
+/// wasm build: a page has no extension folder to scan and no file system to read a grammar from, so
+/// `src/languages/web.rs` gets both as data at compile time, the way `web/theme.rs` gets the color theme's files.
+///
+/// What it writes into `OUT_DIR`:
+///
+/// - `languages.json`, one entry per extension: its id, the folder it would have been scanned from
+///   (`/extensions/<name>`), and a `description` shaped like the manifest a scan hands `Languages::new`
+///   (`extensionsScannerService.ts` keeps the whole package.json; only `contributes` is read).
+/// - `languages_files.rs`, the file list: one `match` arm per grammar and language configuration, each an
+///   `include_str!` of the file in the VS Code tree. The keys are the paths `textmate`'s `Registry::register` and
+///   `Languages::register` compose at run time - the extension's location joined with the contribution's
+///   `path`/`configuration` - so a lookup needs no normalization on the other side.
+///
+/// The folders a built-in scan skips are skipped here too (`crates/exthost/src/scan.rs` `REMOVED_BUILTINS` and
+/// `TEST_BUILTINS`), and the folders are taken in name order, so the page registers the languages in the order a
+/// window does. Only the wasm build reads either file, so only it is generated: the desktop keeps its scan and pays
+/// nothing for this.
+fn emit_languages(vscode: &Path) {
+    if std::env::var("CARGO_CFG_TARGET_FAMILY").as_deref() != Ok("wasm") {
+        return;
+    }
+    // crates/exthost/src/scan.rs `REMOVED_BUILTINS` and `TEST_BUILTINS`: what a built-in scan leaves out.
+    const SKIPPED: [&str; 9] = ["copilot", "github-authentication", "microsoft-authentication", "prompt-basics", "tunnel-forwarding", "vscode-api-tests", "vscode-colorize-tests", "vscode-colorize-perf-tests", "vscode-test-resolver"];
+    let extensions = vscode.join("extensions");
+    println!("cargo::rerun-if-changed={}", extensions.display());
+    let Ok(entries) = std::fs::read_dir(&extensions) else {
+        panic!("VSCODE_SRC {}: no extensions folder to compile the languages in from", extensions.display());
+    };
+    let mut folders: Vec<std::path::PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.join("package.json").is_file()).collect();
+    folders.sort();
+    let mut contributions = Vec::new();
+    let mut files = Vec::new();
+    for folder in folders {
+        let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+        if SKIPPED.contains(&name.as_str()) {
+            continue;
+        }
+        println!("cargo::rerun-if-changed={}", folder.join("package.json").display());
+        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("package.json")).unwrap()).unwrap();
+        let contributes = &manifest["contributes"];
+        let (languages, grammars) = (contributes["languages"].as_array(), contributes["grammars"].as_array());
+        if languages.is_none() && grammars.is_none() {
+            continue;
+        }
+        // `extensionsScannerService.ts` names an extension `publisher.name`, and `Languages::new` reports a rejected
+        // contribution under that id.
+        let publisher = manifest["publisher"].as_str().unwrap_or("undefined_publisher");
+        // The folder a page would have scanned it from, under the app root a browser opens (`main.rs`).
+        let location = format!("/extensions/{name}");
+        let mut described = serde_json::Map::new();
+        described.insert("languages".into(), contributes["languages"].clone());
+        described.insert("grammars".into(), contributes["grammars"].clone());
+        contributions.push(serde_json::json!({ "id": format!("{publisher}.{name}"), "location": location, "description": { "contributes": described } }));
+        // `contributes.languages[].configuration` and `contributes.grammars[].path`: the files the two registries read.
+        let mut relative: Vec<&str> = grammars.into_iter().flatten().filter_map(|grammar| grammar["path"].as_str()).collect();
+        relative.extend(languages.into_iter().flatten().filter_map(|language| language["configuration"].as_str()));
+        for path in relative {
+            // The key is the join `textmate::Registry::register` and `Languages::register` do, `./` and all, so the
+            // lookup is by the path those two hand over.
+            let key = format!("{location}/{path}");
+            let file = format!("{location}/{}", path.strip_prefix("./").unwrap_or(path));
+            files.push((key, file));
+        }
+    }
+    files.sort();
+    // One arm per file, not per contribution: several languages of an extension share one configuration file, and an
+    // injection grammar is often the file of the grammar it injects into.
+    files.dedup();
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("languages.json"), serde_json::to_string(&contributions).unwrap()).unwrap();
+    let mut list = String::from(
+        "// Generated by crates/app/build.rs from $VSCODE_SRC: the grammar and language configuration files the\n\
+         // built-in extensions contribute, by the key the two registries compose at run time. Do not edit.\n\
+         /// The text of a file a built-in extension contributes, `None` for one this build does not carry.\n\
+         pub(super) fn text(path: &str) -> Option<&'static str> {\n\
+         \x20   let text = match path {\n",
+    );
+    for (key, file) in &files {
+        list.push_str(&format!("        {key:?} => include_str!(concat!(env!(\"VSCODE_SRC\"), {file:?})),\n"));
+    }
+    list.push_str(&format!(
+        "        _ => return None,\n    }};\n    Some(text)\n}}\n"
+    ));
+    std::fs::write(out.join("languages_files.rs"), list).unwrap();
 }
 
 /// The executable's icon and version resource (resources/win32/code.ico and the VERSIONINFO electron.rc fills):
