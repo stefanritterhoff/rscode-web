@@ -467,7 +467,7 @@ fn record_suggestions(cx: &mut TestAppContext, name: &str, providers: &[TestProv
             "Right" => run(&workbench, cx, "cursorRight"),
             "Escape" => run(&workbench, cx, "hideSuggestWidget"),
             "TurnOffReopenOnDelete" => {
-                workbench.update(cx, |workbench, _| workbench.update_setting("editor.suggest.reopenOnDelete", json!(false), cx));
+                workbench.update(cx, |workbench, cx| workbench.update_setting("editor.suggest.reopenOnDelete", json!(false), cx));
                 continue;
             }
             key => type_text(&workbench, cx, key),

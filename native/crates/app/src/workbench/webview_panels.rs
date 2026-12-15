@@ -509,7 +509,7 @@ impl Workbench {
             }
             "onmessage" if panel.is_release_notes() => {
                 let message = data["message"].as_str().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
-                self.handle_release_notes_message(&message);
+                self.handle_release_notes_message(&message, cx);
             }
             "onmessage" if panel.media.is_some() => {
                 let message = data["message"].as_str().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();

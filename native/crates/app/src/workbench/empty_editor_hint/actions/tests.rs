@@ -82,7 +82,7 @@ fn escape_hides_the_classic_hint_and_dismiss_hides_the_list(cx: &mut TestAppCont
     cx.run_until_parked();
     assert!(!visible(cx), "Escape hides the classic hint");
 
-    workbench.update(cx, |workbench, _| workbench.update_setting(ACTIONS_SETTING, json!(true), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting(ACTIONS_SETTING, json!(true), cx));
     run(&workbench, cx, "workbench.action.files.newUntitledFile");
     workbench.update_in(cx, |_, window, _| window.refresh());
     cx.run_until_parked();

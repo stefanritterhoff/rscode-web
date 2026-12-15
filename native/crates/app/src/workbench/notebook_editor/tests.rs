@@ -980,7 +980,7 @@ fn the_cell_execute_menu(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(menus(1, cx).0, Vec::<String>::new(), "no dropdown by default");
-    workbench.update(cx, |workbench, _| workbench.update_user_setting("notebook.consolidatedRunButton", json!(true), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_user_setting("notebook.consolidatedRunButton", json!(true), cx));
     let (execute, primary) = menus(1, cx);
     assert_eq!(execute, ["Execute Above Cells", "Execute Cell and Below"]);
     assert_eq!(primary, ["Split Cell"]);
@@ -1081,7 +1081,7 @@ fn a_click_on_a_wrapped_line_of_an_unfocused_cell_places_the_cursor_there(cx: &m
         { "cellKind": 2, "language": "python", "source": format!("{}\nb\nc", "x".repeat(400)), "outputs": [], "metadata": {} },
     ]);
     let (workbench, cx, _) = workbench_with_cells(cells, cx);
-    workbench.update(cx, |workbench, _| workbench.update_user_setting("editor.wordWrap", json!("on"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_user_setting("editor.wordWrap", json!("on"), cx));
     for _ in 0..2 {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();

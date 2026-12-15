@@ -319,7 +319,7 @@ mod tests {
         std::fs::write(&file, "one\ntwo\n").unwrap();
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None)));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        workbench.update(cx, |workbench, _| workbench.update_setting("security.promptForLocalFileProtocolHandling", json!(false), cx));
+        workbench.update(cx, |workbench, cx| workbench.update_setting("security.promptForLocalFileProtocolHandling", json!(false), cx));
         cx.cx.update(|cx| open_system_url(format!("{URL_PROTOCOL}://file{}:2:1", url_path(&file)), cx));
         cx.run_until_parked();
         let opened = workbench.read_with(cx, |workbench, _| workbench.editors.active().map(|editor| (editor.document().path.clone(), editor.selections[0].start().line)));
@@ -368,11 +368,11 @@ mod tests {
             cx.cx.update(|cx| open_system_urls(vec![Uri::file(&file.to_string_lossy()).to_string(false)], cx));
             cx.run_until_parked();
         };
-        workbench.update(cx, |workbench, _| workbench.update_setting("window.openFilesInNewWindow", json!("default"), cx));
+        workbench.update(cx, |workbench, cx| workbench.update_setting("window.openFilesInNewWindow", json!("default"), cx));
         open_from_finder(cx);
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 2, "a new window opens the file");
         assert!(workbench.read_with(cx, |workbench, _| workbench.editors.active().is_none()));
-        workbench.update(cx, |workbench, _| workbench.update_setting("window.openFilesInNewWindow", json!("off"), cx));
+        workbench.update(cx, |workbench, cx| workbench.update_setting("window.openFilesInNewWindow", json!("off"), cx));
         cx.cx.update(|cx| cx.windows().into_iter().find(|handle| handle.downcast::<Workbench>().is_some_and(|handle| handle.entity(cx).is_ok_and(|other| other != workbench))).unwrap().update(cx, |_, window, _| window.remove_window()).unwrap());
         open_from_finder(cx);
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 1);
@@ -414,7 +414,7 @@ mod tests {
         std::fs::write(&file, "one\ntwo\n").unwrap();
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None)));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        workbench.update(cx, |workbench, _| workbench.update_setting("security.promptForLocalFileProtocolHandling", json!(false), cx));
+        workbench.update(cx, |workbench, cx| workbench.update_setting("security.promptForLocalFileProtocolHandling", json!(false), cx));
         let url = format!("{URL_PROTOCOL}://file{}:2:1?windowId=_blank", url_path(&file));
         workbench.update_in(cx, |workbench, window, cx| workbench.open_protocol_url(&url, window, cx));
         cx.run_until_parked();
@@ -437,7 +437,7 @@ mod tests {
         std::fs::write(&file, "one\ntwo\n").unwrap();
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None)));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        workbench.update(cx, |workbench, _| workbench.update_setting("security.promptForLocalFileProtocolHandling", json!(false), cx));
+        workbench.update(cx, |workbench, cx| workbench.update_setting("security.promptForLocalFileProtocolHandling", json!(false), cx));
         let link = format!("{URL_PROTOCOL}://file{}:2:1", url_path(&file));
         workbench.update_in(cx, |workbench, window, cx| workbench.open_webview_link(&link, &json!(false), window, cx));
         cx.run_until_parked();

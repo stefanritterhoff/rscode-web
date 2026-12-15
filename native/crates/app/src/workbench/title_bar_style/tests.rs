@@ -70,7 +70,7 @@ fn a_title_bar_style_change_without_a_restart_keeps_the_window_controls(cx: &mut
         cx.run_until_parked();
     };
     render(cx);
-    workbench.update(cx, |workbench, _| workbench.update_setting("window.titleBarStyle", serde_json::json!("native"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("window.titleBarStyle", serde_json::json!("native"), cx));
     render(cx);
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.dialogs.len()), 1, "the change asks to restart");
     workbench.update(cx, |workbench, cx| workbench.close_custom_dialog(1, cx));
@@ -93,7 +93,7 @@ fn a_controls_style_change_applies_after_the_restart(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     render(cx);
-    workbench.update(cx, |workbench, _| workbench.update_setting("window.controlsStyle", serde_json::json!("custom"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("window.controlsStyle", serde_json::json!("custom"), cx));
     render(cx);
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.dialogs.len()), 1, "the change asks to restart");
     assert!(cx.debug_bounds("window-close").is_none(), "the controls stay hidden until the restart");

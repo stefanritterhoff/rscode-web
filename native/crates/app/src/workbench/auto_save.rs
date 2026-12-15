@@ -320,7 +320,7 @@ impl Workbench {
     }
 
     /// `toggleAutoSave`: `afterDelay` when off, else off.
-    pub(super) fn toggle_auto_save(&mut self) {
+    pub(super) fn toggle_auto_save(&mut self, cx: &mut Context<Self>) {
         let on = matches!(self.setting("files.autoSave").as_str(), Some("afterDelay" | "onFocusChange" | "onWindowChange"));
         self.update_setting("files.autoSave", json!(if on { "off" } else { "afterDelay" }), cx);
     }

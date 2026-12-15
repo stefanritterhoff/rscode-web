@@ -1667,7 +1667,7 @@ async fn confirm_or_stop_asking(workbench: &WeakEntity<Workbench>, cx: &mut Asyn
         Err(_) => return false,
     };
     if checked {
-        let _ = workbench.update(cx, |workbench, _| workbench.update_setting(setting, json!(false), cx));
+        let _ = workbench.update(cx, |workbench, cx| workbench.update_setting(setting, json!(false), cx));
     }
     true
 }

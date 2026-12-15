@@ -272,7 +272,7 @@ async fn confirm_before_close(workbench: &WeakEntity<Workbench>, keyboard: bool,
     let Ok(Some(answer)) = asked else { return true };
     let Ok((button, checked)) = answer.await else { return false };
     if button == 0 && checked {
-        let _ = workbench.update(cx, |workbench, _| workbench.update_setting("window.confirmBeforeClose", json!("never"), cx));
+        let _ = workbench.update(cx, |workbench, cx| workbench.update_setting("window.confirmBeforeClose", json!("never"), cx));
     }
     button == 0
 }

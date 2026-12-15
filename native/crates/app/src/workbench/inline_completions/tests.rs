@@ -626,7 +626,7 @@ fn a_suppressing_inline_suggestion_keeps_the_widget_closed(cx: &mut TestAppConte
 #[gpui::test]
 fn a_disabled_feature_does_not_ask_while_typing(cx: &mut TestAppContext) {
     let (workbench, cx, receiver) = open_with_provider(cx, "inline-disabled", "");
-    workbench.update(cx, |workbench, _| workbench.update_setting("editor.inlineSuggest.enabled", json!(false), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("editor.inlineSuggest.enabled", json!(false), cx));
     type_text(&workbench, cx, "foo");
     assert!(provide(&receiver, json!([{ "insertText": "foobar", "idx": 0 }]), cx).is_empty());
     assert_eq!(view(&workbench, cx), "foo");
@@ -795,7 +795,7 @@ fn an_item_for_another_line_is_not_reused(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_always_shown_toolbar_sits_above_the_ghost_text(cx: &mut TestAppContext) {
     let (workbench, cx, receiver) = open_with_provider(cx, "inline-hints-always", "x\nfoo");
-    workbench.update(cx, |workbench, _| workbench.update_setting("editor.inlineSuggest.showToolbar", json!("always"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("editor.inlineSuggest.showToolbar", json!("always"), cx));
     type_text(&workbench, cx, "b");
     let items = json!([{ "insertText": "foobar", "range": range(2, 1, 2, 5), "idx": 0 }]);
     assert_eq!(asked(&provide(&receiver, items.clone(), cx)), [(2, 5, 0)]);

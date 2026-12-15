@@ -153,7 +153,7 @@ fn the_window_saves_the_active_layout_as_it_closes_but_not_while_named_layouts_a
     let created = stored(&window, &debug, "sideBar");
     window.workbench.update(cx, |workbench, cx| workbench.set_part_hidden(Part::SideBar, true, cx));
     let hidden = part_json(&parts(&window, cx), Part::SideBar);
-    let set_enabled = |enabled: bool, cx: &mut VisualTestContext| window.workbench.update(cx, |workbench, _| workbench.update_setting(ENABLED_SETTING, json!(enabled), cx));
+    let set_enabled = |enabled: bool, cx: &mut VisualTestContext| window.workbench.update(cx, |workbench, cx| workbench.update_setting(ENABLED_SETTING, json!(enabled), cx));
     let shutdown = |cx: &mut VisualTestContext| {
         window.workbench.update(cx, |workbench, _| workbench.save_named_layout_on_shutdown());
         stored(&window, &debug, "sideBar")
@@ -193,7 +193,7 @@ fn while_named_layouts_are_disabled_the_window_does_not_create_save_switch_renam
     set_parts(&window, false, Position::Left, cx);
     let shown = parts(&window, cx);
 
-    window.workbench.update(cx, |workbench, _| workbench.update_setting(ENABLED_SETTING, json!(false), cx));
+    window.workbench.update(cx, |workbench, cx| workbench.update_setting(ENABLED_SETTING, json!(false), cx));
     let results = window.workbench.update_in(cx, |workbench, window, cx| {
         let created = workbench.create_named_layout("Other", window, cx);
         (created, workbench.save_named_layout(), workbench.switch_named_layout("default", window, cx), workbench.rename_named_layout(&debug, "Renamed"), workbench.delete_named_layout(&debug, window, cx))

@@ -34,7 +34,7 @@ impl Workbench {
             });
         }
         self.commands.register("workbench.action.toggleAutoSave", |workbench, _, _, cx| {
-            workbench.toggle_auto_save();
+            workbench.toggle_auto_save(cx);
             cx.notify();
             Outcome::done()
         });

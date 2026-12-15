@@ -120,9 +120,9 @@ fn resize_column_sets_the_picked_column_to_a_percentage_of_the_table(cx: &mut Te
 fn reduced_motion_shows_the_column_borders_without_hover(cx: &mut TestAppContext) {
     let (workbench, cx, _) = keybindings_editor_window(cx, "reduce-motion", "");
     let border_alpha = |cx: &mut VisualTestContext| workbench.update_in(cx, |workbench, window, _| workbench.table_columns_border(window).a);
-    workbench.update(cx, |workbench, _| workbench.update_setting("workbench.reduceMotion", json!("off"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("workbench.reduceMotion", json!("off"), cx));
     assert_eq!(border_alpha(cx), 0.);
-    workbench.update(cx, |workbench, _| workbench.update_setting("workbench.reduceMotion", json!("on"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("workbench.reduceMotion", json!("on"), cx));
     assert!(border_alpha(cx) > 0.);
 }
 
@@ -272,7 +272,7 @@ fn the_modal_blocks_the_command_palette_key_but_not_the_command(cx: &mut TestApp
 #[gpui::test]
 fn with_use_modal_off_the_command_palette_key_runs(cx: &mut TestAppContext) {
     let (workbench, cx, _) = keybindings_editor_window(cx, "palette-modal-off", "");
-    workbench.update(cx, |workbench, _| workbench.update_user_setting("workbench.editor.useModal", serde_json::json!("off"), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_user_setting("workbench.editor.useModal", serde_json::json!("off"), cx));
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-k secondary-s"));
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-shift-p"));
     assert!(workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().is_some()));

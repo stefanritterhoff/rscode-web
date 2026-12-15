@@ -74,7 +74,7 @@ fn the_wheel_and_the_scroll_commands_move_the_explorer(cx: &mut TestAppContext) 
     assert_eq!(scroll_top(&workbench, cx), 60.);
     wheel(&workbench, -1., Modifiers::alt(), cx);
     assert_eq!(scroll_top(&workbench, cx), 310.);
-    workbench.update(cx, |workbench, _| workbench.update_setting("workbench.list.mouseWheelScrollSensitivity", json!(2), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("workbench.list.mouseWheelScrollSensitivity", json!(2), cx));
     wheel(&workbench, 1., Modifiers::none(), cx);
     assert_eq!(scroll_top(&workbench, cx), 210.);
     run(&workbench, "list.scrollUp", cx);

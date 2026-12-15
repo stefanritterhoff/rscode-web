@@ -590,7 +590,7 @@ fn the_scrollbar_menu_writes_the_minimap_settings(cx: &mut TestAppContext) {
     workbench.update_in(cx, |workbench, window, cx| workbench.execute_command(&id, vec![], window, cx));
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.setting("editor.minimap.size")), json!("fill"));
 
-    workbench.update(cx, |workbench, _| workbench.update_setting("editor.minimap.enabled", json!(false), cx));
+    workbench.update(cx, |workbench, cx| workbench.update_setting("editor.minimap.enabled", json!(false), cx));
     workbench.update_in(cx, |workbench, window, cx| workbench.show_scrollbar_context_menu(pointer, window, cx));
     assert_eq!(menu_titles(&workbench, cx), ["Minimap", "---", "(Render Characters)", "(Vertical size)", "(Slider)", "(Side)"]);
     assert_eq!(checked(cx), ["Render Characters"], "disabled, still checked as upstream");

@@ -304,7 +304,7 @@ async fn confirm_comment_thread_collapse(workbench: &gpui::WeakEntity<Workbench>
         Err(_) => return false,
     };
     if checked {
-        let _ = workbench.update(cx, |workbench, _| workbench.update_setting("comments.thread.confirmOnCollapse", json!("never"), cx));
+        let _ = workbench.update(cx, |workbench, cx| workbench.update_setting("comments.thread.confirmOnCollapse", json!("never"), cx));
     }
     true
 }
