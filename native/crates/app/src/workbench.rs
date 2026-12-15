@@ -845,6 +845,14 @@ impl Workbench {
         // The OS the workbench follows, before anything asks: the platform's answer in a page, a no-op on a host,
         // where it is compiled in (`keybindings::os`, `web/plan.md` N10).
         crate::keybindings::init_os(cx.platform_info());
+        // The folder's settings, read before anything reads a setting: a page's `std::fs` reads nothing, so the
+        // workbench reads `.vscode/settings.json` and the user's own `settings.json` through `files::fs` here, and the
+        // first frame draws the minimap, the sticky scroll and the font the folder asked for
+        // (`configuration::load_page_settings`).
+        #[cfg(target_family = "wasm")]
+        if let Some(workspace) = &workspace {
+            configuration::load_page_settings(&settings, workspace);
+        }
         let accessibility = accessibility::AccessibilityState::new(&app_root, cx);
         let mut workbench = Workbench {
             theme,

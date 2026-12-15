@@ -24,6 +24,43 @@ pub(super) struct SettingsWatcher {
     next_watch: u64,
 }
 
+/// The user's own `settings.json` in a page: it has no profile folder - `/rscode` has nothing behind it - so the file
+/// is the one at the root of the folder the page opened (`files::browser::root()`, the shape
+/// `keybindings::user_keybindings_file` gives `keybindings.json`), and a page with no folder keeps the path it was
+/// handed. Upstream names the file's folder after `environmentService.userRoamingDataHome`
+/// (workbench/services/configuration/common/configuration.ts, `UserSettings`), which a page has no home for.
+#[cfg(target_family = "wasm")]
+pub(crate) fn user_settings_file(path: PathBuf) -> PathBuf {
+    match files::browser::root() {
+        Some(root) => root.join("settings.json"),
+        None => path,
+    }
+}
+
+/// A settings layer's read through this port's own `std::fs` (`files::fs`): the standard library on a host and the
+/// folder the page published in a browser. It is the read the explorer walks a folder with and the text file service
+/// opens a document with, so a page has one read path and not a second one (`crates/files/src/fs.rs`).
+#[cfg(target_family = "wasm")]
+pub(crate) fn read_settings_file(path: &std::path::Path) -> Option<String> {
+    files::fs::read(path).ok().and_then(|bytes| String::from_utf8(bytes).ok())
+}
+
+/// A page's settings layers, read before the first frame. `std::fs` answers `Unsupported` on
+/// `wasm32-unknown-unknown`, so the `Settings::load` of `main.rs` reads no file at all and the folder's
+/// `.vscode/settings.json` was never asked for: the minimap, sticky scroll and `editor.fontSize` were the registry's
+/// defaults whatever the folder said. Both files - the folder's, each of `config::service::FOLDER_CONFIG_DIRS`, and the
+/// user's own at the folder's root (`user_settings_file`) - are read through `files::fs`, and
+/// `config::service::Settings::load_page` applies them in place, so the first frame draws the folder's editor.
+///
+/// A host needs none of it: its `Settings` was loaded from the same files with the same `std::fs` in `main.rs`, and
+/// its folders of another scheme keep the layers their providers read (`read_provider_folder_settings`).
+#[cfg(target_family = "wasm")]
+pub(super) fn load_page_settings(settings: &std::sync::Arc<std::sync::Mutex<config::service::Settings>>, workspace: &config::workspace::Workspace) {
+    let mut settings = settings.lock().unwrap();
+    let user_files = config::service::UserFiles { settings: user_settings_file(settings.user_files().settings.clone()), ..settings.user_files().clone() };
+    drop(settings.load_page(workspace.clone(), user_files, read_settings_file));
+}
+
 impl Workbench {
     /// `FileUserDataProvider.watch` and the workspace watcher of configuration.ts: the folders of the settings, tasks,
     /// launch and mcp files are watched and a change reloads the files that changed. Started from main.rs only: the
