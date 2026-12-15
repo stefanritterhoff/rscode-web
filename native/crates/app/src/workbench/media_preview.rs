@@ -461,7 +461,7 @@ fn webm_type_message(info: Option<codecs::MediaInfo>) -> Value {
 
 /// mediaPlayerEditorInput.ts `_canOpenExternally`: only files with a media extension, never ones the OS would run.
 fn can_open_externally(resource: &files::Resource) -> bool {
-    let mime_type = crate::webview::mime_type(Path::new(&resource.path));
+    let mime_type = crate::mime::mime_type(Path::new(&resource.path));
     resource.scheme == "file" && (mime_type.starts_with("audio/") || mime_type.starts_with("video/"))
 }
 

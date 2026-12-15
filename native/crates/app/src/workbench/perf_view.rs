@@ -53,6 +53,7 @@ impl Workbench {
     fn perf_markdown(&self) -> String {
         let mut md = String::new();
         heading(&mut md, "System Info");
+        #[cfg(not(target_family = "wasm"))]
         for line in system_info(&crate::diagnostics::machine(), super::accessibility::screen_reader_running(), self.workspace().is_none()) {
             md += &format!("* {line}\n");
         }

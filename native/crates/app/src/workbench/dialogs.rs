@@ -58,6 +58,13 @@ impl Workbench {
     }
 }
 
+/// `IOSProperties` in a page: the browser is the platform, so the type is `web`; the arch is the one this
+/// module was built for, and there is no kernel release to report.
+#[cfg(target_family = "wasm")]
+fn os_properties() -> (String, String, String) {
+    ("web".to_owned(), std::env::consts::ARCH.to_owned(), "browser".to_owned())
+}
+
 /// `IOSProperties` as Node's `os` gives them: type, arch and release.
 #[cfg(windows)]
 fn os_properties() -> (String, String, String) {

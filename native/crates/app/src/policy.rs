@@ -41,6 +41,9 @@ pub fn read_native_policies(registry: &Registry, application: &str) -> PolicyVal
         let value = macos::read_preference(application, &name, kind);
         #[cfg(target_os = "windows")]
         let value = windows::read_policy(&name, kind);
+        // A page has no registry, no defaults domain and no `/etc` policy file: nothing sets a policy.
+        #[cfg(target_family = "wasm")]
+        let value: Option<serde_json::Value> = None;
         if let Some(value) = value {
             values.insert(name, value);
         }

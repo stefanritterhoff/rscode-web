@@ -553,7 +553,7 @@ fn file_transfer_items(paths: &[PathBuf]) -> (Vec<Value>, Vec<(String, PathBuf)>
         let id = format!("file-{index}");
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         // A `File` of an unknown type has the empty type.
-        let mime = match crate::webview::mime_type(path) {
+        let mime = match crate::mime::mime_type(path) {
             "application/unknown" => "",
             mime => mime,
         };

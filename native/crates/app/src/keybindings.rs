@@ -1035,12 +1035,11 @@ pub(crate) fn command_enablements(extensions: &[ScannedExtension]) -> HashMap<&s
 }
 
 /// The user's keybindings.json (`KeybindingIO.readUserKeybindingItem`); a missing or broken file adds nothing.
-// Reads a file, so it waits for the host seam (`web/port-plan.md`, stage S5): the web build
-// gets its user keybindings from the seam once `crates/host` exists.
-#[cfg(not(target_family = "wasm"))]
+/// Reads `keybindings.json`. In a page `std::fs` reads nothing (`web/port-plan.md`, stage S5: the reader
+/// waits for the host seam), so there are no user keybindings until the seam lands.
 pub fn user_keybindings(path: &Path) -> Vec<Item> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
-    let Ok(Value::Array(rules)) = serde_json::from_str::<Value>(&crate::theme::strip_jsonc(&text)) else {
+    let Ok(Value::Array(rules)) = serde_json::from_str::<Value>(&color_theme::strip_jsonc(&text)) else {
         eprintln!("keybindings: {} is not a JSON array", path.display());
         return Vec::new();
     };

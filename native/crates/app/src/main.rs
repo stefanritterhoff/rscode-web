@@ -117,6 +117,7 @@ mod main_thread_quick_open;
 #[cfg(not(target_family = "wasm"))]
 mod main_thread_status_bar;
 mod markdown;
+mod mime;
 mod markers;
 mod markers_filter;
 #[cfg(not(target_family = "wasm"))]
@@ -890,7 +891,6 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
 }
 
 /// package.json `version`, with `-<quality>` on a build that is not stable (`insider`), as gulpfile.vscode.ts writes it.
-#[cfg(not(target_family = "wasm"))]
 static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| version_for_quality(product::quality()));
 
 fn version_for_quality(quality: Option<&str>) -> String {
