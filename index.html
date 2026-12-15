@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0" />
-        <title>rscode web</title>
+        <title>rscode - web port</title>
         <style>
             html,
             body {
@@ -16,91 +16,114 @@
             canvas {
                 display: block;
             }
-            /* The start screen is an overlay, so the canvas keeps the whole viewport and a
-               probe's click coordinates do not move depending on whether it is shown. It is
-               removed from the document before the spike boots. */
-            #boot {
+            #error {
                 position: fixed;
                 inset: 0;
-                z-index: 10;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: 10px;
+                z-index: 20;
+                margin: 0;
+                padding: 16px;
+                overflow: auto;
+                white-space: pre-wrap;
                 background: #1e1e1e;
+                color: #f48771;
+                font: 12px/1.5 ui-monospace, monospace;
             }
-            #boot[hidden] {
+            /* Once the workbench is drawing, a log line must not take the screen: the same text becomes a strip
+               along the bottom, where it is still loud and still scrollable. */
+            #error[data-running="true"] {
+                inset: auto 0 0 0;
+                max-height: 40vh;
+                border-top: 1px solid #3c3c3c;
+            }
+            #error[hidden] {
                 display: none;
             }
-            #boot h1 {
-                margin: 0 0 6px;
-                font-size: 13px;
-                font-weight: 500;
-                letter-spacing: 0.04em;
-                color: #858585;
-                text-transform: uppercase;
-            }
-            #boot button {
-                min-width: 280px;
-                padding: 8px 14px;
-                font: inherit;
-                color: #d4d4d4;
-                background: #2d2d2d;
-                border: 1px solid #454545;
+            /* The only control the workbench does not draw: a folder has to come from a click's gesture, and
+               the workbench's own "Open Folder" is a native dialog a page has no access to. */
+            #open-folder {
+                position: fixed;
+                top: 8px;
+                right: 8px;
+                z-index: 10;
+                padding: 4px 10px;
+                border: 1px solid #3c3c3c;
+                border-radius: 4px;
+                background: #252526;
+                color: #cccccc;
+                font: 12px/1.5 system-ui, sans-serif;
                 cursor: pointer;
             }
-            #boot button:hover {
+            #open-folder:hover {
                 background: #37373d;
             }
-            #boot button:first-of-type {
-                border-color: #007acc;
-            }
-            #boot button[hidden] {
+            #open-folder[hidden] {
                 display: none;
-            }
-            #note {
-                max-width: 420px;
-                margin: 6px 0 0;
-                text-align: center;
-                color: #858585;
             }
         </style>
     </head>
     <body>
-        <div id="boot" hidden>
-            <h1>RSCode web — P0 spike</h1>
-            <button id="pick" hidden>Open Folder…</button>
-            <button id="store" hidden>Use Browser Storage</button>
-            <p id="note"></p>
-        </div>
+        <pre id="error" hidden></pre>
+        <button id="open-folder" hidden>Open Folder…</button>
         <script type="module">
-            // Two exports of the spike itself, not of `init()`: the drop seam (`drop.rs`) is
-            // named exports of the wasm-bindgen module, so they can be imported before the
-            // module is initialised and called once it is.
-            import init, { rscodeDragOver, rscodeOpenDropped } from "./rscode-web-feasibility.js";
+            // A panic or a failed instantiation must not look like a blank page: the panic hook puts
+            // the message in the console, and this puts it on screen too.
+            const error = document.getElementById("error");
+            // Whether the workbench has drawn. Until it has, a failure takes the whole page, because a blank canvas
+            // is the one thing the message has to beat; after it has, the message is a strip and the frame stays.
+            let running = false;
+            // A log line per frame used to paint the screen and grow this element without bound, so both the
+            // screen and the memory are capped: the console keeps every message.
+            const LIMIT = 64 * 1024;
+            let dropped = 0;
+            const fail = (what, detail) => {
+                error.hidden = false;
+                error.dataset.running = running ? "true" : "false";
+                const text = `${what}\n${detail ?? ""}\n\n`;
+                if (error.textContent.length + text.length > LIMIT) {
+                    dropped += 1;
+                    return;
+                }
+                error.textContent += dropped > 0 ? `(${dropped} earlier messages are in the console)\n\n${text}` : text;
+                dropped = 0;
+            };
+            window.addEventListener("error", (event) => fail(event.message, event.error?.stack));
+            window.addEventListener("unhandledrejection", (event) =>
+                fail("unhandled rejection", event.reason?.stack ?? String(event.reason)),
+            );
+            // A Rust panic in wasm traps and aborts, which fires no `error` event: the only trace is
+            // what `console_error_panic_hook` writes to the console. Mirroring console.error onto the
+            // page is what turns "blank canvas" into a message someone can act on.
+            const consoleError = console.error.bind(console);
+            console.error = (...args) => {
+                consoleError(...args);
+                fail("console.error", args.map((arg) => String(arg)).join(" "));
+            };
 
-            // File access for the spike. Everything asynchronous happens here, before init():
-            // the page opens a folder, reads every file in it, and publishes the result as
-            // globalThis.__rscodeFs. Rust reads that snapshot as strings and hands edits back
-            // through __rscodeFs.write, so no Rust code ever holds a future. The handles and
-            // the promises stay on this side of the boundary.
+            // The page's file system, which Rust holds a cache of (`files::browser`).
             //
-            // A folder comes from showDirectoryPicker() where the browser has it (Chromium and
-            // Edge: a real directory on disk, remembered across reloads in IndexedDB) and from
-            // navigator.storage.getDirectory() everywhere else (the origin private file system,
-            // which is what a headless browser has).
+            // A browser hands a page a *handle*, never a path, and every call on one is a promise, while
+            // `files::FileSystem` is synchronous. So the page owns the asynchronous half: it opens one folder -
+            // the one picked earlier, still granting readwrite, or else the origin private file system -
+            // walks it once here, and publishes the tree as JSON on `globalThis.rscode.fs` before it loads the
+            // module, and writes, creates folders and deletes through the handles it kept. Rust reads the tree
+            // once and answers every file system call from memory.
+            //
+            // Two limits are the browser's and are reported as they are rather than worked around: a file is
+            // published as *text* (it is read once, as a UTF-8 string) and not at all if it is not UTF-8 or is
+            // over `MAX_TEXT`, and a write is queued here and returns immediately, because a save in the
+            // workbench cannot await a promise.
 
-            // The database name is deliberately the one this page opened under its old crate name:
-            // it names handles a browser has already stored, so renaming it would drop the folder
-            // a visitor had picked. Code names follow the repository; stored data keeps its own.
+            const MAX_TEXT = 1 << 20;
+            const TEXT = new TextDecoder("utf-8", { fatal: true });
+
+            // The database name is the spike's, so a folder picked in the feasibility page is still the folder
+            // this page opens: it names handles a browser has already stored.
             const DATABASE = "rscode-web-p0:handles";
             const STORE = "folders";
             const HANDLE = "folder";
 
-            function byName(left, right) {
-                return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
-            }
+            const open = { root: null, source: "none", path: "/", entries: [] };
+            const pending = new Map();
 
             function database() {
                 return new Promise((resolve, reject) => {
@@ -119,8 +142,8 @@
                         request.onsuccess = () => resolve(request.result ?? null);
                         request.onerror = () => reject(request.error);
                     });
-                } catch (error) {
-                    console.warn("rscode: could not read the remembered folder", error);
+                } catch (thrown) {
+                    console.warn("rscode: could not read the remembered folder", thrown);
                     return null;
                 }
             }
@@ -129,21 +152,18 @@
                 try {
                     const db = await database();
                     await new Promise((resolve, reject) => {
-                        const request = db
-                            .transaction(STORE, "readwrite")
-                            .objectStore(STORE)
-                            .put(handle, HANDLE);
+                        const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(handle, HANDLE);
                         request.onsuccess = () => resolve();
                         request.onerror = () => reject(request.error);
                     });
-                } catch (error) {
-                    console.warn("rscode: could not remember the folder", error);
+                } catch (thrown) {
+                    console.warn("rscode: could not remember the folder", thrown);
                 }
             }
 
-            // A reload keeps the remembered handle and the permission that came with it when
-            // the origin still has it; requestPermission needs a user gesture, so a page with
-            // none asks through the start screen instead of failing.
+            // A reload keeps the stored handle and the permission that came with it while the origin still has
+            // it; `requestPermission` needs a gesture, so a page with none opens the origin private file system
+            // instead of failing.
             async function allowed(handle) {
                 const options = { mode: "readwrite" };
                 try {
@@ -151,281 +171,220 @@
                         return true;
                     }
                     return (await handle.requestPermission(options)) === "granted";
-                } catch (error) {
-                    console.warn("rscode: folder permission check failed", error);
+                } catch (thrown) {
+                    console.warn("rscode: the remembered folder's permission check failed", thrown);
                     return false;
                 }
             }
 
-            // Reads every file in the folder up front: the spike opens a handful of source
-            // files, so one pass at boot keeps the boundary synchronous and a click on the
-            // explorer a memory read rather than a promise.
-            async function listing(dir) {
-                const entries = [];
-                for await (const handle of dir.values()) {
-                    if (handle.kind !== "file") {
-                        continue;
-                    }
-                    try {
-                        const file = await handle.getFile();
-                        entries.push({ name: handle.name, text: await file.text(), handle });
-                    } catch (error) {
-                        console.warn(`rscode: skipping ${handle.name}`, error);
-                    }
+            // One file, as the tree publishes it: its size always, its text when the browser can give one.
+            async function fileEntry(path, handle) {
+                const blob = await handle.getFile();
+                const entry = { path, kind: "file", size: blob.size };
+                if (blob.size > MAX_TEXT) {
+                    entry.reason = "large";
+                    return entry;
                 }
-                entries.sort(byName);
-                return entries;
+                try {
+                    entry.text = TEXT.decode(await blob.arrayBuffer());
+                } catch {
+                    entry.reason = "binary";
+                }
+                return entry;
             }
 
-            // showDirectoryPicker() runs on the click's own gesture, before the first await.
-            async function pick() {
-                const handle = await window.showDirectoryPicker({ id: "rscode-web", mode: "readwrite" });
-                await remember(handle);
+            // The whole folder, once, in path order: a folder first, then what it holds, so a directory and its
+            // children are adjacent and Rust's key range finds the children of a folder by its prefix.
+            async function walk(dir, prefix, entries) {
+                const children = [];
+                for await (const handle of dir.values()) {
+                    children.push(handle);
+                }
+                children.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+                for (const handle of children) {
+                    const path = prefix ? `${prefix}/${handle.name}` : handle.name;
+                    if (handle.kind === "directory") {
+                        entries.push({ path, kind: "directory" });
+                        await walk(handle, path, entries);
+                    } else {
+                        entries.push(await fileEntry(path, handle));
+                    }
+                }
+            }
+
+            // The folder handle a relative path names; `""` is the root.
+            async function folder(path, create) {
+                let handle = open.root;
+                for (const name of path.split("/").filter(Boolean)) {
+                    handle = await handle.getDirectoryHandle(name, { create });
+                }
                 return handle;
             }
 
-            // The start screen, shown only when the browser has a picker and nothing is
-            // remembered: without a click, showDirectoryPicker() has no user gesture.
-            function choose() {
-                const boot = document.getElementById("boot");
-                const pickButton = document.getElementById("pick");
-                const storeButton = document.getElementById("store");
-                const note = document.getElementById("note");
-                return new Promise((resolve) => {
-                    boot.hidden = false;
-                    pickButton.hidden = false;
-                    storeButton.hidden = false;
-                    note.textContent =
-                        "Read a folder through the File System Access API, or use the browser's own storage.";
-                    pickButton.onclick = async () => {
-                        try {
-                            const dir = await pick();
-                            resolve({ dir, kind: "folder" });
-                        } catch (error) {
-                            if (error.name === "AbortError") {
-                                note.textContent = "No folder chosen yet.";
-                            } else {
-                                console.error("rscode: opening a folder failed", error);
-                                note.textContent = `${error.name}: ${error.message}`;
-                            }
+            // One chain per path: two saves in a row must not open two writables on the same handle, which
+            // Chromium refuses.
+            function queue(path, job) {
+                const previous = pending.get(path) ?? Promise.resolve();
+                const run = previous.then(job, job);
+                const settled = run.catch(() => {});
+                pending.set(path, settled);
+                run
+                    .then(() => {
+                        if (pending.get(path) === settled) {
+                            pending.delete(path);
                         }
-                    };
-                    storeButton.onclick = async () => {
-                        try {
-                            resolve({ dir: await navigator.storage.getDirectory(), kind: "opfs" });
-                        } catch (error) {
-                            console.error("rscode: no browser storage", error);
-                            note.textContent = `${error.name}: ${error.message}`;
-                        }
-                    };
-                });
+                    })
+                    .catch((thrown) => {
+                        pending.delete(path);
+                        console.error(`rscode: ${path}`, thrown);
+                    });
             }
 
-            function attach(state) {
-                const pending = new Set();
-                const chains = new Map();
+            // Remembers a write in the tree, so a read after a save answers what the page wrote.
+            function wrote(path, text) {
+                const entry = open.entries.find((candidate) => candidate.path === path);
+                const written = { path, kind: "file", size: new TextEncoder().encode(text).length, text };
+                if (entry) {
+                    Object.assign(entry, written);
+                    delete entry.reason;
+                } else {
+                    open.entries.push(written);
+                    open.entries.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+                }
+            }
 
-                // Writes are asynchronous and fire-and-forget from Rust's side, so each name
-                // gets a chain: two Ctrl+S in a row must not open two writables on the same
-                // handle, which Chromium refuses. A caller that has to wait for the disk (the
-                // probe, a reload about to happen) awaits flush().
-                state.write = (name, text) => {
-                    const known = () => state.entries.find((entry) => entry.name === name);
-                    if (!known() && state.kind === "folder") {
-                        console.warn(
-                            `rscode: ${name} is not a file in ${state.folder}; the spike writes back the files it opened`,
-                        );
-                        return Promise.resolve(false);
+            // Remembers a folder or a deletion, with everything below it.
+            function made(path) {
+                if (!open.entries.some((candidate) => candidate.path === path)) {
+                    open.entries.push({ path, kind: "directory" });
+                    open.entries.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+                }
+            }
+
+            function removed(path) {
+                const below = (candidate) => candidate.path === path || candidate.path.startsWith(`${path}/`);
+                open.entries = open.entries.filter((candidate) => !below(candidate));
+            }
+
+            // The seam `files::browser` declares: four synchronous functions, and the promises stay here.
+            // `pick` answers `""` when no folder was opened, which is how Rust knows nothing is there.
+            const fs = {
+                pick() {
+                    if (!open.root) {
+                        return "";
                     }
-                    const write = async () => {
-                        const entry = known();
-                        const handle = entry
-                            ? entry.handle
-                            : state.dir
-                              ? await state.dir.getFileHandle(name, { create: true })
-                              : null;
-                        if (!handle) {
-                            // A drop of loose files in a browser without
-                            // `getAsFileSystemHandle()` has text but no handle to write through.
-                            console.warn(`rscode: ${name} has no handle to write through`);
-                            return false;
+                    return JSON.stringify({ root: open.path, source: open.source, entries: open.entries });
+                },
+                write(path, text) {
+                    if (!open.root) {
+                        return 0;
+                    }
+                    queue(path, async () => {
+                        const names = path.split("/").filter(Boolean);
+                        const name = names.pop();
+                        let dir = open.root;
+                        for (const segment of names) {
+                            dir = await dir.getDirectoryHandle(segment, { create: true });
                         }
+                        const handle = await dir.getFileHandle(name, { create: true });
                         const writable = await handle.createWritable();
                         await writable.write(text);
                         await writable.close();
-                        const current = known();
-                        if (current) {
-                            current.text = text;
-                        } else {
-                            state.entries.push({ name, text, handle });
-                            state.entries.sort(byName);
-                        }
-                        return true;
-                    };
-                    const job = (chains.get(name) ?? Promise.resolve()).then(write, write);
-                    chains.set(
-                        name,
-                        job.catch(() => {}),
-                    );
-                    pending.add(job);
-                    job.catch((error) => console.error(`rscode: writing ${name} failed`, error)).finally(
-                        () => pending.delete(job),
-                    );
-                    return job;
-                };
-
-                state.flush = () => Promise.allSettled([...pending]);
-                return state;
-            }
-
-            // A drop from the operating system. A browser never exposes a dropped file's path,
-            // which is why gpui_web cannot deliver GPUI's `ExternalPaths` (its `events.rs` says
-            // so), but `DataTransferItem.getAsFileSystemHandle()` hands over exactly the handle
-            // `showDirectoryPicker()` does. So a drop reuses the seam instead of adding one:
-            // the same `listing()`, the same `attach()`, and the same folder-open path.
-            //
-            // The call has to start inside the drop event, while its gesture is still live;
-            // the awaits after it do not need one.
-
-            async function droppedHandles(transfer) {
-                const handles = [];
-                for (const item of Array.from(transfer?.items ?? [])) {
-                    if (item.kind !== "file" || typeof item.getAsFileSystemHandle !== "function") {
-                        continue;
+                        wrote(path, text);
+                    });
+                    return 1;
+                },
+                mkdir(path) {
+                    if (!open.root) {
+                        return 0;
                     }
-                    try {
-                        const handle = await item.getAsFileSystemHandle();
-                        if (handle) {
-                            handles.push(handle);
-                        }
-                    } catch (error) {
-                        console.warn("rscode: a dropped item had no file system handle", error);
+                    queue(`folder:${path}`, async () => {
+                        await folder(path, true);
+                        made(path);
+                    });
+                    return 1;
+                },
+                remove(path) {
+                    if (!open.root) {
+                        return 0;
                     }
-                }
-                return handles;
-            }
+                    queue(`remove:${path}`, async () => {
+                        const names = path.split("/").filter(Boolean);
+                        const name = names.pop();
+                        const dir = await folder(names.join("/"), false);
+                        await dir.removeEntry(name, { recursive: true });
+                        removed(path);
+                    });
+                    return 1;
+                },
+            };
+            globalThis.rscode = { ...(globalThis.rscode ?? {}), fs };
 
-            // What a drop opens, as the state `attach()` wants: a directory the way the picker
-            // gives one, or the files of a drop with no directory among them. A browser without
-            // `getAsFileSystemHandle()` falls back to `dataTransfer.files`, whose text can be
-            // read but which cannot be written back.
-            async function droppedWorkspace(transfer) {
-                const handles = await droppedHandles(transfer);
-                const directory = handles.find((handle) => handle.kind === "directory");
-                if (directory) {
-                    // The permission asks for the drag's gesture, which is why this runs here and
-                    // not later: a folder that cannot be written is opened read-only by `listing`.
-                    await allowed(directory);
-                    await remember(directory);
-                    return {
-                        kind: "folder",
-                        folder: directory.name,
-                        dir: directory,
-                        entries: await listing(directory),
-                    };
-                }
-
-                const entries = [];
-                for (const handle of handles.filter((candidate) => candidate.kind === "file")) {
-                    try {
-                        entries.push({ name: handle.name, text: await (await handle.getFile()).text(), handle });
-                    } catch (error) {
-                        console.warn(`rscode: could not read the dropped ${handle.name}`, error);
-                    }
-                }
-                for (const file of Array.from(transfer?.files ?? [])) {
-                    if (entries.some((entry) => entry.name === file.name)) {
-                        continue;
-                    }
-                    // No handle: readable, not writable. The status bar says "dropped" either way.
-                    entries.push({ name: file.name, text: await file.text(), handle: null });
-                }
-                if (entries.length === 0) {
-                    return null;
-                }
-                entries.sort(byName);
-                return { kind: "files", folder: "dropped files", dir: null, entries };
-            }
-
-            // VS Code draws `editorGroup.dropBackground` over the editor group while a drag
-            // carrying files is over it, so the page tells the spike when one arrives and when
-            // it leaves; the spike paints the overlay from `drop_active` (`workbench.rs`).
-            function acceptDrops() {
-                let over = false;
-                const setOver = (value) => {
-                    if (value === over) {
-                        return;
-                    }
-                    over = value;
-                    rscodeDragOver(value);
-                };
-                const carriesFiles = (event) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
-
-                window.addEventListener("dragover", (event) => {
-                    if (!carriesFiles(event)) {
-                        return;
-                    }
-                    // A drop is only allowed on a target that cancels the dragover, and this is
-                    // also what stops the browser from opening the file as a page.
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "copy";
-                    setOver(true);
-                });
-                // A leaving pointer reports no related target; a move between two elements of the
-                // page reports one, and the drag is still over.
-                window.addEventListener("dragleave", (event) => {
-                    if (!event.relatedTarget) {
-                        setOver(false);
-                    }
-                });
-                window.addEventListener("dragend", () => over_(false));
-                window.addEventListener("drop", async (event) => {
-                    if (!carriesFiles(event)) {
-                        return;
-                    }
-                    event.preventDefault();
-                    setOver(false);
-                    const workspace = await droppedWorkspace(event.dataTransfer);
-                    if (!workspace) {
-                        return;
-                    }
-                    globalThis.__rscodeFs = attach(workspace);
-                    // The spike re-reads the seam and rebuilds the workbench around what it finds
-                    // (`drop.rs`), the state a folder picked at the start screen produces.
-                    rscodeOpenDropped();
-                });
-            }
-
-            async function boot() {
-                let dir = null;
-                let kind = "none";
-
-                if (typeof window.showDirectoryPicker === "function") {
+            // What the page opens without a gesture. `showDirectoryPicker()` needs one, so it cannot be the
+            // boot path: a picked folder is opened again from IndexedDB while its permission lasts, and
+            // everything else reads the origin private file system, which is also all a browser without a
+            // picker has. Picking a new folder is the button's job.
+            async function openFolder() {
+                const picker = typeof window.showDirectoryPicker === "function";
+                if (picker) {
                     const recalled = await remembered();
                     if (recalled && (await allowed(recalled))) {
-                        dir = recalled;
-                        kind = "folder";
-                    } else {
-                        ({ dir, kind } = await choose());
+                        return { root: recalled, source: "folder", path: `/${recalled.name}` };
                     }
-                } else if (window.isSecureContext && typeof navigator.storage?.getDirectory === "function") {
-                    dir = await navigator.storage.getDirectory();
-                    kind = "opfs";
                 }
-
-                const state = attach({
-                    kind,
-                    folder: dir ? (kind === "opfs" ? "browser storage" : dir.name) : "no folder",
-                    dir,
-                    entries: dir ? await listing(dir) : [],
-                });
-                globalThis.__rscodeFs = state;
-                document.getElementById("boot")?.remove();
-                await init();
-                acceptDrops();
+                if (window.isSecureContext && typeof navigator.storage?.getDirectory === "function") {
+                    return { root: await navigator.storage.getDirectory(), source: "opfs", path: "/opfs" };
+                }
+                return null;
             }
 
-            boot();
+            // The button, which is the gesture `showDirectoryPicker()` wants. The choice is remembered and the
+            // page reloads, because Rust reads the tree once: a live re-read would need the workbench to hand
+            // its file service a new provider, which is the app's next step and not the page's.
+            function offerPicker() {
+                const button = document.getElementById("open-folder");
+                if (typeof window.showDirectoryPicker !== "function") {
+                    return;
+                }
+                const showing = open.source === "folder" || open.entries.length > 0;
+                button.hidden = showing;
+                button.onclick = async () => {
+                    try {
+                        const handle = await window.showDirectoryPicker({ id: "rscode-web", mode: "readwrite" });
+                        await remember(handle);
+                        location.reload();
+                    } catch (thrown) {
+                        if (thrown?.name !== "AbortError") {
+                            console.error("rscode: opening a folder failed", thrown);
+                        }
+                    }
+                };
+            }
+
+            const chosen = await openFolder();
+            if (chosen) {
+                open.root = chosen.root;
+                open.source = chosen.source;
+                open.path = chosen.path;
+                try {
+                    await walk(chosen.root, "", open.entries);
+                } catch (thrown) {
+                    console.error(`rscode: reading ${open.path} failed`, thrown);
+                }
+            }
+            offerPicker();
+
+            try {
+                const { default: init } = await import("./rscode.js");
+                await init();
+                // `init()` returns once `main` has built the workbench and handed the window to the platform's
+                // frame loop, so two frames later the canvas has been painted and the overlay's job is done.
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                running = true;
+                error.dataset.running = "true";
+            } catch (thrown) {
+                fail("the wasm module did not load", thrown?.stack ?? String(thrown));
+            }
         </script>
     </body>
 </html>
