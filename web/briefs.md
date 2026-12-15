@@ -86,14 +86,13 @@ Report: the count, the modules gated, and the entry points hidden.
 
 ## What is left, and why it is a batch and not a cause
 
-The causes are answered - `onig` and `textmate` are at zero. What remains is the workbench and the core it shares references with, and these are the numbers, all from `sh web/tools/port-errors.sh` unless said otherwise:
+The causes are answered. `onig` and `textmate` are at zero, and two crates that were listed as impossible now build: **`exthost` and `storage` check for `wasm32-unknown-unknown`**, so `web/status.md` reads 11 of 13 crates and only `ghostty_vt` and `treesitter` fail, both out of scope for v1.
 
-- **34 of the 75 gated modules are already clean** when every gate is lifted: `theme`, `commands`, `output`, `explorer`, `snippets`, `suggest`, `undo_redo`, `semantic_tokens`, `brackets`, `dialog`, `diff_editor`, `merge_editor`, `navigation`, `symbol_icons` and the rest of that list in `web/port-plan.md`. They cannot be un-gated one at a time, because each imports another gated module.
-- **With `mod workbench;` in and its submodules as upstream, the crate is 848 errors, 799 of them inside `workbench/`** - all `cannot find module or crate`, none of them retained-mode problems. Closing the submodules instead does not help: the pieces outside the workbench reference them, which is 809 the other way.
-- **Opening the modules the shell needs takes that to 409**: `menus` alone is 150 of the 848, then `main_thread_quick_open` 39, `host_sync` 19, `file_icons`, `product_icons`, `recently_opened`, `policy`, `workspace_trust`, `update`, `webview`, `notebook`, `terminal`, `debug`, `storage`.
-- What is left of the 409 is five cut features the workbench names: `exthost` 170, `debug` 77, `terminal` 62, `notebook` 49, `storage` 29, plus `clipboard` 13, `webview` 15, `update` 10 and `ghostty_vt` 8. Each is gated out of the file that names it, not ported.
+What remains is a gate state, and there is a tool for it: **`sh web/tools/port-batch.sh`**. It opens the set the workbench shell needs - `workbench`, its core, and the modules both import - closes the five features v1 cuts, and reports what is left, grouped by file and by what is missing. It restores `main.rs` and `editor.rs` on the way out. `port-errors.sh` answers a different question ("how far is the whole crate", 244 errors) and counts files that are already out of the build, which is why the two numbers differ.
 
-So the next increment is one batch: open `menus` and the core, gate the five cut features out of `extension_management`, `extensions_view`, `debug_service`, `terminal_view`, `notebook_editor` and the entry points that open them, and walk 409 to zero. That is the commit after which the workbench draws.
+Today: **438 errors**, and they are one shape - references to the five cut features from files that stay. By what is missing: `debug` 77, `terminal` 62, `notebook` 55, `webview` 10, `update` 10, `ghostty_vt` 8, plus the extension host's own protocol (`exthost::session`, `exthost::main_thread_*`) where a gated app module still names it. By file, the top of the queue is `workbench/terminal_view.rs` 24, `workbench/debug_service.rs` 20, `workbench/editor_view.rs` 15, `host_sync.rs` 13, `workbench/notebook_editor.rs` 12.
+
+So a brief here owns one file and one cut feature: gate the references out of that file, run `sh web/tools/port-batch.sh`, and show the total falling. Nothing in this batch needs a feature written.
 
 ## The residue, by file
 

@@ -22,9 +22,13 @@ restore() {
 # PIPE is in the list because the failure mode is silent: piping this script into `head` kills it
 # with SIGPIPE, and a shell that dies on a signal it does not trap never runs its EXIT trap, so the
 # gates stay lifted. The body prints through `sed` rather than `head` for the same reason.
-trap restore EXIT INT TERM PIPE
+trap restore EXIT INT TERM
+# Ignoring PIPE rather than trapping it: a shell killed by SIGPIPE while writing to a closed
+# `head` never runs its EXIT trap, and the file stays lifted. Ignored, the write fails, `set -e`
+# ends the script, and the EXIT trap restores.
+trap '' PIPE
 
-[ "$1" = "--keep" ] && trap - EXIT INT TERM PIPE
+[ "$1" = "--keep" ] && trap - EXIT INT TERM
 filter=""
 [ "$1" = "--filter" ] && filter=$2
 
