@@ -101,7 +101,7 @@ impl Workbench {
             dialog.filters = vec![(WORKSPACE_FILTER.0.into(), vec![WORKSPACE_FILTER.1.into()])];
         }
         if !self.uses_simple_file_dialog() {
-            return file_dialog::show_open_dialog(dialog, cx);
+            return self.page_open_dialog(dialog, cx);
         }
         // The `*Simplified` picks: one resource, their own titles and workspace filter name.
         let title = match pick {
@@ -141,8 +141,51 @@ impl Workbench {
         }
         match self.uses_simple_file_dialog() {
             true => self.simple_file_dialog(dialog, false, cx),
-            false => file_dialog::show_open_dialog(dialog, cx),
+            false => self.page_open_dialog(dialog, cx),
         }
+    }
+
+    /// `showOpenDialog` where the platform's dialog is not this crate's: a page's is the browser's picker, and a
+    /// browser without the File System Access API gets upstream's unsupported-browser warning instead of a dialog
+    /// (`fileDialogService.ts`'s `showUnsupportedBrowserWarning('open')`), with no paths.
+    ///
+    /// On a host this is `file_dialog::show_open_dialog` and nothing else: the panels there are the crate's own.
+    fn page_open_dialog(&mut self, dialog: FileDialog, cx: &mut Context<Self>) -> oneshot::Receiver<Vec<PathBuf>> {
+        #[cfg(target_family = "wasm")]
+        if !file_dialog::open_dialogs_available() {
+            self.warn_unsupported_browser_file_access(cx);
+            let (_, none) = oneshot::channel();
+            return none;
+        }
+        file_dialog::show_open_dialog(dialog, cx)
+    }
+
+    /// `fileDialogService.ts` `showUnsupportedBrowserWarning('open')`: a browser with no File System Access API
+    /// cannot show a dialog, so the workbench says what is missing and where to read about it.
+    ///
+    /// Upstream's box has three buttons and two of them are not this dialog's: "Open Remote..." opens a remote
+    /// menu a page of this port does not have, and "Open Files..." reads a file through an `<input type="file">`,
+    /// which hands the page bytes with no handle to write back - a second feature, and the reason a page's dialog
+    /// is the picker. What is left is the sentence and the link (`web/decisions.md`).
+    #[cfg(target_family = "wasm")]
+    fn warn_unsupported_browser_file_access(&mut self, cx: &mut Context<Self>) {
+        // Worded for the two cases the answer covers: a browser without the API (Firefox, Safari) and a page whose
+        // shell predates this seam. Naming the browser alone would be a false statement in the second.
+        const MESSAGE: &str = "Opening a folder or a file from this computer is not possible in this page";
+        const DETAIL: &str = "This page cannot show the browser's file picker. It needs the File System Access API, which is how a page reads and writes a folder of yours - learn more about the browsers that provide it.";
+        let Some(window) = self.auxiliary_windows.main_window else { return };
+        cx.spawn(async move |_: gpui::WeakEntity<Self>, cx| {
+            let Ok(answer) = window.update(cx, |_, window, cx| {
+                crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, gpui::PromptLevel::Info, MESSAGE, Some(DETAIL), &["Learn More", "Cancel"], None, cx)
+            }) else {
+                return;
+            };
+            let Ok((button, _)) = answer.await else { return };
+            if button == 0 {
+                cx.update(|cx| cx.open_url("https://aka.ms/VSCodeWebLocalFileSystemAccess"));
+            }
+        })
+        .detach();
     }
 
     /// fileDialogService.ts `showSaveDialog`, at the default file path unless `dialog` names one.

@@ -424,6 +424,20 @@ impl Workbench {
         let _ = window;
     }
 
+    /// `windowCommands.ts` `SET_ROOT_FOLDER_COMMAND_ID`, for a page: the folder a dialog picked becomes this window's
+    /// workspace.
+    ///
+    /// Upstream's `setRootFolder` is `updateFolders(0, folderCount, [folder])`, which on a host needs a second window
+    /// or a relaunch (`relaunch_with`). A page has one window and no process, and the untitled-workspace file
+    /// `updateFolders` writes into the user data folder is a path a page cannot write, so the folder is entered the
+    /// way the page's boot enters it - `do_enter_workspace`, whose `Workspace::open(path)` is the same call
+    /// `main.rs`'s wasm arm makes - and the window that comes out is the window a reload onto that folder gives
+    /// (`web/decisions.md`).
+    #[cfg(target_family = "wasm")]
+    pub(super) fn set_root_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.do_enter_workspace(path, window, cx);
+    }
+
     /// DuplicateWorkspaceInNewWindowAction: an untitled workspace with this window's folders and its workspace
     /// settings (`copyWorkspaceSettings`) opens in a new window.
     #[cfg(not(target_family = "wasm"))]

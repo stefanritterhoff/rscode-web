@@ -1,6 +1,6 @@
 //! dialogMainService.ts `showOpenDialog` and `showSaveDialog`: Electron's macOS panels (`macos.rs`), the
-//! xdg-desktop-portal FileChooser on Linux (`linux.rs`), the Win32 common item dialogs on Windows (`windows.rs`); GPUI's
-//! path prompts in tests.
+//! xdg-desktop-portal FileChooser on Linux (`linux.rs`), the Win32 common item dialogs on Windows (`windows.rs`); the
+//! browser's own pickers in a page (`page_open_dialog`); GPUI's path prompts in tests.
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::cell::RefCell;
@@ -11,7 +11,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use futures::channel::oneshot;
-use gpui::{App, PathPromptOptions};
+use gpui::App;
+// The host dialogs hand GPUI its prompt options; in a page the picker is the page's.
+#[cfg(not(target_family = "wasm"))]
+use gpui::PathPromptOptions;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -36,6 +39,18 @@ pub struct FileDialog {
 }
 
 /// The picked paths, empty when cancelled or when the same dialog already shows for this window.
+///
+/// A page's dialog is the browser's picker (`fileDialogService.ts`'s `showOpenDialog`): its answer arrives from
+/// JavaScript, so the receiver - not the call - is where the paths come from, resolved by
+/// `files::browser::rscode_open_dialog`. `files`, `folders` and `multiple` are what the page decides the picker
+/// from, exactly as `canSelectFiles` and `canSelectMany` decide it upstream.
+#[cfg(target_family = "wasm")]
+pub fn show_open_dialog(dialog: FileDialog, _cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
+    page_open_dialog(dialog)
+}
+
+/// The picked paths, empty when cancelled or when the same dialog already shows for this window.
+#[cfg(not(target_family = "wasm"))]
 pub fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
     #[cfg(target_os = "macos")]
     if !cfg!(test) {
@@ -53,6 +68,35 @@ pub fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<P
     let prompt = dialog.button_label.map(|label| label.replace("&&", "_").into());
     let picked = cx.prompt_for_paths(PathPromptOptions { files: dialog.files, directories: dialog.folders, multiple: dialog.multiple, prompt });
     gpui_prompt(picked, cx, |picked| picked.unwrap_or_default())
+}
+
+/// A page's open dialog: the browser's own picker, armed on the receiver it returns.
+///
+/// `fileDialogService.ts` picks with `showOpenFilePicker` when the dialog can select files and with
+/// `showDirectoryPicker` otherwise; the page does the same from `FileDialog`'s flags, and answers
+/// `files::browser::rscode_open_dialog` with the roots it walked or read, which resolves the channel below. One
+/// picker at a time, as `FileDialogLock` allows one native panel: a request while one shows answers nothing, which
+/// every caller reads as a cancel.
+#[cfg(target_family = "wasm")]
+fn page_open_dialog(dialog: FileDialog) -> oneshot::Receiver<Vec<PathBuf>> {
+    let (sender, receiver) = oneshot::channel();
+    let armed = files::browser::wait_for_pick(Box::new(move |paths| {
+        let _ = sender.send(paths);
+    }));
+    if armed && !files::browser::open_dialog(dialog.files, dialog.folders, dialog.multiple) {
+        // The browser has no picker at all (`WebFileSystemAccess.supported` is false there): the dialog ends here
+        // rather than waiting for an answer nobody sends, and the caller says why - `crate::workbench`'s unsupported
+        // browser warning, which needs a window this function does not have.
+        files::browser::forget_pick();
+    }
+    receiver
+}
+
+/// Whether this platform can show an open dialog at all: `WebFileSystemAccess.supported(getActiveWindow())` in a
+/// page, where a browser without the File System Access API gets upstream's warning instead of a dialog.
+#[cfg(target_family = "wasm")]
+pub fn open_dialogs_available() -> bool {
+    files::browser::dialogs()
 }
 
 /// The picked path, `None` when cancelled or when the same dialog already shows for this window.
