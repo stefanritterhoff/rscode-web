@@ -594,28 +594,30 @@ fn menu_key_equivalents_follow_the_macos_layout() {
 #[test]
 fn the_pages_table_removes_the_zoom_commands_and_names_the_browsers_chords() {
     let zoom = ["workbench.action.zoomIn", "workbench.action.zoomOut", "workbench.action.zoomReset"];
-    for os in [Os::Macintosh, Os::Windows, Os::Linux] {
+    let platforms = [Os::Macintosh, Os::Windows, Os::Linux];
+    // A removal is one row of web.json applied to whichever platform tables bind that chord to that command, and no
+    // platform binds all of them: on Linux `ctrl+shift+-` is navigateForward, not zoom out.
+    let mut removed_somewhere = vec![false; super::web_keybindings(Os::Linux).len()];
+    for os in platforms {
         let host = super::build_default_keybindings_for(os, &[], false);
-        let page = super::build_default_keybindings_for(os, &[], true);
+        // The page's rules are the platform's plus web.json's removals: the table a page gets is what a resolver
+        // makes of them, which is what `Resolver::handle_removals` is for.
+        let page = Resolver::new(super::build_default_keybindings_for(os, &[], true), vec![]);
         // The platform's table binds every zoom command: `src/vs/workbench/electron-browser/actions/windowActions.ts`.
         for command in zoom {
             assert!(host.iter().any(|item| item.command == command), "{os:?}: the platform table lost {command}");
         }
         // The page's has none of them left, which is what lets the chord reach the browser's own zoom.
-        let left: Vec<&str> = page.iter().filter(|item| zoom.contains(&item.command.as_str())).map(|item| item.command.as_str()).collect();
+        let left: Vec<String> = page.keybindings().iter().filter(|item| zoom.contains(&item.command.as_str())).map(|item| format!("{} {}", item.command, user_settings_label(&item.keybinding))).collect();
         assert!(left.is_empty(), "{os:?}: the page's table still binds {left:?}");
-        // Every rule web.json removes names a chord the platform table really binds to that command: a stale
-        // removal would silently do nothing.
         let removals = super::web_keybindings(os);
         assert_eq!(removals.len(), 7, "{os:?}: web.json's removals");
-        for removal in &removals {
+        for (index, removal) in removals.iter().enumerate() {
             let command = removal.command.strip_prefix('-').expect("a web rule removes a command");
             assert!(zoom.contains(&command), "{os:?}: web.json removes {command}");
-            assert!(
-                host.iter().any(|item| item.command == command && item.keybinding == removal.keybinding),
-                "{os:?}: web.json removes {} from {command}, which the platform table does not bind",
-                user_settings_label(&removal.keybinding)
-            );
+            if host.iter().any(|item| item.command == command && item.keybinding == removal.keybinding) {
+                removed_somewhere[index] = true;
+            }
         }
         // The browser's chords are the platform table's own, named with what the browser does and what is left.
         let reserved = super::web_reserved(os);
@@ -625,11 +627,14 @@ fn the_pages_table_removes_the_zoom_commands_and_names_the_browsers_chords() {
             assert!(!keybinding.is_empty(), "{os:?}: {} does not parse", chord.key);
             assert!(
                 host.iter().any(|item| item.command == chord.command && item.keybinding == keybinding),
-                "{os:?}: the platform table does not bind {} to {}", chord.key, chord.command
+                "{os:?}: the platform table does not bind {} to {}",
+                chord.key,
+                chord.command
             );
             assert!(!chord.browser.is_empty(), "{os:?}: {} names no browser action", chord.key);
         }
     }
+    assert!(removed_somewhere.iter().all(|found| *found), "web.json removes a chord that no platform table binds: {removed_somewhere:?}");
 }
 
 /// The page's table resolves the chords it must not keep: `Ctrl+=` matches nothing, so the keystroke reaches the
