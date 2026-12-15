@@ -115,7 +115,7 @@ Each stage ended with a check that could fail and a commit that moved the first 
 | S7 | Editor view | `workbench/editor_view`, the text model, gutter, scrolling, selection, caret | **done** - typing edits a buffer in the page |
 | S8 | Explorer, settings, palette, panels, find, search, diff | one module at a time | **partly** - the rows N5, N6 and N7 block: token colours, searching a folder, paste |
 | S9 | Input and accessibility | keyboard, IME, pointer, clipboard, the `a11y` mirror | **partly** - typing, chords, menus and IME work; paste is N7 |
-| S10 | Budget and deploy | size and startup; COOP/COEP only if threads come back | **mostly** - 13.2 MB gzipped, 2,052 ms to a drawn frame; `wasm-opt` is measured and deliberately excluded because `-Oz` drops the name section and with it Rust panic frames. The deploy is manual: a push publishes nothing |
+| S10 | Budget and deploy | size and startup; COOP/COEP only if threads come back | **mostly** - 13,028,211 bytes gzipped, 2,052 ms to a drawn frame; `wasm-opt` is measured and deliberately excluded because `-Oz` drops the name section and with it Rust panic frames. The deploy is manual: a push publishes nothing |
 
 ## The queue
 

@@ -30,7 +30,7 @@ The branch that carries the port is `web`. `main` mirrors upstream rscode and ta
 
 ## What works today
 
-The port boots in a tab. `web/app/` serves `native/crates/app` built for `wasm32-unknown-unknown`, and what it draws is the workbench's own window - the menu bar with its command center, the activity bar and the view containers with their codicons, the explorer with a real folder and its Seti file icons, a tab with the file's text, the gutter, the breadcrumbs, the panels, the status bar - at 41,712,828 bytes after `wasm-bindgen`, 13,214,732 gzipped, inside the 15 MB the plan allows.
+The port boots in a tab. `web/app/` serves `native/crates/app` built for `wasm32-unknown-unknown`, and what it draws is the workbench's own window - the menu bar with its command center, the activity bar and the view containers with their codicons, the explorer with a real folder and its Seti file icons, a tab with the file's text, the gutter, the breadcrumbs, the panels, the status bar - at 41,054,052 bytes after `wasm-bindgen`, 13,028,211 gzipped, inside the 15 MB the plan allows.
 
 A folder opens: `showDirectoryPicker()` where the browser has one, the origin private file system otherwise, walked once at boot and published to the crate as a synchronous file system (`files::browser`, `files::fs`). Typing, every editing key, undo and redo, `Ctrl+S` writing back through the page's folder, find and replace, `Ctrl+B`, the command palette with its modes, tabs and split groups, the menus, the settings editor, the keybindings editor, selection by pointer and by keyboard, the wheel and the scrollbar, the context menu, `Alt` mnemonics, chord sequences and IME composition all work.
 
@@ -114,8 +114,8 @@ Measured on the pinned toolchain with `gpui_web` built without its default `mult
 
 | Measurement | Value |
 |---|---|
-| the port after `wasm-bindgen`, raw | 41,712,828 bytes |
-| the port after `wasm-bindgen`, gzip | 13,214,732 bytes, against a 15,000,000 ceiling |
+| the port after `wasm-bindgen`, raw | 41,054,052 bytes |
+| the port after `wasm-bindgen`, gzip | 13,028,211 bytes, against a 15,000,000 ceiling |
 | ready to type | 2,052 ms to a drawn frame |
 | backend | WebGL2 |
 | console errors | none |
