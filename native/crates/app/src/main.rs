@@ -278,7 +278,7 @@ fn main() {
         false,
         gpui_web::WebBackendPreference::Auto,
     ));
-    gpui::Application::with_platform(platform).run_embedded(|cx: &mut gpui::App| {
+    let handle = gpui::Application::with_platform(platform).run_embedded(|cx: &mut gpui::App| {
         // A browser has no system fonts to fall back on, so without these the text has nothing to
         // draw with. Both are the fonts the port ships on the desktop (`fonts.json`'s IBM Plex Sans
         // and Lilex, from gpui-fast's own assets).
@@ -299,7 +299,12 @@ fn main() {
         };
         cx.open_window(options, |_, cx| cx.new(|_| Boot))
             .expect("the browser platform opens the first window");
+        cx.activate(true);
     });
+    // The handle owns the running application: dropping it when `main` returns stops the event loop,
+    // which on a page looks exactly like a module that never started - the window is created and then
+    // torn down before its first frame. Leak it; the page lives as long as the app does.
+    std::mem::forget(handle);
 }
 
 /// The frame the wasm build draws until the workbench is pulled in: it is a placeholder, and its
