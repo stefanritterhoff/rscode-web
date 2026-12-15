@@ -34,7 +34,10 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Every push, not only a pull request: a burst of commits used to queue one run each, and the page only
+  # publishes from the newest, so several runs sat queued behind runs whose result nobody would see. The
+  # newest push cancels the older ones on the same branch instead.
+  cancel-in-progress: true
 
 defaults:
   run:
