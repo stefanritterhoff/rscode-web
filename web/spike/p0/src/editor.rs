@@ -180,7 +180,7 @@ const MINIMUM_THUMB: f32 = 20.0;
 /// carries (`pr_3` on the number), because the spike's gutter is one fixed width and a chevron of
 /// its own column would move the text's left edge. `folding.css` puts the chevron in the margin's
 /// decoration column, which upstream sizes with `editor.lineDecorationsWidth`.
-const FOLD_CONTROL_WIDTH: f32 = 12.0;
+const FOLD_CONTROL_WIDTH: f32 = crate::metrics::METRICS.fold_control_width;
 
 /// The vertical scrollbar for one frame: scrollbarState.ts `_computeValues` with no arrows, in
 /// pixels - the track is the rows the viewport draws, the content every line of the buffer - plus
@@ -1050,10 +1050,19 @@ impl Workbench {
     ) -> AnyElement {
         // The number is drawn once per logical line, on its first visual row - VS Code leaves the
         // gutter blank beside a wrapped continuation.
+        // `lineNumbers.css` is `text-align: right`, and the digit column starts after the glyph
+        // margin that `editorOptions.ts` puts to its left (`glyphMarginWidth` = line height times one
+        // lane). Without that inset the numbers sat flush against the sidebar, which is the gap this
+        // is for: the gutter's left 20px are the glyph margin, the digits are right-aligned in what
+        // is left, and the text grid still starts at the same 52px.
         let number = div()
             .w(px(GUTTER_NUMBER_WIDTH))
             .flex_shrink_0()
-            .pr_3()
+            .flex()
+            .items_center()
+            .justify_end()
+            .pl(px(crate::metrics::METRICS.glyph_margin_width))
+            .pr(px(FOLD_CONTROL_WIDTH))
             // lineNumbers.css `cursor: default`: the gutter is not text, so the IBeam of the
             // editor body starts at the character grid rather than at the number.
             .cursor_default()

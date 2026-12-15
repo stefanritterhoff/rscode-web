@@ -392,6 +392,7 @@ impl Workbench {
     /// (`openSearchView` then `searchAndReplaceWidget.focus`).
     pub(crate) fn open_search(&mut self, cx: &mut Context<Self>) {
         self.sidebar = Sidebar::Search;
+        self.sidebar_visible = true;
         self.search.focused = true;
         cx.notify();
     }
@@ -400,7 +401,18 @@ impl Workbench {
     /// listing and the file the editor has open untouched - the drawer is not rebuilt.
     pub(crate) fn open_explorer(&mut self, cx: &mut Context<Self>) {
         self.sidebar = Sidebar::Explorer;
+        // Opening a container reveals the part, which is what makes a press on a different icon
+        // bring a hidden sidebar back (`layoutActions.ts`, `toggleSidebarVisibility`'s counterpart).
+        self.sidebar_visible = true;
         self.search.focused = false;
+        cx.notify();
+    }
+
+    /// `workbench.action.toggleSidebarVisibility`: the sidebar's column comes and goes and the
+    /// activity bar stays, so its 48px is the way back. The editor column takes the width either
+    /// way, because the row is a flex row.
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_visible = !self.sidebar_visible;
         cx.notify();
     }
 

@@ -153,6 +153,7 @@ pub(crate) enum Command {
     SelectAll,
     Find,
     Replace,
+    ToggleSidebar,
 }
 
 impl Command {
@@ -165,6 +166,7 @@ impl Command {
             Command::Close => "workbench.action.closeActiveEditor",
             Command::CloseOthers => "workbench.action.closeOtherEditors",
             Command::CloseAll => "workbench.action.closeEditorsInGroup",
+            Command::ToggleSidebar => "workbench.action.toggleSidebarVisibility",
             Command::Undo => "undo",
             Command::Cut => "editor.action.clipboardCutAction",
             Command::Copy => "editor.action.clipboardCopyAction",
@@ -186,6 +188,7 @@ impl Command {
             Command::Close => "View: Close Editor",
             Command::CloseOthers => "View: Close Other Editors in Group",
             Command::CloseAll => "View: Close All Editors in Group",
+            Command::ToggleSidebar => "View: Toggle Primary Side Bar Visibility",
             Command::Undo => "Undo",
             Command::Cut => "Cut",
             Command::Copy => "Copy",
@@ -203,6 +206,7 @@ impl Command {
             Command::Save => Some("Ctrl+S"),
             Command::Compare => Some("Ctrl+Shift+D"),
             Command::Close => Some("Ctrl+W"),
+            Command::ToggleSidebar => Some("Ctrl+B"),
             Command::CloseOthers | Command::CloseAll => None,
             Command::Undo => Some("Ctrl+Z"),
             Command::Cut => Some("Ctrl+X"),
@@ -494,7 +498,9 @@ impl Workbench {
     /// ('1')` on Close Others), which is the split here: everything but Save needs a tab, and
     /// Close Others needs more than one.
     pub(crate) fn palette_commands(&self) -> Vec<Command> {
-        let mut commands = vec![Command::Save];
+        // Toggle Side Bar is a view action, not an editor one: `layoutActions.ts` registers it with no
+        // `when` of its own, so it is listed with or without a tab.
+        let mut commands = vec![Command::Save, Command::ToggleSidebar];
         if self.has_tab() {
             commands.push(Command::Compare);
             commands.push(Command::Find);
@@ -676,6 +682,7 @@ impl Workbench {
             Command::Compare => self.open_diff(cx),
             Command::Find => self.open_find(false, cx),
             Command::Replace => self.open_find(true, cx),
+            Command::ToggleSidebar => self.toggle_sidebar(cx),
             Command::Undo => self.undo(cx),
             Command::Cut => self.clip(cx, true),
             Command::Copy => self.clip(cx, false),

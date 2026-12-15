@@ -102,6 +102,7 @@ pub(crate) enum Command {
     /// `editor.action.toggleScreenReaderAccessibilityMode`: flips `editor.accessibilitySupport`
     /// between `off` and `on`, which is what makes the accessible mirror (`a11y.rs`) a tab stop.
     ToggleScreenReader,
+    ToggleSidebar,
     /// `workbench.actions.menubar.focus` - "Focus Application Menu" - which puts the keyboard on the
     /// menu bar (`menubar.rs`). `workbench/browser/parts/titlebar/menubarControl.ts` binds it to
     /// Alt+F10 and only on the web, which is this build.
@@ -155,6 +156,8 @@ impl Command {
             Command::OpenSettings => "workbench.action.openSettings",
             Command::OpenKeybindings => "workbench.action.openGlobalKeybindings",
             Command::ToggleScreenReader => "editor.action.toggleScreenReaderAccessibilityMode",
+            // layoutActions.ts: `View: Toggle Primary Side Bar Visibility`.
+            Command::ToggleSidebar => "workbench.action.toggleSidebarVisibility",
             Command::FocusMenuBar => "workbench.actions.menubar.focus",
         }
     }
@@ -206,6 +209,7 @@ impl Command {
             "workbench.action.openSettings" => Command::OpenSettings,
             "workbench.action.openGlobalKeybindings" => Command::OpenKeybindings,
             "editor.action.toggleScreenReaderAccessibilityMode" => Command::ToggleScreenReader,
+            "workbench.action.toggleSidebarVisibility" => Command::ToggleSidebar,
             "workbench.actions.menubar.focus" => Command::FocusMenuBar,
             _ => return None,
         };
@@ -229,6 +233,7 @@ impl Command {
                 | Command::CloseEditor
                 | Command::OpenSettings
                 | Command::OpenKeybindings
+                | Command::ToggleSidebar
                 | Command::ToggleScreenReader
                 | Command::FocusMenuBar
         )
@@ -298,6 +303,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("ctrl-shift-f", Command::FindInFiles),
     ("ctrl-h", Command::Replace),
     ("ctrl-w", Command::CloseEditor),
+    ("ctrl-b", Command::ToggleSidebar),
     ("ctrl-,", Command::OpenSettings),
     ("ctrl-k ctrl-s", Command::OpenKeybindings),
     ("ctrl-k d", Command::CompareSaved),
@@ -703,6 +709,8 @@ impl Workbench {
             // The menu bar takes the keyboard: Alt+F10 from the registry, F10 and Alt+<letter> from the
             // bar's own handler (`menubar.rs`), all three landing on the same function.
             Command::FocusMenuBar => self.focus_menubar(cx),
+            // layoutActions.ts: the same function the activity bar's own click reaches.
+            Command::ToggleSidebar => self.toggle_sidebar(cx),
             // The editing commands are the editor's, and `keys.rs` runs them there.
             _ => {}
         }

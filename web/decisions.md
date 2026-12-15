@@ -1,5 +1,32 @@
 # Decisions
 
+## The page's geometry lives in `metrics.rs`, in upstream's terms
+
+The owner's order is geometry, fonts, colours, behaviour - and the geometry was the weakest:
+numbers like 238, 52 and 26 written where they were used, a gutter whose line numbers sat flush
+against the sidebar, and no way to change any of it without grepping. `web/spike/p0/src/metrics.rs`
+is now the table: `activity_bar_width`, `sidebar_width`, the four bands (`title_height`,
+`tab_strip_height`, `breadcrumbs_height`, `status_height`), the text metrics (`ui_font_size`,
+`line_height`) and the gutter model, with `editor_x()`, `editor_y()` and `chrome_height()` derived
+rather than restated. Each field's comment names the upstream file that declares its value -
+`activitybarpart.css`'s `--activity-bar-width, 48px`, `statusbarpart.css`'s 22px,
+`editorTabsControl.ts`'s `EDITOR_TAB_HEIGHT` (35 normal, 32 modern, 22 compact), `sidebarPart.ts`'s
+300 floor - so a difference from VS Code is a decision on the page rather than an accident.
+
+Two things are copied before the numbers: upstream's **spacing scale** (`--vscode-spacing-sizeNN`,
+where the number is the pixels times ten - `size240` is 24px), and its **`EditorLayoutInfo`** model
+of the gutter, which is `glyphMarginWidth + lineNumbersWidth + lineDecorationsWidth` rather than
+one picked width. That second one is what fixed the reported bug: `glyphMarginWidth` is the line
+height times the lane count (`editorConfiguration.ts` defaults it to 1), the size of the inset left
+of the line numbers, and the spike had none - so the digits began at the sidebar's edge. They now
+start 20px in and are right-aligned against the text grid, which still begins at the same 52px, so
+nothing else moved.
+
+`theme.rs` keeps the old names as aliases into the table, so the hundred call sites did not have to
+be rewritten to make the change. What is still wrong is the values that differ from upstream -
+`sidebar_width: 190` against a 300 floor - and that is deliberate: moving it moves every probe's
+pixel coordinates, so it belongs in one commit that derives those coordinates from this table.
+
 ## The Seti font is committed as a TTF, converted once
 
 VS Code's file icons are not codicons: they come from `extensions/theme-seti`, whose font ships as

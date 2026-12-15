@@ -111,6 +111,10 @@ pub(crate) struct Workbench {
     pub(crate) keyboard_view: Option<ShortcutsView>,
     /// Which view the sidebar's drawer shows: the explorer's rows or `search_view.rs`.
     pub(crate) sidebar: Sidebar,
+    /// Whether the sidebar is drawn. `workbench.action.toggleSidebarVisibility` flips it, and so does
+    /// pressing the activity bar's icon of the container that is already showing - upstream's
+    /// `workbench.activityBar.iconClickBehavior`, whose default is `toggle`.
+    pub(crate) sidebar_visible: bool,
     /// The Search view: the query, its two toggles, whether its box has the keyboard, and the hits
     /// the folder's files hold. It keeps its results while the explorer is shown, so switching back
     /// is one click and not a search.
@@ -239,6 +243,7 @@ impl Workbench {
             settings_view: None,
             keyboard_view: None,
             sidebar: Sidebar::Explorer,
+            sidebar_visible: true,
             search: SearchView::new(),
             drop_active: false,
         };
@@ -272,6 +277,7 @@ impl Workbench {
         self.settings_view = None;
         self.keyboard_view = None;
         self.sidebar = Sidebar::Explorer;
+        self.sidebar_visible = true;
         self.search = SearchView::new();
         self.config = Settings::load(load_text(crate::settings::FILE).as_deref());
         self.keymap = Keymap::load(load_text(crate::keybindings::FILE).as_deref());
@@ -683,9 +689,18 @@ impl Workbench {
             .when(active, |element| element.border_l_2())
             .when(active, |element| element.border_color(rgb(FG)))
             .child(icons::codicon(glyph, 24., if active { FG } else { FG_DIM }))
-            .on_click(cx.listener(move |workbench, _event, _window, cx| match entry {
-                Sidebar::Explorer => workbench.open_explorer(cx),
-                Sidebar::Search => workbench.open_search(cx),
+            // `ActivityAction.run`: the container that is already showing and visible is hidden, any
+            // other press opens that container - which also brings the sidebar back when it is
+            // hidden, the way a second press on the same icon does upstream.
+            .on_click(cx.listener(move |workbench, _event, _window, cx| {
+                if workbench.sidebar_visible && workbench.sidebar == entry {
+                    workbench.toggle_sidebar(cx);
+                    return;
+                }
+                match entry {
+                    Sidebar::Explorer => workbench.open_explorer(cx),
+                    Sidebar::Search => workbench.open_search(cx),
+                }
             }))
             .into_any_element()
     }
@@ -850,7 +865,7 @@ impl Render for Workbench {
                     .flex()
                     .child(
                         div()
-                            .w(px(48.))
+                            .w(px(crate::metrics::METRICS.activity_bar_width))
                             .h_full()
                             .flex_shrink_0()
                             .flex()
@@ -861,16 +876,19 @@ impl Render for Workbench {
                             .child(self.icon(icons::SOURCE_CONTROL, false))
                             .child(self.icon(icons::DEBUG, false)),
                     )
-                    .child(
+                    // `workbench.action.toggleSidebarVisibility` takes the whole column, not the
+                    // rows: the activity bar beside it stays, and the editor column grows into the
+                    // 190px because the row is a flex row.
+                    .children(self.sidebar_visible.then(|| {
                         div()
-                            .w(px(190.))
+                            .w(px(crate::metrics::METRICS.sidebar_width))
                             .h_full()
                             .flex_shrink_0()
                             .flex()
                             .flex_col()
                             .bg(rgb(BG_SIDE))
-                            .child(self.sidebar_drawer(files, cx)),
-                    )
+                            .child(self.sidebar_drawer(files, cx))
+                    }))
                     .child(
                         div()
                             .id("editor-column")

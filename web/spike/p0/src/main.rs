@@ -23,6 +23,7 @@ mod keys;
 mod menu;
 mod menubar;
 mod menus;
+mod metrics;
 mod minimap;
 mod palette;
 mod search_view;

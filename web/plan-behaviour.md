@@ -1,5 +1,10 @@
 # Plan: the behaviour left
 
+The owner's order of work is geometry, then fonts, then colours, then behaviour - with the most
+basic behaviour ahead of all of it. Geometry now has a home: `web/spike/p0/src/metrics.rs`, where
+every number is named and sourced from the upstream file that declares it. The rest of this note is
+the behaviour half of that order.
+
 `web/plan-visuals.md` is about what a screenshot shows. This is about what the page *does*: the
 rules VS Code applies to a click, a keystroke or a window size, and where the spike has not got
 them. The owner's words are "I want it to look and behave like VS Code because that is what I am
@@ -30,24 +35,22 @@ Not verified: whether the soft keyboard opens when the canvas takes focus on a p
 keeps a hidden `textarea` as the IME mirror and the spike's keys comment says a press reaches it,
 but nothing has been typed on a touch device.
 
-## 2. Clicking the active activity-bar icon hides the sidebar - S
+## 2. Clicking the active activity-bar icon hides the sidebar - landed
 
-`drawer()` in `workbench.rs` always calls `open_explorer`/`open_search`, so pressing the icon that
-is already active re-opens the same view and nothing ever collapses. Upstream toggles: an active
-container with a visible sidebar hides it, an active container with a hidden sidebar shows it, and
-a different container shows the sidebar with that view. The port's own schema carries the setting -
-`workbench.activityBar.iconClickBehavior`, `enum: [toggle, focus]`, default `toggle`
-(`native/crates/config/core-settings.json`).
+Landed: `sidebar_visible` on the workbench, the branch in `drawer()` - the active container while
+visible hides the part, a different container opens its view *and* reveals the part - and the render
+draws the sidebar's column only while the flag is set, so the editor column takes the 190px because
+the row is a flex row. Upstream's rule is `ActivityAction.run`. `workbench.activityBar
+.iconClickBehavior` (`enum: [toggle, focus]`, default `toggle`) is still not a setting: `focus` only
+changes what a press does when the part is *hidden*, and the spike has no per-container focus model
+yet, so offering it would be a setting that cannot be honoured.
 
-Work: a `sidebar_visible` flag, the branch in `drawer()`, and the editor column takes the space -
-which the flex row already does, because the sidebar is `w(190.).flex_shrink_0()`.
+## 3. Ctrl+B toggles the sidebar - landed
 
-## 3. Ctrl+B toggles the sidebar - S, with a visible gap behind it
-
-`workbench.action.toggleSidebarVisibility` is not in the keymap (`keybindings.rs`, the
-`ctr`/`ctrl-` table) and the View menu's rows only switch views. Work: bind it, and add the command
-to the keybinding registry so the palette and the menu bar see it too - the spike's registry is the
-single table those three read.
+Landed: `Command::ToggleSidebar` in the registry, `ctrl-b` in its table, the id
+`workbench.action.toggleSidebarVisibility`, and a palette row titled `View: Toggle Primary Side Bar
+Visibility` with `Ctrl+B` beside it. Still owed: a View-menu row, because `menus.rs` is a data table
+of upstream's menu registrations and this one has not been added to it.
 
 ## 4. Single click previews, double click pins - M
 
@@ -102,8 +105,7 @@ mirror for typing. Anything more is a surface of its own.
 
 1. The window size (item 1) - if it reads the way the code says, it is the whole of "works on a
    phone".
-2. The activity bar toggle and Ctrl+B (2, 3) - one afternoon, and the first thing a VS Code hand
-   reaches for.
+2. ~~The activity bar toggle and Ctrl+B~~ - landed, with the metrics table below it.
 3. Preview tabs and the explorer's order (4, 6) - the two ways the explorer surprises you.
 4. Ctrl+Tab, reopen-closed, middle-click (5, 7).
 5. Zoom keys (8) when the zoom setting lands.

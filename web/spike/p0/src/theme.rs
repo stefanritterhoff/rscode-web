@@ -1,25 +1,25 @@
-//! The spike's palette and metrics: VS Code's dark default colours, in hex, with the few
-//! widths the layout and the hit test share.
+//! The spike's palette, and the names the layout reads its geometry by.
+//!
+//! The geometry itself lives in [`crate::metrics`], which sources every number from the upstream file
+//! that declares it. These are the aliases the 100-odd call sites use, so that moving a value means
+//! editing one table rather than grepping for a literal.
 
-pub(crate) const LINE_HEIGHT: f32 = 20.0;
-/// The four bands the editor's rows are not: the title bar, the tab strip, the breadcrumb band and
-/// the status bar. Every measurement below is derived from them, so the metrics live in one place.
-/// `web/spike/p0/src/chrome.rs` is to own all of them; when it lands, [`TITLE_HEIGHT`],
-/// [`TAB_STRIP_HEIGHT`], [`BREADCRUMBS_HEIGHT`] and [`STATUS_HEIGHT`] are its rows to take over and
-/// [`EDITOR_Y`], [`CHROME_HEIGHT`] and [`LINE_HEIGHT`] are the ones they derive.
-pub(crate) const TITLE_HEIGHT: f32 = 26.0;
-pub(crate) const TAB_STRIP_HEIGHT: f32 = 30.0;
-pub(crate) const STATUS_HEIGHT: f32 = 22.0;
+use crate::metrics::METRICS;
+
+/// One editor row's height (`metrics.rs`, derived from `editor.lineHeight: 0`).
+pub(crate) const LINE_HEIGHT: f32 = METRICS.line_height;
+pub(crate) const TAB_STRIP_HEIGHT: f32 = METRICS.tab_strip_height;
+pub(crate) const STATUS_HEIGHT: f32 = METRICS.status_height;
 /// Every band that is not the editor's own rows.
-pub(crate) const CHROME_HEIGHT: f32 = TITLE_HEIGHT + TAB_STRIP_HEIGHT + BREADCRUMBS_HEIGHT + STATUS_HEIGHT;
-pub(crate) const EDITOR_X: f32 = 238.0;
+pub(crate) const CHROME_HEIGHT: f32 = METRICS.chrome_height();
+pub(crate) const EDITOR_X: f32 = METRICS.editor_x();
 /// Where the editor's first row starts: under the title bar, the tab strip and the breadcrumbs.
-pub(crate) const EDITOR_Y: f32 = TITLE_HEIGHT + TAB_STRIP_HEIGHT + BREADCRUMBS_HEIGHT;
+pub(crate) const EDITOR_Y: f32 = METRICS.editor_y();
 /// The line-number column's width, and where the text's character grid starts in a row.
-pub(crate) const GUTTER_NUMBER_WIDTH: f32 = 52.0;
+pub(crate) const GUTTER_NUMBER_WIDTH: f32 = METRICS.gutter_width;
 /// `editor.cursorWidth` 0: a 2px caret. `editor.cursorStyle` defaults to "line".
 pub(crate) const CARET_WIDTH: f32 = 2.0;
-pub(crate) const FONT_SIZE: f32 = 12.0;
+pub(crate) const FONT_SIZE: f32 = METRICS.ui_font_size;
 pub(crate) const BG: u32 = 0x1e1e1e;
 pub(crate) const BG_BAR: u32 = 0x323233;
 pub(crate) const BG_SIDE: u32 = 0x252526;
@@ -217,7 +217,7 @@ pub(crate) const MINIMAP_SLIDER_HOVER_ALPHA: f32 = 0.35;
 
 /// `BreadcrumbsControl.HEIGHT` (workbench/browser/parts/editor/breadcrumbsControl.ts): the band
 /// `breadcrumbs-below-tabs` takes above the editor's first row.
-pub(crate) const BREADCRUMBS_HEIGHT: f32 = 22.0;
+pub(crate) const BREADCRUMBS_HEIGHT: f32 = METRICS.breadcrumbs_height;
 /// `breadcrumb.background` is `editorBackground` (platform/theme/common/colors/editorColors.ts), so
 /// the band is `BG` and needs no constant of its own.
 /// `breadcrumb.foreground`: `transparent(foreground, 0.8)`, composited onto `BG` because this spike
