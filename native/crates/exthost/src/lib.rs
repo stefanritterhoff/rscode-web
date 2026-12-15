@@ -4,23 +4,32 @@
 pub mod activation_events;
 pub mod console;
 pub mod extension_development;
+#[cfg(not(target_family = "wasm"))]
 pub mod extension_management;
 pub mod extension_validator;
 pub mod frame;
 mod inside;
 pub mod language_packs;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_bulk_edits;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_configuration;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_files;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_secret_state;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_storage;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread_workspace;
 pub mod proposed_api;
 pub mod proxy_ids;
 pub mod request;
 pub mod rpc;
 pub mod scan;
+#[cfg(not(target_family = "wasm"))]
 pub mod main_thread;
+#[cfg(not(target_family = "wasm"))]
 pub mod session;
 pub mod settings_file_system;
 pub mod sign;
@@ -30,17 +39,22 @@ pub mod zip;
 #[cfg(windows)]
 pub mod pipe;
 
+#[cfg(not(target_family = "wasm"))]
 use std::io::{Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+#[cfg(not(target_family = "wasm"))]
+use std::process::Child;
+use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_family = "wasm"))]
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_family = "wasm"))]
 use frame::{Frame, FrameReader, FrameType, encode_frame};
 #[cfg(windows)]
 use pipe::{Listener, Stream};
@@ -179,6 +193,7 @@ impl<T> From<Sender<T>> for WakingSender<T> {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 struct WriterState {
     stream: Stream,
     outgoing_id: u32,
@@ -186,6 +201,7 @@ struct WriterState {
 }
 
 /// A started extension host. Dropping it sends Terminate and kills the process.
+#[cfg(not(target_family = "wasm"))]
 pub struct ExtensionHost {
     pub child: Child,
     writer: Arc<Mutex<WriterState>>,
@@ -193,6 +209,7 @@ pub struct ExtensionHost {
     socket_path: PathBuf,
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub struct HostOptions<'a> {
     pub runtime: Runtime,
     /// out-exthost/bootstrap-exthost.js
@@ -202,6 +219,7 @@ pub struct HostOptions<'a> {
     pub inbox: Inbox,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl ExtensionHost {
     /// Starts the host and completes the handshake with `init_data` (an `IExtensionHostInitData`).
     pub fn start(options: HostOptions, init_data: &serde_json::Value) -> anyhow::Result<Self> {
@@ -289,6 +307,7 @@ impl ExtensionHost {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Drop for ExtensionHost {
     fn drop(&mut self) {
         self.terminate();
@@ -298,6 +317,7 @@ impl Drop for ExtensionHost {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn spawn_reader(mut stream: Stream, writer: Arc<Mutex<WriterState>>, sender: Sender<Incoming>) {
     std::thread::Builder::new()
         .name("exthost-reader".into())
@@ -338,6 +358,7 @@ fn spawn_reader(mut stream: Stream, writer: Arc<Mutex<WriterState>>, sender: Sen
         .expect("spawn exthost reader thread");
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn write_frame(stream: &mut Stream, frame: &Frame) {
     let mut bytes = Vec::with_capacity(frame::HEADER_LENGTH + frame.data.len());
     encode_frame(frame, &mut bytes);
@@ -345,11 +366,13 @@ fn write_frame(stream: &mut Stream, frame: &Frame) {
     let _ = stream.write_all(&bytes);
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(windows)]
 fn accept_with_timeout(listener: &mut Listener, timeout: Duration) -> anyhow::Result<Stream> {
     Ok(listener.accept(Some(timeout))?)
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(unix)]
 fn accept_with_timeout(listener: &mut Listener, timeout: Duration) -> anyhow::Result<Stream> {
     listener.set_nonblocking(true)?;
@@ -369,6 +392,7 @@ fn accept_with_timeout(listener: &mut Listener, timeout: Duration) -> anyhow::Re
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(unix)]
 fn unique() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};

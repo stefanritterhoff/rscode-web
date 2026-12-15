@@ -6,7 +6,7 @@ The capability table measures the page and not the port: a workbench written by 
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
-- crates that check for `wasm32-unknown-unknown`: **9 of 13**
+- crates that check for `wasm32-unknown-unknown`: **11 of 13**
 - page weight after `wasm-bindgen`: 16,237,946 bytes, 4,848,799 bytes gzipped
 <!-- headline:end -->
 
@@ -52,13 +52,13 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 | `color_theme` | **pass** | — |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |
-| `exthost` | fail | target unsupported by a C dependency |
+| `exthost` | **pass** | — |
 | `files` | **pass** | — |
 | `ghostty_vt` | fail | build script: libghostty-vt-sys |
 | `onig-wasm` | **pass** | — |
 | `pixeldiff` | **pass** | — |
 | `search` | **pass** | — |
-| `storage` | fail | target unsupported by a C dependency |
+| `storage` | **pass** | — |
 | `textmate` | **pass** | — |
 | `treesitter` | fail | build script: zstd-sys |
 <!-- crates:end -->

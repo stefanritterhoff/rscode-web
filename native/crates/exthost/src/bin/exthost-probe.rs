@@ -3,22 +3,37 @@
 //! Prints a JSON report; port/tools/exthost-compare.ts diffs the Bun and Node reports.
 //! `--install-vsix <file>` and `--uninstall <id>`, in order, then change the running host as the workbench does.
 
+#[cfg(not(target_family = "wasm"))]
 use std::path::PathBuf;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_family = "wasm"))]
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_family = "wasm"))]
 use config::registry::Registry;
+#[cfg(not(target_family = "wasm"))]
 use config::service::Settings;
+#[cfg(not(target_family = "wasm"))]
 use config::workspace::Workspace;
+#[cfg(not(target_family = "wasm"))]
 use exthost::main_thread_configuration::MainThreadConfiguration;
+#[cfg(not(target_family = "wasm"))]
 use exthost::main_thread_workspace::MainThreadWorkspace;
+#[cfg(not(target_family = "wasm"))]
 use exthost::extension_management::{Job, UserExtensions, WindowExtensions};
+#[cfg(not(target_family = "wasm"))]
 use exthost::rpc::{Arg, Reply};
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::{extension_identifier, scan_builtin_extensions};
+#[cfg(not(target_family = "wasm"))]
 use exthost::session::{Session, SessionPaths, init_data, workspace_data};
+#[cfg(not(target_family = "wasm"))]
 use exthost::{ExtensionHost, HostOptions, Inbox, Runtime};
+#[cfg(not(target_family = "wasm"))]
 use serde_json::{Value, json};
 
+#[cfg(not(target_family = "wasm"))]
 fn main() -> anyhow::Result<()> {
     let mut runtime = Runtime::Bun;
     let mut entry = PathBuf::from("out-exthost/bootstrap-exthost.js");
@@ -139,3 +154,8 @@ fn main() -> anyhow::Result<()> {
     let _: Value = report;
     Ok(())
 }
+
+/// A browser has no extension host to probe: the library's host half is cfg'd out with the same
+/// predicate, so there is nothing here to check against.
+#[cfg(target_family = "wasm")]
+fn main() {}

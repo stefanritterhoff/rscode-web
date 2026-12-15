@@ -18,6 +18,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 color_theme = { path = "../color_theme" }
 config = { path = "../config" }
 diff = { path = "../diff" }
+# The extension host compiles for wasm too: its process, socket, keychain and proxy half is cfg'd
+# out there, and what the workbench reads from it - the scanned extensions, the stores, the proposed
+# API - are plain types (`crates/exthost`). Its host is never started in a browser.
+exthost = { path = "../exthost" }
 files = { path = "../files" }
 futures = "0.3"
 getrandom = "0.3"
@@ -40,6 +44,8 @@ regex = "1"
 # is target-agnostic and the editor's token colours are the same code in the browser (`crates/onig-wasm`).
 textmate = { path = "../textmate" }
 search = { path = "../search" }
+# The store keeps its data in memory in a browser, the same API and no file (`crates/storage`).
+storage = { path = "../storage" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
 
@@ -52,9 +58,7 @@ url = "2"
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 ghostty_vt = { path = "../ghostty_vt" }
 libc = "0.2"
-exthost = { path = "../exthost" }
 onig = { version = "6.5", default-features = false }
-storage = { path = "../storage" }
 treesitter = { path = "../treesitter" }
 gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 

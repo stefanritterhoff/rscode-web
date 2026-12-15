@@ -44,6 +44,9 @@ pub fn serve_localization(method: &str, args: &[Value]) -> Result<Value, Value> 
             let path = USER_DATA.get().and_then(|user_data| built_in_bundle_path(user_data, id, language));
             Ok(path.map_or(Value::Null, |path| crate::scan::file_uri(&path)))
         }
+        #[cfg(target_family = "wasm")]
+        "$fetchBundleContents" => Ok(Value::Null),
+        #[cfg(not(target_family = "wasm"))]
         "$fetchBundleContents" => {
             let path = args.first().map(config::uri::json_fs_path).unwrap_or_default();
             std::fs::read_to_string(&path).map(Value::String).map_err(|error| crate::main_thread::serialized_error(&format!("Unable to read file '{path}' ({error})")))

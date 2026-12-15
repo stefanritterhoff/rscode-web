@@ -811,6 +811,10 @@ pub const CURRENT_TARGET_PLATFORM: &str = if cfg!(target_arch = "aarch64") { "da
 pub const CURRENT_TARGET_PLATFORM: &str = if cfg!(target_arch = "aarch64") { "linux-arm64" } else { "linux-x64" };
 #[cfg(target_os = "windows")]
 pub const CURRENT_TARGET_PLATFORM: &str = if cfg!(target_arch = "aarch64") { "win32-arm64" } else { "win32-x64" };
+/// A browser is its own platform: VS Code for the web reports `web`, and an extension built for a
+/// desktop target is not installable there.
+#[cfg(target_family = "wasm")]
+pub const CURRENT_TARGET_PLATFORM: &str = "web";
 pub const UNDEFINED: &str = "undefined";
 pub const UNIVERSAL: &str = "universal";
 pub const UNKNOWN: &str = "unknown";

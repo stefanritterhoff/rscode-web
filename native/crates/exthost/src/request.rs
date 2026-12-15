@@ -18,6 +18,10 @@ mod windows;
 use linux::{lookup_kerberos_authorization, resolve_proxy_with, send};
 #[cfg(target_os = "windows")]
 use windows::{lookup_kerberos_authorization, resolve_proxy_with, send};
+#[cfg(target_family = "wasm")]
+mod web;
+#[cfg(target_family = "wasm")]
+use web::{lookup_kerberos_authorization, resolve_proxy_with, send};
 #[cfg(target_os = "macos")]
 use macos::{lookup_kerberos_authorization, resolve_proxy_with, send};
 

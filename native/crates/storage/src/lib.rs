@@ -9,7 +9,9 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(not(target_family = "wasm"))]
 use rusqlite::types::{ToSql, ValueRef};
+#[cfg(not(target_family = "wasm"))]
 use rusqlite::{Connection, params};
 
 pub mod profiles;
@@ -17,7 +19,10 @@ pub mod state;
 
 pub struct Storage {
     items: BTreeMap<String, String>,
-    /// `None` once dropped.
+    /// `None` once dropped, and absent entirely in a browser: there is no SQLite there, so a
+    /// `Storage` is the cache alone and everything it holds goes away with the page
+    /// (`web/decisions.md`, the storage entry).
+    #[cfg(not(target_family = "wasm"))]
     connection: Option<Connection>,
     /// The database file; `None` for a storage that lives in memory by request.
     path: Option<PathBuf>,
@@ -30,6 +35,7 @@ pub struct Storage {
 impl Storage {
     /// Opens or creates the database at `path`. A corrupt file is replaced by its `.backup`, else by an empty
     /// database; a path that cannot be written falls back to memory.
+    #[cfg(not(target_family = "wasm"))]
     pub fn open(path: &Path) -> Storage {
         let (connection, in_memory_fallback) = connect(path);
         let mut storage = Storage { items: BTreeMap::new(), connection: Some(connection), path: Some(path.to_owned()), in_memory_fallback, erroneous: false };
@@ -37,8 +43,21 @@ impl Storage {
         storage
     }
 
+    /// A browser opens the store in memory and keeps the path as the name of the scope it would be:
+    /// the workspace and global stores are told apart, and nothing they hold outlives a reload.
+    #[cfg(target_family = "wasm")]
+    pub fn open(path: &Path) -> Storage {
+        Storage { items: BTreeMap::new(), path: Some(path.to_owned()), in_memory_fallback: true, erroneous: false }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     pub fn in_memory() -> Storage {
         Storage { items: BTreeMap::new(), connection: None, path: None, in_memory_fallback: false, erroneous: false }
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub fn in_memory() -> Storage {
+        Storage { items: BTreeMap::new(), path: None, in_memory_fallback: true, erroneous: false }
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -59,20 +78,26 @@ impl Storage {
             return;
         }
         self.items.insert(key.to_owned(), value);
-        let Some(connection) = self.connection.as_ref() else { return };
-        let value = &self.items[key];
-        let sql = "INSERT INTO ItemTable VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value";
-        let result = connection.execute(sql, params![key, value]);
-        self.check(result, "updateItems()");
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let Some(connection) = self.connection.as_ref() else { return };
+            let value = &self.items[key];
+            let sql = "INSERT INTO ItemTable VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value";
+            let result = connection.execute(sql, params![key, value]);
+            self.check(result, "updateItems()");
+        }
     }
 
     pub fn delete(&mut self, key: &str) {
         if self.items.remove(key).is_none() {
             return;
         }
-        let Some(connection) = self.connection.as_ref() else { return };
-        let result = connection.execute("DELETE FROM ItemTable WHERE key = ?1", params![key]);
-        self.check(result, "updateItems()");
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let Some(connection) = self.connection.as_ref() else { return };
+            let result = connection.execute("DELETE FROM ItemTable WHERE key = ?1", params![key]);
+            self.check(result, "updateItems()");
+        }
     }
 
     /// The database file; `None` for a storage in memory.
@@ -87,13 +112,24 @@ impl Storage {
     }
 
     /// Rereads the cache from the file, which another process may have written.
+    #[cfg(not(target_family = "wasm"))]
     pub fn refresh(&mut self) {
         if self.connection.is_some() {
             self.items = self.stored_items();
         }
     }
 
+    /// Nothing writes the in-memory store from outside the page, so there is nothing to reread.
+    #[cfg(target_family = "wasm")]
+    pub fn refresh(&mut self) {}
+
     /// `checkIntegrity(full)`: SQLite's verdict, `ok` for a healthy file.
+    #[cfg(target_family = "wasm")]
+    pub fn check_integrity(&mut self, _full: bool) -> String {
+        "ok".into()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     pub fn check_integrity(&mut self, full: bool) -> String {
         let Some(connection) = self.connection.as_ref() else { return "ok".into() };
         let sql = if full { "PRAGMA integrity_check" } else { "PRAGMA quick_check" };
@@ -102,16 +138,19 @@ impl Storage {
     }
 
     /// `getItems()` read from the database, not the cache.
+    #[cfg(not(target_family = "wasm"))]
     fn stored_items(&mut self) -> BTreeMap<String, String> {
         let result = read_items(self.connection());
         self.check(result, "getItems()").unwrap_or_default()
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn connection(&self) -> &Connection {
         self.connection.as_ref().expect("the connection lives until drop")
     }
 
     /// `handleSQLiteError`: logs the failure and marks the file for a rebuild on close.
+    #[cfg(not(target_family = "wasm"))]
     fn check<T>(&mut self, result: rusqlite::Result<T>, operation: &str) -> Option<T> {
         match result {
             Ok(value) => Some(value),
@@ -129,7 +168,8 @@ impl Storage {
 }
 
 /// `close(recovery)`: a healthy file is copied to `.backup`; a broken one, or data that only lived in memory,
-/// is written to a fresh file from the cache.
+/// is written to a fresh file from the cache. A browser has no file to close: the store is the cache.
+#[cfg(not(target_family = "wasm"))]
 impl Drop for Storage {
     fn drop(&mut self) {
         let Some(connection) = self.connection.take() else { return };
@@ -151,11 +191,13 @@ impl Drop for Storage {
 
 /// One item of a database another app owns (an import): opened read-only, so neither the file nor its journal
 /// changes; `None` when the file or the key is missing or the database is locked.
+#[cfg(not(target_family = "wasm"))]
 pub fn read_item(path: &Path, key: &str) -> Option<String> {
     let connection = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
     connection.query_row("SELECT value FROM ItemTable WHERE key = ?1", params![key], |row| row.get_ref(0).map(text)).ok()
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn connect(path: &Path) -> (Connection, bool) {
     let error = match do_connect(path) {
         Ok(connection) => return (connection, false),
@@ -176,12 +218,14 @@ fn connect(path: &Path) -> (Connection, bool) {
 }
 
 /// Opens the file and runs the statements that create the table and prove the file is a database.
+#[cfg(not(target_family = "wasm"))]
 fn do_connect(path: &Path) -> rusqlite::Result<Connection> {
     let connection = Connection::open(path)?;
     connection.execute_batch("PRAGMA user_version = 1;CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB);")?;
     Ok(connection)
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn read_items(connection: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     let mut statement = connection.prepare("SELECT * FROM ItemTable")?;
     let rows = statement.query_map([], |row| Ok((text(row.get_ref(0)?), text(row.get_ref(1)?))))?;
@@ -189,6 +233,7 @@ fn read_items(connection: &Connection) -> rusqlite::Result<BTreeMap<String, Stri
 }
 
 /// Upstream writes strings, which SQLite stores as TEXT; a BLOB written by another tool is read as UTF-8.
+#[cfg(not(target_family = "wasm"))]
 fn text(value: ValueRef) -> String {
     match value {
         ValueRef::Text(bytes) | ValueRef::Blob(bytes) => String::from_utf8_lossy(bytes).into_owned(),
@@ -199,6 +244,7 @@ fn text(value: ValueRef) -> String {
 }
 
 /// Recreates the file from `items` and backs it up, as upstream's recovery connection does on its own close.
+#[cfg(not(target_family = "wasm"))]
 fn recover(path: &Path, items: &BTreeMap<String, String>) -> Result<(), Box<dyn Error>> {
     fs::remove_file(path)?;
     let mut connection = do_connect(path)?;
