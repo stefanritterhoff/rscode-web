@@ -1,6 +1,7 @@
 //! Grammar contributions of extensions, as `TMGrammarFactory` and `TMScopeRegistry` keep them, and
 //! the grammars built from them.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,13 @@ struct Definition {
     unbalanced_bracket_selectors: Vec<String>,
 }
 
+/// The text of a grammar file by its path: `TMGrammarFactory`'s `ITMGrammarFactoryHost.readFile`, which the factory
+/// hands vscode-textmate's `Registry` as `loadGrammar`. A desktop answers it from the extension's folder with
+/// `std::fs`; a browser has no folder to read, so it is given the text the build compiled in - and a grammar file it
+/// was not given is a grammar that does not load.
+#[cfg(target_family = "wasm")]
+pub type GrammarFiles = fn(&Path) -> Option<&'static str>;
+
 #[derive(Default)]
 pub struct Registry {
     /// A later contribution of a scope replaces the earlier one.
@@ -29,9 +37,35 @@ pub struct Registry {
     sources: RefCell<HashMap<String, Option<Rc<RawGrammarSource>>>>,
     /// vscode-textmate `SyncRegistry._grammars`: one grammar per language, its compiled regexes shared by every document.
     grammars: RefCell<HashMap<String, Option<Rc<Grammar>>>>,
+    #[cfg(target_family = "wasm")]
+    files: Option<GrammarFiles>,
 }
 
 impl Registry {
+    /// Where the grammar files are, for a browser that cannot read them itself (`app/src/languages/web.rs`); the
+    /// grammars already built are dropped, since they were built from nothing.
+    #[cfg(target_family = "wasm")]
+    pub fn compile_in(&mut self, files: GrammarFiles) {
+        self.files = Some(files);
+        self.grammars.get_mut().clear();
+    }
+
+    /// `ITMGrammarFactoryHost.readFile` for one grammar: borrowed from the module in a browser, read from the disk on a
+    /// desktop.
+    fn read_file(&self, path: &Path) -> Result<Cow<'static, str>, String> {
+        #[cfg(target_family = "wasm")]
+        {
+            self.files
+                .and_then(|files| files(path))
+                .map(Cow::Borrowed)
+                .ok_or_else(|| format!("{} is not compiled into this module", path.display()))
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            std::fs::read_to_string(path).map(Cow::Owned).map_err(|error| error.to_string())
+        }
+    }
+
     /// `extensions`: each extension's folder and its package.json, in registration order.
     pub fn new<'a>(extensions: impl IntoIterator<Item = (&'a Path, &'a Value)>) -> Registry {
         let mut registry = Registry::default();
@@ -133,7 +167,7 @@ impl Registry {
             return source.clone();
         }
         let source = self.definitions.get(scope_name).and_then(|definition| {
-            let loaded = std::fs::read_to_string(&definition.path).map_err(|e| e.to_string()).and_then(|content| RawGrammarSource::parse(&content, &definition.path.to_string_lossy()));
+            let loaded = self.read_file(&definition.path).and_then(|content| RawGrammarSource::parse(&content, &definition.path.to_string_lossy()));
             match loaded {
                 Ok(source) => Some(Rc::new(source)),
                 Err(error) => {
