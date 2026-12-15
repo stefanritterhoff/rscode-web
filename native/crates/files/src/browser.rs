@@ -15,6 +15,17 @@
 //! no `move()` the port can rely on, so `rename` and `copy` answer `Unavailable` rather than pretending
 //! (`web/plan.md` N2, `web/decisions.md` "The page owns the file system, and Rust holds a cache of it").
 //!
+//! The seam has two halves. The first is the boot tree - what the page opened and walked before `init()` - and it
+//! answers the window's workspace root (`root`). The second is what a *dialog* takes: the File menu's Open Folder
+//! and Open File are the browser's own pickers, and what one answers is a handle the page keeps, so the page walks
+//! it (a folder) or reads it (a file, the root being the file itself) and hands the roots over through
+//! `register`; this module is the file service that takes ownership of them, as upstream's
+//! `registerDirectoryHandle`/`registerFileHandle` does. Every call finds the root that holds its resource, which is
+//! why a pick needs neither a reload nor a second provider - `files::fs` already asked this module for every path.
+//!
+//! One export goes the other way: the page answers a pick with `crate::file_dialog::page_answer`, the single
+//! function the coordinator exports from the module (`web/app/index.html` calls it `rscode_open_dialog`).
+//!
 //! Nothing here is `unsafe` in the sense `docs/memory-safety.md` means: the one `unsafe extern` block is
 //! edition 2024's spelling for *every* foreign declaration, and it declares no pointer, no `Send`/`Sync`
 //! impl and no `unsafe fn`.
@@ -23,6 +34,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::{DIRECTORY, FILE, FILE_EXISTS, FILE_IS_A_DIRECTORY, FILE_NOT_FOUND, FILE_TOO_LARGE, NO_PERMISSIONS, Resource, Result, Stat, UNAVAILABLE, UNKNOWN, provider_error};
@@ -48,6 +60,9 @@ pub const CAPABILITIES: u32 = 2 | 4 | 1 << 10;
 ///   then still noticed, at the cost of one call per lookup until it does.
 /// - `write`, `mkdir` and `remove` answer `1` when the page has queued the work through a handle and `0`
 ///   when it knows it cannot, which is the only case this side can report as an error.
+/// - `dialogs()` and `openDialog(files, folders, multiple)` are the dialog half: whether the browser has a picker,
+///   and the picker itself. Both are declared `catch`, so a page shell without them reads as "no dialog" instead of
+///   trapping - which is what keeps a seam change from having to land with the page in one commit.
 #[wasm_bindgen]
 unsafe extern "C" {
     #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = pick)]
@@ -61,6 +76,18 @@ unsafe extern "C" {
 
     #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = remove)]
     fn page_remove(path: &str) -> u32;
+
+    /// `WebFileSystemAccess.supported()`: `1` when the page has the File System Access API, `0` when it does not.
+    /// A page whose shell predates the dialog seam answers nothing, and `catch` turns that missing function into the
+    /// `0` this side reads as "no dialog", rather than a trap in the middle of a menu.
+    #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = dialogs, catch)]
+    fn page_dialogs() -> std::result::Result<u32, JsValue>;
+
+    /// `showOpenDialog`'s picker: `1` when the page started the browser's own (`showOpenFilePicker` for `files`,
+    /// `showDirectoryPicker` for `folders`), which registers what the user chose (`register`) and answers the waiting
+    /// dialog (`crate::file_dialog::page_answer`); `0` when the browser has no picker at all.
+    #[wasm_bindgen(js_namespace = ["globalThis", "rscode", "fs"], js_name = openDialog, catch)]
+    fn page_open_dialog(files: bool, folders: bool, multiple: bool) -> std::result::Result<u32, JsValue>;
 }
 
 /// The tree the page published, as JSON: `{"root":"/my-project","source":"folder","entries":[…]}` with
@@ -143,7 +170,8 @@ impl Tree {
         };
         let mut children = Vec::new();
         for (path, entry) in self.entries.range(prefix.clone()..).take_while(|(path, _)| path.starts_with(&prefix)) {
-            if let Some(name) = path.strip_prefix(&prefix)
+            // `""` is the root's own entry, which a file root has: it is the folder, not a child of it.
+            if let Some(name) = path.strip_prefix(&prefix).filter(|name| !name.is_empty())
                 && !name.contains('/')
             {
                 children.push((name.to_owned(), entry.file_type()));
@@ -173,7 +201,7 @@ impl Tree {
     }
 }
 
-/// What the page answered, kept so a lookup does not cross into JavaScript again.
+/// What `pick()` answered, kept so a lookup does not cross into JavaScript again.
 enum Loaded {
     Tree(Tree),
     /// The page opened nothing: every call answers `Unavailable` with that reason.
@@ -183,8 +211,23 @@ enum Loaded {
     Broken(String),
 }
 
+/// Everything the page has handed over: the tree it published before the module ran, and the roots it
+/// registered afterwards.
+///
+/// One folder was all the seam had until the menus could pick: a page's dialog is the browser's own picker, and
+/// what it answers is a *handle* the page takes ownership of (`registerDirectoryHandle`/`registerFileHandle` of
+/// upstream's `htmlFileSystemProvider`). Each of those is a root here, and a lookup finds the root that holds the
+/// resource, so a folder picked after boot is served without a reload and without a second provider.
+struct Held {
+    /// The tree `pick()` answered: the page's own folder, which is the window's workspace root (`root`), and
+    /// `None` until asked - or after an answer of `""`, which is asked again (`ensure_loaded`).
+    boot: Option<Loaded>,
+    /// The roots a pick registered (`register`), searched after the boot tree's.
+    picked: Vec<Tree>,
+}
+
 thread_local! {
-    static TREE: RefCell<Option<Loaded>> = const { RefCell::new(None) };
+    static HELD: RefCell<Held> = const { RefCell::new(Held { boot: None, picked: Vec::new() }) };
 }
 
 /// `Unavailable`, the code the file service shows as "provider does not support it", for the calls a page
@@ -197,58 +240,177 @@ fn no_folder() -> crate::FileError {
     unavailable("a browser has no folder open: the page's `rscode.fs.pick()` answered nothing".to_owned())
 }
 
-fn read_tree<T>(read: impl FnOnce(&Tree) -> Result<T>) -> Result<T> {
+fn broken(error: &str) -> crate::FileError {
+    unavailable(format!("the page's `rscode.fs.pick()` answered a tree that did not parse: {error}"))
+}
+
+/// A resource outside every root the page holds: `FILE_NOT_FOUND`, not `Unavailable`, because the page's file
+/// system is exactly what it handed over and what is outside it is not there to be read. The message names the
+/// roots, because a page that answers "not found" for `/etc/passwd` without saying why reads like a bug.
+fn outside(resource: &Resource) -> crate::FileError {
+    if resource.scheme != "file" {
+        return unavailable(format!("a browser serves the `file` scheme only; '{}' belongs to another provider", resource.for_error()));
+    }
+    let roots: Vec<String> = HELD.with(|cell| cell.borrow().roots().map(|tree| format!("'{}'", tree.root.display())).collect());
+    match roots.is_empty() {
+        true => no_folder(),
+        false => provider_error(
+            FILE_NOT_FOUND,
+            format!("ENOENT: no such file or directory, lstat '{}' (the page holds only {})", resource.for_error(), roots.join(", ")),
+        ),
+    }
+}
+
+impl Held {
+    /// The boot tree and then the registered roots, in the order a lookup asks them.
+    fn roots(&self) -> impl Iterator<Item = &Tree> {
+        self.boot.iter().filter_map(|loaded| match loaded {
+            Loaded::Tree(tree) => Some(tree),
+            _ => None,
+        }).chain(self.picked.iter())
+    }
+}
+
+/// The path of `resource` relative to a tree's root - `""` for the root itself - and `None` when the resource is
+/// not under that root. A root and a resource that share a prefix without a `/` between them do not match.
+fn in_tree(tree: &Tree, resource: &Resource) -> Option<String> {
+    let root = tree.root.to_string_lossy().trim_end_matches('/').to_owned();
+    let path = resource.path.trim_end_matches('/');
+    if path == root {
+        return Some(String::new());
+    }
+    path.strip_prefix(&root).filter(|rest| rest.starts_with('/')).map(|rest| rest.trim_start_matches('/').to_owned())
+}
+
+fn read_tree<T>(resource: &Resource, read: impl FnOnce(&Tree, String) -> Result<T>) -> Result<T> {
     ensure_loaded();
-    TREE.with(|cell| match cell.borrow().as_ref() {
-        Some(Loaded::Tree(tree)) => read(tree),
-        Some(Loaded::Broken(error)) => Err(unavailable(format!("the page's `rscode.fs.pick()` answered a tree that did not parse: {error}"))),
-        Some(Loaded::Absent) | None => Err(no_folder()),
+    HELD.with(|cell| {
+        let held = cell.borrow();
+        match held.boot.as_ref() {
+            Some(Loaded::Broken(error)) => return Err(broken(error)),
+            Some(Loaded::Tree(tree)) => {
+                if let Some(relative) = in_tree(tree, resource) {
+                    return read(tree, relative);
+                }
+            }
+            Some(Loaded::Absent) | None => {}
+        }
+        for tree in &held.picked {
+            if let Some(relative) = in_tree(tree, resource) {
+                return read(tree, relative);
+            }
+        }
+        Err(outside(resource))
     })
 }
 
-fn write_tree<T>(write: impl FnOnce(&mut Tree) -> Result<T>) -> Result<T> {
+fn write_tree<T>(resource: &Resource, write: impl FnOnce(&mut Tree, String) -> Result<T>) -> Result<T> {
     ensure_loaded();
-    TREE.with(|cell| match cell.borrow_mut().as_mut() {
-        Some(Loaded::Tree(tree)) => write(tree),
-        Some(Loaded::Broken(error)) => Err(unavailable(format!("the page's `rscode.fs.pick()` answered a tree that did not parse: {error}"))),
-        Some(Loaded::Absent) | None => Err(no_folder()),
-    })
+    let answer = HELD.with(|cell| {
+        let mut held = cell.borrow_mut();
+        let Held { boot, picked } = &mut *held;
+        if let Some(Loaded::Broken(error)) = boot.as_ref() {
+            return Some(Err(broken(error)));
+        }
+        if let Some(Loaded::Tree(tree)) = boot.as_mut()
+            && let Some(relative) = in_tree(tree, resource)
+        {
+            return Some(write(tree, relative));
+        }
+        // The registered roots, through the same borrow so the write lands in the tree it was found in.
+        let index = picked.iter().position(|tree| in_tree(tree, resource).is_some())?;
+        let relative = in_tree(&picked[index], resource).expect("found just above");
+        Some(write(&mut picked[index], relative))
+    });
+    match answer {
+        Some(answer) => answer,
+        None => Err(outside(resource)),
+    }
 }
 
 /// Reads the page's tree, once: a page that answered `""` is asked again on the next call, because a
-/// folder opened after the first frame (a pick, a drop) must not leave the workbench with no folder for
-/// the rest of the session.
+/// folder opened after the first frame (a drop) must not leave the workbench with no folder for the rest of
+/// the session. A root a pick registered is not asked for again: the page handed it over (`register`).
 fn ensure_loaded() {
-    TREE.with(|cell| {
-        let answered = match cell.borrow().as_ref() {
-            Some(Loaded::Absent) | None => true,
-            Some(Loaded::Tree(_)) | Some(Loaded::Broken(_)) => false,
-        };
-        if !answered {
-            return;
-        }
-        let json = page_pick();
-        let loaded = match json.is_empty() {
-            true => Loaded::Absent,
-            false => match serde_json::from_str::<Wire>(&json) {
-                Ok(wire) => Loaded::Tree(Tree::from_wire(wire)),
-                Err(error) => Loaded::Broken(error.to_string()),
-            },
-        };
-        *cell.borrow_mut() = Some(loaded);
+    let ask = HELD.with(|cell| match cell.borrow().boot.as_ref() {
+        Some(Loaded::Absent) | None => true,
+        Some(Loaded::Tree(_)) | Some(Loaded::Broken(_)) => false,
     });
+    if !ask {
+        return;
+    }
+    let json = page_pick();
+    let loaded = match json.is_empty() {
+        true => Loaded::Absent,
+        false => match serde_json::from_str::<Wire>(&json) {
+            Ok(wire) => Loaded::Tree(Tree::from_wire(wire)),
+            Err(error) => Loaded::Broken(error.to_string()),
+        },
+    };
+    HELD.with(|cell| cell.borrow_mut().boot = Some(loaded));
 }
 
-/// Forgets the tree, so the next call asks the page again: what a page that opened another folder calls
-/// through `files::browser::forget` before it re-reads (`web/app/index.html` reloads instead today).
+/// Forgets the tree the page published, so the next call asks the page again: what a page that opened another
+/// folder calls through `files::browser::forget` before it re-reads. The roots a pick registered stay - the page
+/// already handed those over.
 pub fn forget() {
-    TREE.with(|cell| *cell.borrow_mut() = None);
+    HELD.with(|cell| cell.borrow_mut().boot = None);
 }
 
-/// Whether the page has a folder at all, and where it is: the window's workspace root on the page
-/// (`crates/app/src/main.rs`'s wasm arm opens it, so the explorer has something to list).
+/// The wire of a registered root: `{"roots":[{"root":"/my-project","source":"folder","entries":[…]}]}`, each root
+/// the shape `pick()` answers.
+#[derive(serde::Deserialize)]
+struct Registered {
+    roots: Vec<Wire>,
+}
+
+/// `registerDirectoryHandle` and `registerFileHandle` (`htmlFileSystemProvider`, `WebFileSystemAccess`): the page
+/// hands over a root it has already walked (a folder) or read (a file), and this cache answers for it from now on.
+/// Answers the paths, which is what the dialog service resolves a pick with - upstream's URIs.
+///
+/// A file is a root of its own whose single entry sits at `""`, so the root is the file: `stat`, `read_file` and
+/// `write_file` on its path are the file's, and it has no children. Registering a root whose path is already held
+/// replaces it, which is what a page that read the same folder again answers with.
+pub fn register(json: &str) -> std::result::Result<Vec<PathBuf>, String> {
+    let registered: Registered = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    let mut paths = Vec::new();
+    for wire in registered.roots {
+        let tree = Tree::from_wire(wire);
+        let path = tree.root.clone();
+        HELD.with(|cell| {
+            let mut held = cell.borrow_mut();
+            match held.boot.as_mut() {
+                Some(Loaded::Tree(boot)) if boot.root == path => *boot = tree,
+                _ => match held.picked.iter_mut().find(|existing| existing.root == path) {
+                    Some(existing) => *existing = tree,
+                    None => held.picked.push(tree),
+                },
+            }
+        });
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+/// `WebFileSystemAccess.supported(mainWindow)`: whether the page has the File System Access API at all, which is
+/// what decides between the browser's picker and upstream's unsupported-browser warning. `false` where the page
+/// publishes no such answer, which is a page whose shell predates the dialog seam.
+pub fn dialogs() -> bool {
+    page_dialogs().unwrap_or(0) != 0
+}
+
+/// `showOpenDialog`'s picker: the page shows the browser's own, for `files` or for `folders`
+/// (`showOpenFilePicker`/`showDirectoryPicker`), and calls `rscode_open_dialog` with the roots it registered when
+/// the user settles it. Answers whether a picker started: `false` where the page has none, or no dialog seam.
+pub fn open_dialog(files: bool, folders: bool, multiple: bool) -> bool {
+    page_open_dialog(files, folders, multiple).unwrap_or(0) != 0
+}
+
+/// The tree the page published at boot, or `None` when it opened nothing: the window's workspace root on the page
+/// (`crates/app/src/main.rs`'s wasm arm opens it, so the explorer has something to list). A root a pick registered
+/// is not answered here - it is not a workspace, it is a folder or a file the workbench is about to open.
 pub fn root() -> Option<PathBuf> {
-    read_tree(|tree| Ok(Some(tree.root.clone()))).unwrap_or_default()
+    read_boot(|tree| tree.root.clone()).filter(|path| !path.as_os_str().is_empty())
 }
 
 /// Whether the page handed over a folder.
@@ -258,30 +420,15 @@ pub fn present() -> bool {
 
 /// `folder · my-project` / `opfs · /` for the status bar, in the spike's wording for the source.
 pub fn describe() -> String {
-    read_tree(|tree| Ok(format!("{} · {}", tree.source, tree.root.display()))).unwrap_or_default()
+    read_boot(|tree| format!("{} · {}", tree.source, tree.root.display())).unwrap_or_default()
 }
 
-/// The path of a resource relative to the page's root, `""` for the root itself.
-///
-/// A resource outside the root is `FILE_NOT_FOUND`, not `Unavailable`: the page holds one folder, and what
-/// is outside it is not there to be read. The message names that, because a page that reports "not found"
-/// for `/etc/passwd` without saying why reads like a bug.
-fn relative(tree: &Tree, resource: &Resource) -> Result<String> {
-    if resource.scheme != "file" {
-        return Err(unavailable(format!("a browser serves the `file` scheme only; '{}' belongs to another provider", resource.for_error())));
-    }
-    let root = tree.root.to_string_lossy().trim_end_matches('/').to_owned();
-    let path = resource.path.trim_end_matches('/');
-    if path == root {
-        return Ok(String::new());
-    }
-    match path.strip_prefix(&root).filter(|rest| rest.starts_with('/')) {
-        Some(rest) => Ok(rest.trim_start_matches('/').to_owned()),
-        None => Err(provider_error(
-            FILE_NOT_FOUND,
-            format!("ENOENT: no such file or directory, lstat '{}' (the page holds only '{root}')", resource.for_error()),
-        )),
-    }
+fn read_boot<T>(read: impl FnOnce(&Tree) -> T) -> Option<T> {
+    ensure_loaded();
+    HELD.with(|cell| match cell.borrow().boot.as_ref() {
+        Some(Loaded::Tree(tree)) => Some(read(tree)),
+        _ => None,
+    })
 }
 
 fn not_found(resource: &Resource) -> crate::FileError {
@@ -296,8 +443,7 @@ fn not_found(resource: &Resource) -> crate::FileError {
 /// moment a write lands is the browser's, so half the readings would be stale; the honest answer is "unknown",
 /// which is what `0` means to upstream's `IStat` too.
 pub fn stat(resource: &Resource) -> Result<Stat> {
-    read_tree(|tree| {
-        let relative = relative(tree, resource)?;
+    read_tree(resource, |tree, relative| {
         let Some(entry) = tree.entry(&relative) else {
             return match tree.is_directory(&relative) {
                 true => Ok(Stat { file_type: DIRECTORY, ctime: 0, mtime: 0, size: 0, permissions: None }),
@@ -310,8 +456,7 @@ pub fn stat(resource: &Resource) -> Result<Stat> {
 
 /// `DiskFileSystemProvider.readdir`: the names below a folder, a file refused as `EntryNotADirectory`.
 pub fn read_dir(resource: &Resource) -> Result<Vec<(String, u32)>> {
-    read_tree(|tree| {
-        let relative = relative(tree, resource)?;
+    read_tree(resource, |tree, relative| {
         match tree.is_directory(&relative) {
             true => Ok(tree.children(&relative)),
             false => Err(provider_error(crate::FILE_NOT_A_DIRECTORY, format!("ENOTDIR: not a directory, scandir '{}'", resource.for_error()))),
@@ -323,8 +468,7 @@ pub fn read_dir(resource: &Resource) -> Result<Vec<(String, u32)>> {
 /// or over its per-file limit - answers with the reason it gave, because a browser gives this side no bytes
 /// to fall back on: the page would have to read the handle again, and that is a promise.
 pub fn read_file(resource: &Resource) -> Result<Vec<u8>> {
-    read_tree(|tree| {
-        let relative = relative(tree, resource)?;
+    read_tree(resource, |tree, relative| {
         let Some(entry) = tree.entry(&relative) else {
             if tree.is_directory(&relative) {
                 return Err(provider_error(FILE_IS_A_DIRECTORY, "File is a directory"));
@@ -357,8 +501,7 @@ pub fn write_file(resource: &Resource, content: &[u8], create: bool, overwrite: 
         )));
     };
     let text = text.to_owned();
-    write_tree(|tree| {
-        let relative = relative(tree, resource)?;
+    write_tree(resource, |tree, relative| {
         match tree.entry(&relative) {
             Some(entry) if entry.directory => return Err(provider_error(FILE_IS_A_DIRECTORY, "File is a directory")),
             Some(_) if !overwrite => return Err(provider_error(FILE_EXISTS, "File already exists")),
@@ -377,8 +520,7 @@ pub fn write_file(resource: &Resource, content: &[u8], create: bool, overwrite: 
 /// `DiskFileSystemProvider.mkdir`: one folder, as `std::fs::create_dir`, whose missing parents
 /// `files::create_folder`'s `mkdirp` walks.
 pub fn mkdir(resource: &Resource) -> Result<()> {
-    write_tree(|tree| {
-        let relative = relative(tree, resource)?;
+    write_tree(resource, |tree, relative| {
         if relative.is_empty() {
             return Err(provider_error(FILE_EXISTS, "File already exists"));
         }
@@ -400,8 +542,7 @@ pub fn delete(resource: &Resource, recursive: bool, use_trash: bool) -> Result<(
     if use_trash {
         return Err(unavailable(format!("Unable to move '{}' to the Trash: a browser has no Trash", resource.for_error())));
     }
-    write_tree(|tree| {
-        let relative = relative(tree, resource)?;
+    write_tree(resource, |tree, relative| {
         if relative.is_empty() {
             return Err(unavailable("a browser cannot delete the folder it opened, which is the page's whole file system".to_owned()));
         }
