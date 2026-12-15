@@ -244,7 +244,15 @@ fn main() {
             let theme = crate::theme::web_theme().expect("the compiled-in color theme parses");
             let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), PathBuf::from("/rscode/User"), None)));
             let host = host_sync::HostSync::new(std::sync::mpsc::channel().0);
-            cx.new(|cx| Workbench::new(theme, PathBuf::from("/"), workspace, languages::Languages::new(&[]), settings, host, cx))
+            cx.new(|cx| {
+                let mut workbench = Workbench::new(theme, PathBuf::from("/"), workspace, languages::Languages::new(&[]), settings, host, cx);
+                // Without the default keybindings every chord falls through to the editor and types its
+                // letter: `Ctrl+S` inserts an `s` instead of saving (`web/briefs.md`, N5). The user's own
+                // `keybindings.json` lives under the page's data folder, which has nothing in it yet, so the
+                // read fails into the empty table that is the truth for a page.
+                workbench.load_keybindings(keybindings::default_keybindings(&[]), PathBuf::from("/rscode/User/keybindings.json"));
+                workbench
+            })
         })
         .expect("the browser platform opens the first window");
         cx.activate(true);
