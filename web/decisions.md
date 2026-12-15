@@ -1,5 +1,23 @@
 # Decisions
 
+## A probe compares parsed numbers, and the mirror is where it reads them
+
+`web/tools/probe-sidebar.mjs` passed its first CI run with the caret bug still in the page. It
+matched the mirror's label with `/Ln (\d+), Col (\d+)/`, but `a11y.rs`'s `position()` writes
+`"Line {0}, Column {1}"` - upstream's `AnnounceCursorPosition` wording, not the status bar's
+`Ln x, Col y`. The regex never matched, every position object came back with no `line` and no
+`column`, and the equality checks that were supposed to catch the bug compared `undefined` with
+`undefined` and went green. Only the two checks that asked for an integer failed, which is what
+gave it away.
+
+Two rules follow. A probe that reads a label parses it against the string the app actually writes,
+and asserts the parsed value exists before comparing it to anything else. And where a number can be
+read instead of clicked, it is: the accessible mirror's left edge is placed from the same insets the
+canvas draws with (`a11y.rs`'s `place()`), so it is 238 with the sidebar open and 48 with it hidden.
+That makes the geometry checkable without a single click - and a click in the sidebar is not a
+caret test anyway, because it lands on an explorer row, opens that file, and resets the caret to
+1:1, which is what it should do.
+
 ## The page's geometry lives in `metrics.rs`, in upstream's terms
 
 The owner's order is geometry, fonts, colours, behaviour - and the geometry was the weakest:

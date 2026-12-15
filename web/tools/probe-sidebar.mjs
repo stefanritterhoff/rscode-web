@@ -12,7 +12,12 @@
 // two constants move with it, and the failure message prints both.
 //
 // The caret's position is read from the accessible mirror, which is a real `<textarea role="textbox">`
-// whose `aria-describedby` node holds the "Ln L, Col C" label - the same seam `probe-a11y.mjs` uses.
+// whose `aria-describedby` node holds the "Line L, Column C" label - the same seam `probe-a11y.mjs` uses.
+// Its left edge is the editor's column, because `a11y.rs` places the mirror from the same insets the
+// canvas draws with, so it is also the geometry check: 238 wide open, 48 with the sidebar hidden.
+//
+// Nothing here taps the sidebar while it is drawn. That lands on an explorer row, which opens a file
+// and resets the caret - correct behaviour, and a different test.
 const url = process.argv[2] ?? "http://127.0.0.1:8083/";
 const out = process.argv[3] ?? "/tmp/sidebar.png";
 
@@ -45,15 +50,18 @@ await Promise.race([
 await page.waitForSelector("canvas", { timeout: 120000 });
 await page.waitForTimeout(1200);
 
-/// The "Ln L, Col C" the accessible mirror describes, and the insets the editor published with it.
+/// The "Line L, Column C" the accessible mirror describes, and the x its left edge sits at.
 async function position() {
   return page.evaluate(() => {
     const text = document.querySelector('[role="textbox"]');
     const described = text?.getAttribute("aria-describedby");
     const node = described ? document.getElementById(described) : null;
     const label = node?.textContent ?? "";
-    const match = /Ln (\d+), Col (\d+)/.exec(label);
-    return match ? { line: Number(match[1]), column: Number(match[2]), label } : { label };
+    const match = /Line (\d+), Column (\d+)/.exec(label);
+    const left = text ? Math.round(text.getBoundingClientRect().left) : null;
+    return match
+      ? { line: Number(match[1]), column: Number(match[2]), left, label }
+      : { left, label };
   });
 }
 
@@ -61,55 +69,67 @@ const ROW_Y = 120;
 const CELL_X_WITH_SIDEBAR = 340;
 const CELL_X_WITHOUT_SIDEBAR = 150;
 const SIDEBAR_SHIFT = CELL_X_WITH_SIDEBAR - CELL_X_WITHOUT_SIDEBAR;
+// `metrics.rs`: `activity_bar_width` 48, plus `sidebar_width` 190 while the sidebar is drawn.
+const MIRROR_LEFT_WITH_SIDEBAR = 238;
+const MIRROR_LEFT_WITHOUT_SIDEBAR = 48;
 
 const boot = await position();
 check("the mirror describes a position", Number.isInteger(boot.column), JSON.stringify(boot));
+check(
+  "the mirror starts after the sidebar",
+  boot.left === MIRROR_LEFT_WITH_SIDEBAR,
+  `the mirror starts at ${boot.left}, expected ${MIRROR_LEFT_WITH_SIDEBAR}`,
+);
 
 // 1. With the sidebar drawn, the far x names a column well past the first one.
 await page.mouse.click(CELL_X_WITH_SIDEBAR, ROW_Y);
 await page.waitForTimeout(400);
 const visible = await position();
-check("a tap in the text names its column", visible.column > 3, JSON.stringify(visible));
-
-// 2. The near x is inside the sidebar, so it does not reach the text at all.
-await page.mouse.click(CELL_X_WITHOUT_SIDEBAR, ROW_Y);
-await page.waitForTimeout(400);
-const inSidebar = await position();
 check(
-  "a tap on the sidebar leaves the caret alone",
-  inSidebar.column === visible.column && inSidebar.line === visible.line,
-  `${JSON.stringify(visible)} -> ${JSON.stringify(inSidebar)}`,
+  "a tap in the text names its column",
+  Number.isInteger(visible.column) && visible.column > 3,
+  JSON.stringify(visible),
 );
 
-// 3. Hide the sidebar. The editor column takes its width, so the text moves left by exactly that.
+// 2. Hide the sidebar. The editor column takes its width, so the text moves left by exactly that,
+// and the caret does not move with it.
 await page.keyboard.press("Control+b");
 await page.waitForTimeout(500);
 const hidden = await position();
-check("Ctrl+B keeps the caret where it was", hidden.column === visible.column, JSON.stringify(hidden));
+check(
+  "Ctrl+B keeps the caret where it was",
+  hidden.column === visible.column && hidden.line === visible.line,
+  `${JSON.stringify(visible)} -> ${JSON.stringify(hidden)}`,
+);
+check(
+  "Ctrl+B moves the editor under the activity bar",
+  hidden.left === MIRROR_LEFT_WITHOUT_SIDEBAR,
+  `the mirror starts at ${hidden.left}, expected ${MIRROR_LEFT_WITHOUT_SIDEBAR}`,
+);
 
-// 4. The same character cell is now 190px to the left: the two taps must name the same column.
+// 3. The same character cell is now 190px to the left: the two taps must name the same column.
 await page.mouse.click(CELL_X_WITHOUT_SIDEBAR, ROW_Y);
 await page.waitForTimeout(400);
 const moved = await position();
 check(
   "a tap at the moved cell names the same column",
-  moved.column === visible.column,
-  `${CELL_X_WITH_SIDEBAR} names ${visible.column}, ${CELL_X_WITHOUT_SIDEBAR} names ${moved.column} (shift ${SIDEBAR_SHIFT})`,
+  moved.column === visible.column && moved.line === visible.line,
+  `${CELL_X_WITH_SIDEBAR} names ${visible.line}:${visible.column}, ${CELL_X_WITHOUT_SIDEBAR} names ${moved.line}:${moved.column} (shift ${SIDEBAR_SHIFT})`,
 );
 
-// 5. And back: the sidebar returns and the near tap is the sidebar's again.
+// 4. And back: the sidebar returns, the editor returns, and the caret is untouched by all of it.
 await page.keyboard.press("Control+b");
 await page.waitForTimeout(500);
-await page.mouse.click(CELL_X_WITHOUT_SIDEBAR, ROW_Y);
-await page.waitForTimeout(400);
 const restored = await position();
-check("Ctrl+B puts the sidebar back", restored.column === visible.column, JSON.stringify(restored));
+check(
+  "Ctrl+B puts the sidebar back",
+  restored.left === MIRROR_LEFT_WITH_SIDEBAR && restored.column === visible.column,
+  `the mirror starts at ${restored.left}, the caret is at ${JSON.stringify(restored)}`,
+);
 
 await page.screenshot({ path: out });
 check("no console errors", errors.length === 0, errors.join(" | "));
 
-console.log(
-  JSON.stringify({ boot, visible, inSidebar, hidden, moved, restored, shot: out }, null, 2),
-);
+console.log(JSON.stringify({ boot, visible, hidden, moved, restored, shot: out }, null, 2));
 await browser.close();
 process.exit(failures.length === 0 ? 0 : 1);
