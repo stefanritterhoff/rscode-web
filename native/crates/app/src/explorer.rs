@@ -205,7 +205,7 @@ impl FileTree {
         let rows = self.rows();
         // `CompressibleAsyncDataTree.getViewState`: a collapsed compact row lists none of its folders.
         let collapsed_compact: HashSet<&PathBuf> = rows.iter().filter(|row| !row.expanded).flat_map(|row| row.compressed.iter().map(|(path, _)| path)).collect();
-        let mut expanded: Vec<&PathBuf> = self.expanded.iter().filter(|path| path.exists() && !collapsed_compact.contains(path)).collect();
+        let mut expanded: Vec<&PathBuf> = self.expanded.iter().filter(|path| files::fs::exists(path) && !collapsed_compact.contains(path)).collect();
         expanded.extend(rows.iter().filter(|row| row.has_nests && row.expanded && !self.expanded.contains(&row.path)).map(|row| &row.path));
         json!({
             "focus": self.focused.iter().map(id).collect::<Vec<_>>(),
@@ -480,7 +480,7 @@ impl FileTree {
     /// Whether an item is a folder: as its provider last listed it, else on the disk.
     pub fn is_folder(&self, path: &Path) -> bool {
         match self.provider_resource(path) {
-            None => path.is_dir(),
+            None => disk_is_dir(path),
             Some(_) => self.is_root(path) || self.provider_listed(path).is_some_and(|is_dir| is_dir),
         }
     }
@@ -488,7 +488,7 @@ impl FileTree {
     /// Whether an item exists: as its provider last listed it, else on the disk.
     pub fn exists(&self, path: &Path) -> bool {
         match self.provider_resource(path) {
-            None => path.exists(),
+            None => files::fs::exists(path),
             Some(_) => self.is_root(path) || self.provider_listed(path).is_some(),
         }
     }
@@ -591,7 +591,7 @@ impl FileTree {
     /// asyncDataTree.ts `shouldAutoExpandSingleChild` with `autoExpandCompressedChildren`: a folder's only child, a
     /// folder that compresses with it, is expanded with it, since the compact row shows its children only then.
     fn expand_single_child_folders(&mut self, folder: &Path) {
-        if !self.compact_folders() || self.is_root(folder) || !folder.is_dir() {
+        if !self.compact_folders() || self.is_root(folder) || !disk_is_dir(folder) {
             return;
         }
         let mut folder = folder.to_path_buf();
@@ -621,7 +621,7 @@ impl FileTree {
             None => (self.view_state(scroll_top), self.expanded.clone()),
         };
         self.expanded = expanded_before.clone();
-        self.expanded.extend(marked.iter().filter(|path| path.is_dir()).cloned());
+        self.expanded.extend(marked.iter().filter(|path| disk_is_dir(path)).cloned());
         self.filter = Some(Filter { marked, start_state, expanded_before });
     }
 
@@ -852,6 +852,12 @@ struct Child {
     name: String,
     is_dir: bool,
     mtime: SystemTime,
+}
+
+/// `Path::is_dir` and `Path::exists`, which are `std::fs` and answer `false` on `wasm32-unknown-unknown`: a page's
+/// answers come from the folder it published (`files::fs`, `web/decisions.md`).
+fn disk_is_dir(path: &Path) -> bool {
+    files::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
 /// The items of `folder` in no order, excluded names too.

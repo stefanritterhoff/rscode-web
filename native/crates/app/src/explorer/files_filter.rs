@@ -82,7 +82,7 @@ impl FilesFilter {
         for name in relative.components() {
             let parent = dir.clone();
             dir.push(name);
-            excluded = self.evaluate(&dir, true, excluded, &|sibling| parent.join(sibling).exists()).is_excluded;
+            excluded = self.evaluate(&dir, true, excluded, &|sibling| files::fs::exists(&parent.join(sibling))).is_excluded;
         }
         excluded
     }

@@ -105,14 +105,16 @@ The clock is done (`crate::clock`), and so are the pure parts: `crate::mime`, `c
 
 ## The next increment
 
-Numbers below are the state after the batch closed.
+The workbench batch closed at zero errors, and the four rows that followed it are closed too: the icons, a folder, the file icon theme, and the first load under budget (13,214,732 gzipped against 15,000,000, from `opt-level = "z"` alone). What is left is the list below, each item a browser fact with a named shape.
 
 | # | Work | Why it is next | Done when |
 |---|---|---|---|
-| N1 | **Icons**: a generated `include_bytes!` table of the codicon SVGs, and `svg().data(bytes)` at the wasm arm of each icon helper | every icon is an `svg().external_path` and gpui reads that path with `std::fs::read`; on the page each one logs an error per frame and draws nothing, and the page's error mirror paints over the canvas | no `gpui::elements::svg` error in the console, and the activity bar, the container titles and the status bar draw their icons |
-| N2 | **A folder**: `files::BrowserFiles` over the File System Access API and OPFS, and `Disk`'s `std::fs` behind the seam (stages S2 and S4) | the page cannot open a file, so there is nothing to edit; `Disk` compiles for wasm and fails every call | `showDirectoryPicker()` opens a folder, the explorer lists it, a click opens a file with its language's colours |
-| N3 | **File icon theme** | `settings_file_icons` is native-only, so `workbench.file_icons` is `None` and `predefined_file_icon` returns `None` before it looks at an icon | the explorer and the tabs draw seti glyphs from a compiled-in theme |
-| N4 | **Budget** | 58,454,021 bytes after `wasm-bindgen`, 18,504,100 gzipped, against a 15 MB ceiling | `wasm-opt`, split and lazy load; first load ≤ 15 MB gzip |
+| N5 | **Token colours**: compile the built-in languages' `contributes.languages`/`grammars` and the grammars themselves into the module, the way `theme/web.rs` compiles the theme | the wasm `main` passes `Languages::new(&[])` and `textmate`'s registry reads each grammar with `std::fs`, so every file opens as Plain Text; it is the difference between a workbench and an editor | a Rust and a Markdown file draw the theme's token colours in the page |
+| N6 | **Search the folder in Rust**: a walk over the files `files::browser` holds, using `crates/search`'s query and `regex` for the matching, with the wasm arm of `spawn_text_search` calling it instead of answering `Err` | the engine is ripgrep and `std::process::Command` is `Unsupported`; the page now says so rather than claiming the path is missing | `Ctrl+Shift+F` returns hits for a query in the page |
+| N7 | **Paste** through an awaited clipboard read in the paste action (upstream's `await clipboardService.readText()`), not a second paste path | `gpui_web`'s `Platform::read_from_clipboard` answers `None` because `navigator.clipboard` is a promise, and the consumed keydown stops the browser's own `paste` | `Ctrl+V` and the context menu's Paste both put the clipboard in the buffer, multi-line and with indentation |
+| N8 | **The `web-time` panic**: find the `Instant - Duration` that underflows on a fast boot and make it `saturating_sub` | two boots in seventeen died in `web-time`'s `Instant::sub`, which kills the window and every click after it | 50 reloads of the page with no panic in the console |
+| N9 | **Small surfaces**: the four `workbench.action.zoom*` commands are registered nowhere, the sidebar's title actions wrap onto the first tree row, the find widget's Escape stops closing after a click moves the focus, and the palette's `?` filters to nothing where upstream shows "No matching commands" | found while walking the v1 list; each is one small fix in a file nobody has open | each behaves as upstream does, proved by a probe |
+| N10 | **The user's own files**: `keybindings::OS` is Linux on every page, and `keybindings::user_keybindings` reads through `std::fs` instead of `files::fs` | a Mac page's `Cmd` chord matches nothing, and a `keybindings.json` in the page's folder is never read | a rebound key works in the page, on a page that says it is a Mac |
 
 ## The two decisions left
 

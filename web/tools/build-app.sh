@@ -4,11 +4,26 @@
 # This is the build the goal is about: the crate that is rscode, not the feasibility page that
 # reimplements a slice of it (web/port-plan.md). It is served at /app/ beside that page so the two
 # can be compared while the port is pulled in, module by module.
+#
+# First load is this target's budget - 15 MB gzip, web/port-plan.md S10 - and the knob that buys it lives
+# here rather than in native/Cargo.toml: a workspace has one release profile and the desktop's is tuned for
+# speed (a chord has to reach a pixel), so the wasm build overrides the size knob through the environment
+# Cargo already reads instead of changing what the desktop compiles with. Measured on this module:
+# opt-level "z" takes 59,322,813 bytes / 18,792,115 gzipped after wasm-bindgen to 41,712,060 / 13,214,724;
+# `wasm-opt -Oz` over that buys a further 1.3 MB gzipped and is not used, because it also drops the name
+# section, and with it the Rust frames a browser prints in a panic stack, while 13.2 MB is inside the ceiling.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 root=$(cd "$here/.." && pwd)
 export VSCODE_SRC=${VSCODE_SRC:-$root/upstream}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$here/../../target-web}
+# `debug = "limited"` is 96 MB of DWARF in this module that wasm-bindgen strips off again, so the link pays
+# for it and nothing reads it. It does not change what is served; it changes how long the build takes.
+export CARGO_PROFILE_RELEASE_DEBUG=0
+export CARGO_INCREMENTAL=0
+# The size knob. Overridable, because a smaller module is worth measuring against a faster one
+# (CARGO_PROFILE_RELEASE_OPT_LEVEL=3 sh web/tools/build-app.sh is the profile native/Cargo.toml names).
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=${CARGO_PROFILE_RELEASE_OPT_LEVEL:-z}
 
 cargo build -p app --release --target wasm32-unknown-unknown --manifest-path "$root/native/Cargo.toml"
 
@@ -19,5 +34,15 @@ mkdir "$out"
 wasm-bindgen --target web --out-dir "$out" --no-typescript "$wasm"
 cp "$here/app/index.html" "$out/"
 
+served=$out/rscode_bg.wasm
+served_bytes=$(stat -c%s "$served")
+served_gzip=$(gzip -9 -c "$served" | wc -c)
 echo "module $(stat -c%s "$wasm") bytes, gzip $(gzip -9 -c "$wasm" | wc -c) bytes"
-echo "served $(stat -c%s "$out/rscode_bg.wasm") bytes, gzip $(gzip -9 -c "$out/rscode_bg.wasm" | wc -c) bytes"
+echo "served $served_bytes bytes, gzip $served_gzip bytes"
+# The ceiling, printed beside the number it judges (web/port-plan.md S10). A report and not a gate: the page
+# still has to boot and answer a click, and that is a browser step, not this one.
+if [ "$served_gzip" -le 15000000 ]; then
+  echo "budget: $served_gzip bytes gzipped, under the 15000000 the plan allows"
+else
+  echo "budget: $served_gzip bytes gzipped, $((served_gzip - 15000000)) over the 15000000 the plan allows"
+fi

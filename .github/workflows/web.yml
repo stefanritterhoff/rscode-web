@@ -202,6 +202,12 @@ jobs:
       # The port itself: native/crates/app built for wasm32-unknown-unknown, published beside the
       # feasibility page at /app/ so the two can be compared while the workbench is pulled back in
       # (web/port-plan.md). It is the crate the goal is about, and today it draws one frame.
+      #
+      # Its first load is the one number in this job with a ceiling of its own - 15 MB gzipped, S10 - so the
+      # served size is read back out of the log and annotated against it. An annotation and not a failed
+      # step: the number moves with every feature landed in native/crates/app, and a build that stops here is
+      # a build nothing else in this workflow learns from. A log without the size line is a different thing -
+      # the script changed shape - and that does fail.
       - name: Build the port
         run: |
           set -o pipefail
@@ -212,6 +218,19 @@ jobs:
             cat "$RUNNER_TEMP/build-app.log"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          budget=15000000
+          gzip_bytes=$(sed -n 's/^served [0-9]* bytes, gzip \([0-9]*\) bytes$/\1/p' "$RUNNER_TEMP/build-app.log")
+          if [[ -z $gzip_bytes ]]; then
+            echo "::error::web/tools/build-app.sh printed no line reading 'served <n> bytes, gzip <n> bytes'"
+            exit 1
+          fi
+          {
+            echo ""
+            echo "**First load $gzip_bytes bytes gzipped** against the $budget bytes web/port-plan.md S10 allows."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if (( gzip_bytes > budget )); then
+            echo "::warning::the port's first load is $gzip_bytes bytes gzipped, $(( gzip_bytes - budget )) over the $budget web/port-plan.md S10 allows"
+          fi
 
       # The check, and nothing around it: `--check` compares each crate's pass/fail and the capability
       # totals row, and ignores the blocker column, the prose and the page weight - the blocker follows

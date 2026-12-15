@@ -8,7 +8,7 @@ The capability table measures the page and not the port: a workbench written by 
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
 - crates that check for `wasm32-unknown-unknown`: **11 of 13**
 - page weight after `wasm-bindgen`: not built, not built gzipped
-- the port's own page (`web/app`, `native/crates/app` for wasm) after `wasm-bindgen`: 58,454,021 bytes, 18,504,100 bytes gzipped
+- the port's own page (`web/app`, `native/crates/app` for wasm) after `wasm-bindgen`: 41,712,828 bytes, 13,214,732 bytes gzipped, inside the 15 MB the plan allows
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.

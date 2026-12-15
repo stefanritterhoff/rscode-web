@@ -1,11 +1,16 @@
 //! The file icon theme, as fileIconThemeData.ts turns it into CSS: each file gets the icon definition of the most
 //! specific matching association (file name, then extensions, then language, then the default file icon).
 //! Font glyph outlines are read from the theme's woff font and drawn as SVG; image icons are drawn from their file.
+//!
+//! A page has no extension to contribute a theme and no folder to read one from, so the theme `workbench.iconTheme`
+//! defaults to is compiled into the module with the font this repository commits (`web.rs`), and the one parse below
+//! runs on both targets.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+#[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;
 use exthost::scan::ScannedExtension;
 use gpui::{
@@ -15,6 +20,11 @@ use gpui::{
 use serde_json::Value;
 
 use crate::theme::{ThemeKind, parse_hex};
+
+/// The wasm build's theme: `vscode.theme-seti`'s JSON from `$VSCODE_SRC` and the font this repository commits. Compiled
+/// for the host as well, because the test at the bottom compares it with the theme the extension contributes.
+#[cfg(any(test, target_family = "wasm"))]
+mod web;
 
 /// `workbench.iconTheme` default.
 pub const DEFAULT_ICON_THEME: &str = "vs-seti";
@@ -86,37 +96,60 @@ pub struct FolderIcon<'a> {
 }
 
 impl FileIconTheme {
+    /// `FileIconThemeData.fromExtensionTheme`: the theme the extension `id` contributes, read from its folder. A page has
+    /// no extension host, so no extension contributes one there: its arm answers the compiled-in `vs-seti` (`web.rs`) and
+    /// refuses every other id, which leaves `themes.rs`'s current icons alone rather than replacing them with nothing.
     pub fn load(extensions: &[ScannedExtension], id: &str) -> anyhow::Result<Self> {
-        let (extension, path) = extensions
-            .iter()
-            .find_map(|extension| {
-                let themes = extension.description["contributes"]["iconThemes"].as_array()?;
-                let theme = themes.iter().find(|theme| theme["id"] == id)?;
-                Some((extension, theme["path"].as_str()?))
-            })
-            .with_context(|| format!("no icon theme {id}"))?;
-        let document_path = extension.location.join(path);
-        let document: Value = serde_json::from_str(&crate::theme::strip_jsonc(&std::fs::read_to_string(&document_path)?))?;
-        let folder = document_path.parent().expect("a theme file has a folder");
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = extensions;
+            if id != DEFAULT_ICON_THEME {
+                anyhow::bail!("the web build compiles in no file icon theme {id}");
+            }
+            let document: Value = serde_json::from_str(&crate::theme::strip_jsonc(web::document()))?;
+            return Self::from_document(&document, web::FONT, None, id);
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let (extension, path) = extensions
+                .iter()
+                .find_map(|extension| {
+                    let themes = extension.description["contributes"]["iconThemes"].as_array()?;
+                    let theme = themes.iter().find(|theme| theme["id"] == id)?;
+                    Some((extension, theme["path"].as_str()?))
+                })
+                .with_context(|| format!("no icon theme {id}"))?;
+            let document_path = extension.location.join(path);
+            let document: Value = serde_json::from_str(&crate::theme::strip_jsonc(&std::fs::read_to_string(&document_path)?))?;
+            let folder = document_path.parent().expect("a theme file has a folder");
+            let face_data = match document["fonts"][0]["src"][0]["path"].as_str() {
+                Some(font_path) => wuff::decompress_woff1(&std::fs::read(folder.join(font_path))?)?,
+                None => Vec::new(),
+            };
+            Self::from_document(&document, &face_data, Some(folder), id)
+        }
+    }
+
+    /// The whole parse, for both targets: the definitions with their glyph outlines and colors, and the associations each
+    /// theme kind reads. A window hands over the font the extension's folder carries, a page the sfnt this repository
+    /// commits (`web.rs`), so a page's icons cannot drift from a window's. `folder` is what an `iconPath` is resolved
+    /// against and a page has none to read one from, so its definitions keep no image, as a theme without one does.
+    fn from_document(document: &Value, face_data: &[u8], folder: Option<&Path>, id: &str) -> anyhow::Result<Self> {
         let font = &document["fonts"][0];
-        let face_data = match font["src"][0]["path"].as_str() {
-            Some(font_path) => wuff::decompress_woff1(&std::fs::read(folder.join(font_path))?)?,
-            None => Vec::new(),
-        };
-        let face = ttf_parser::Face::parse(&face_data, 0).ok();
+        let face = ttf_parser::Face::parse(face_data, 0).ok();
         let font_scale = font["size"].as_str().and_then(|size| size.strip_suffix('%')).and_then(|size| size.parse::<f32>().ok()).unwrap_or(150.) / 100.;
         let mut definitions = HashMap::new();
         for (name, definition) in document["iconDefinitions"].as_object().into_iter().flatten() {
             let character = definition["fontCharacter"].as_str().and_then(font_character);
             let outline = character.zip(face.as_ref()).and_then(|(character, face)| glyph_outline(face, character));
-            let image = definition["iconPath"].as_str().map(|image| folder.join(image));
-            let mask = definition["iconMaskPath"].as_str().map(|mask| folder.join(mask));
+            let image = definition["iconPath"].as_str().zip(folder).map(|(image, folder)| folder.join(image));
+            let mask = definition["iconMaskPath"].as_str().zip(folder).map(|(mask, folder)| folder.join(mask));
             let color = definition["fontColor"].as_str().and_then(parse_hex);
             definitions.insert(name.clone(), IconDefinition { outline, image, mask, color });
         }
         Ok(FileIconTheme {
             id: id.to_string(),
-            base: Associations::read(&document),
+            base: Associations::read(document),
             light: Associations::read(&document["light"]),
             high_contrast: Associations::read(&document["highContrast"]),
             definitions,
@@ -387,6 +420,29 @@ mod tests {
         let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
         let seti = scan_extension(&app_root.join("extensions/theme-seti"), true).unwrap();
         FileIconTheme::load(&[seti], DEFAULT_ICON_THEME).unwrap()
+    }
+
+    /// A page draws the theme a window draws: the compiled-in JSON is the extension's own file, and `assets/seti.ttf` is
+    /// its `seti.woff` as an sfnt, so every definition's outline and color, and the icon of a file, match.
+    #[test]
+    fn the_compiled_in_theme_is_the_one_the_extension_contributes() {
+        let document: Value = serde_json::from_str(&crate::theme::strip_jsonc(web::document())).unwrap();
+        let compiled = FileIconTheme::from_document(&document, web::FONT, None, DEFAULT_ICON_THEME).unwrap();
+        let extension = seti();
+        assert_eq!(compiled.id, extension.id);
+        assert_eq!(compiled.font_scale, extension.font_scale);
+        assert_eq!(compiled.uses_current_color, extension.uses_current_color);
+        assert_eq!(compiled.definitions.len(), extension.definitions.len());
+        for (id, definition) in &extension.definitions {
+            let page = &compiled.definitions[id];
+            assert_eq!(page.outline, definition.outline, "{id}");
+            assert_eq!(page.color, definition.color, "{id}");
+            // A page has no folder to resolve an `iconPath` against; the Seti theme names none, natively either.
+            assert!(definition.image.is_none() && definition.mask.is_none(), "{id}");
+        }
+        for (path, language) in [("notes.txt", "plaintext"), ("main.rs", "rust"), ("readme.md", "markdown"), ("Cargo.toml", "")] {
+            assert_eq!(compiled.definition_id(path, language, ThemeKind::Dark), extension.definition_id(path, language, ThemeKind::Dark), "{path}");
+        }
     }
 
     #[test]

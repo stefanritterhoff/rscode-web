@@ -924,7 +924,7 @@ impl Workbench {
         let other_schemes: Vec<&Path> = self.workspace().iter().flat_map(|workspace| &workspace.folders).filter(|folder| folder.local_path().is_none()).map(|folder| folder.fs_path()).collect();
         query.folder_queries.retain(|folder_query| !other_schemes.contains(&folder_query.folder.as_path()));
         let searched = query.folder_queries.len();
-        query.folder_queries.retain(|folder_query| folder_query.folder.exists());
+        query.folder_queries.retain(|folder_query| files::fs::exists(&folder_query.folder));
         if searched > 0 && query.folder_queries.is_empty() {
             let missing = search_paths::expanded_text_query(&pattern, &workspace, include, exclude, &options, &setting).map(|query| query.folder_queries[0].folder.clone());
             return Err(format!("Search path not found: {}", missing.unwrap_or_default().display()));
@@ -964,6 +964,20 @@ impl Workbench {
         let cancellation = Arc::new(Cancellation::default());
         let (sender, receiver) = futures::channel::mpsc::unbounded::<(PathBuf, Vec<Value>)>();
         let search_cancellation = cancellation.clone();
+        // A page has no process to run: the text search is ripgrep, and `std::process::Command` answers
+        // `Unsupported` on `wasm32-unknown-unknown`, so the folder is not searched and the input says why rather
+        // than a folder that does exist being reported missing (`web/briefs.md`, the search engine).
+        #[cfg(target_family = "wasm")]
+        let search = cx.background_spawn(async move {
+            match query.folder_queries.is_empty() {
+                true => Ok(Default::default()),
+                false => {
+                    let _ = (rg, &search_cancellation, sender, skip);
+                    Err("Searching a folder needs ripgrep, and a page cannot start a process: search the open editors only, or run rscode on the desktop.".to_owned())
+                }
+            }
+        });
+        #[cfg(not(target_family = "wasm"))]
         let search = cx.background_spawn(async move {
             match query.folder_queries.is_empty() {
                 true => Ok(Default::default()),

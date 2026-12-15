@@ -211,13 +211,19 @@ pub fn file_picks(files: &[FileEntry], query: &PreparedQuery, history: &[FilePic
     additional_picks(results.into_iter().map(|path| FilePick::new(path, workspace)).collect(), query, cache)
 }
 
+/// `Path::is_file`, which is `std::fs` and answers `false` on `wasm32-unknown-unknown`: a page's answer comes from
+/// the folder it published (`files::fs`).
+fn disk_is_file(path: &Path) -> bool {
+    files::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+}
+
 /// `getAbsolutePathFileResult`: a query naming an existing file by absolute path (`~` for home) is the only result.
 pub fn absolute_path_result(query: &PreparedQuery, home: &str) -> Option<PathBuf> {
     if !query.contains_path_separator {
         return None;
     }
     let path = PathBuf::from(untildify(&query.piece.original, home));
-    (path.is_absolute() && files::unc::is_unc_access_allowed(&path) && path.is_file()).then(|| match_filename_casing(&path))
+    (path.is_absolute() && files::unc::is_unc_access_allowed(&path) && disk_is_file(&path)).then(|| match_filename_casing(&path))
 }
 
 /// `getRelativePathFileResults`: a query naming an existing file relative to a workspace folder finds it even
@@ -226,7 +232,7 @@ pub fn relative_path_results(query: &PreparedQuery, folders: &[&Path]) -> Option
     if !query.contains_path_separator || Path::new(&query.piece.original).is_absolute() {
         return None;
     }
-    let found = folders.iter().map(|folder| folder.join(&query.piece.original)).filter(|path| path.is_file());
+    let found = folders.iter().map(|folder| folder.join(&query.piece.original)).filter(|path| disk_is_file(path));
     Some(found.map(|path| match_filename_casing(&path)).collect())
 }
 
@@ -242,7 +248,7 @@ pub fn untildify(path: &str, home: &str) -> String {
 pub fn match_filename_casing(path: &Path) -> PathBuf {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return path.to_path_buf() };
     let name = name.to_string_lossy().to_lowercase();
-    let listed = std::fs::read_dir(parent).ok().and_then(|entries| entries.flatten().find(|entry| entry.file_name().to_string_lossy().to_lowercase() == name));
+    let listed = files::fs::read_dir(parent).ok().and_then(|entries| entries.flatten().find(|entry| entry.file_name().to_string_lossy().to_lowercase() == name));
     listed.map_or_else(|| path.to_path_buf(), |entry| parent.join(entry.file_name()))
 }
 

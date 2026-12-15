@@ -530,7 +530,7 @@ impl Workbench {
     fn auto_reveal_excluded(&self, path: &Path) -> bool {
         let excluded = self.resource_glob_matcher(&|setting, root| setting(root.unwrap_or(Path::new("/")), "explorer.autoRevealExclude").as_object().cloned().unwrap_or_default());
         let Some(parent) = path.parent() else { return false };
-        if excluded(path, Some(&|name: &str| parent.join(name).exists())) {
+        if excluded(path, Some(&|name: &str| files::fs::exists(&parent.join(name)))) {
             return true;
         }
         let Some(root) = self.workspace().and_then(|workspace| workspace.folder_of(path)) else { return false };
