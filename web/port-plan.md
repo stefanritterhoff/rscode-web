@@ -1,0 +1,40 @@
+# The port plan
+
+This replaces the spike-era plan (M0–M5, P0–P8, waves) for everything after the feasibility page. That plan is kept only as the record of how the `wasm32-unknown-unknown` question was answered; the work from here is a port of `native/crates/app` into the browser, not a set of experiments.
+
+## The invariant
+
+Copy first, write second. A file of `native/crates/app` that type-checks for `wasm32-unknown-unknown` unchanged is the best outcome. Where a browser cannot do something, the change goes behind the host seam or a capability flag — never into a second implementation. `web/feasibility` is frozen (`web/feasibility/README.md`) and may only shrink.
+
+## How progress is measured, in order
+
+1. `cargo check -p app --target wasm32-unknown-unknown` — count the errors that are `app`'s own code, not a dependency's.
+2. Which `app` modules are in the wasm build.
+3. The page's capability table (`web/status.md`) — necessary, not sufficient: a hand-written page earns the same rows.
+
+## Stages
+
+Each stage ends with a check that can fail, and a commit that moves the first number above.
+
+| # | Stage | What it does | Done when |
+|---|---|---|---|
+| S0 | Structure | branch `web`, proofs frozen, `frozen.mjs` in CI | CI green on `web` (done) |
+| S1 | Dependency graph | `app/Cargo.toml` split by target: `ghostty_vt`, `exthost`, `storage`, `onig`, `textmate`, `treesitter`, `libc`, `gpui_platform`'s platform features are native-only | `cargo check -p app --target wasm32-unknown-unknown` fails only on `app`'s own source |
+| S2 | Host seam | `crates/host`: `Fs`, `Process`, `Terminal`, `Env`, `Clock`, `Clipboard`, `Dialogs`, `install()`, capability flags; `MockHost` for tests; a wasm `BrowserHost` over OPFS | `cargo test -p host` passes natively; `cargo check -p host --target wasm32-unknown-unknown` passes |
+| S3 | wasm entry | `main.rs`: `#[wasm_bindgen(start)]`, wasm arms for `bundled`/`app_root`, no CLI, no second instance, no updater | an empty `app` window draws in a browser from `trunk build`-equivalent glue |
+| S4 | `files` on the seam | replace `Disk`'s `std::fs` with `host::fs()`; `trash`/`notify` out of the wasm build | `cargo check -p files --target wasm32-unknown-unknown`; native tests still pass |
+| S5 | Pure modules | pull `contextkey`, `fuzzy_scorer`, `filters`, `menus`, `keybindings`, `undo_redo`, `quick_input`, `list_tree`, `snippets` — ~14,000 lines, no OS calls — behind cfg gates | each compiles for wasm; each replaces the feasibility page's own copy |
+| S6 | Workbench shell | `workbench.rs`, layout, part grid, title and status bars, activity bar | the VS Code grid draws in the browser |
+| S7 | Editor view | `workbench/editor_view`, `editor`, text model, gutter, scrolling, selection, caret | typing edits a buffer in the browser |
+| S8 | Explorer, settings, palette, panels, find, search, diff | in that order, each one module at a time | each row of the capability table is earned by `app`'s code, not the page's |
+| S9 | Input and accessibility | keyboard, IME, pointer, clipboard, the `a11y` mirror | typing, paste and shortcuts work; a screen reader reads the editor |
+| S10 | Budget and deploy | `wasm-opt`, split, lazy load; COOP/COEP; size and startup budgets | first load ≤ 15 MB gzip, ready ≤ 3 s, key-to-pixel ≤ 50 ms |
+
+Out of scope for v1, and cfg'd out rather than stubbed: extension host (`exthost`), terminal (`ghostty_vt`), debug adapters, notebooks, webviews, remote, updates, second instance, native menus. Features the port cannot offer are hidden behind a capability flag; nothing calls `unimplemented!` or `panic!` to hide work.
+
+## Rules
+
+- One module per change where possible; the check is the stage's own command, run locally, not a full test sweep.
+- `native/Cargo.toml`, `native/Cargo.lock`, `crates/app/Cargo.toml`, `crates/app/src/main.rs`, `crates/host/src/lib.rs` and `native/vendor/*` are coordinator files: they move once per stage, not once per module.
+- A module is not "ported" because the page looks right; it is ported when `app`'s own file compiles for wasm and is what draws.
+- Deleting the feasibility page's copy of a module is part of the commit that ports it, and the freeze baseline is re-blessed in that same commit.

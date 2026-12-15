@@ -12,15 +12,12 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-ghostty_vt = { path = "../ghostty_vt" }
-libc = "0.2"
 anyhow.workspace = true
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 color_theme = { path = "../color_theme" }
 config = { path = "../config" }
 diff = { path = "../diff" }
-exthost = { path = "../exthost" }
 files = { path = "../files" }
 futures = "0.3"
 getrandom = "0.3"
@@ -31,21 +28,33 @@ ttf-parser = "0.25"
 wuff = "0.2"
 raw-window-handle = "0.6"
 gpui.workspace = true
-gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
+gpui_platform.workspace = true
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 serde.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 semver = "1"
 sha2 = "0.10"
 serde_json.workspace = true
-storage = { path = "../storage" }
 regex = "1"
-onig = { version = "6.5", default-features = false }
 search = { path = "../search" }
-textmate = { path = "../textmate" }
-treesitter = { path = "../treesitter" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
+
+# What a browser cannot load: a C library, a system service, or a process API. `ghostty_vt` is
+# libghostty-vt, `onig` and `textmate` are Oniguruma, `treesitter` loads grammars through wasmtime,
+# `storage` is system SQLite, `exthost` is the extension host the web build does not have, and
+# `libc` is libc. Their modules are cfg'd out of the wasm build instead of being stubbed
+# (`web/port-plan.md`, stage S1); `gpui_platform`'s platform features are what make it a native
+# windowing library rather than the browser platform.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+ghostty_vt = { path = "../ghostty_vt" }
+libc = "0.2"
+exthost = { path = "../exthost" }
+onig = { version = "6.5", default-features = false }
+storage = { path = "../storage" }
+textmate = { path = "../textmate" }
+treesitter = { path = "../treesitter" }
+gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
