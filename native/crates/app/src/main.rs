@@ -279,6 +279,19 @@ fn main() {
         gpui_web::WebBackendPreference::Auto,
     ));
     gpui::Application::with_platform(platform).run_embedded(|cx: &mut gpui::App| {
+        // A browser has no system fonts to fall back on, so without these the text has nothing to
+        // draw with. Both are the fonts the port ships on the desktop (`fonts.json`'s IBM Plex Sans
+        // and Lilex, from gpui-fast's own assets).
+        cx.text_system()
+            .add_fonts(vec![
+                std::borrow::Cow::Borrowed(include_bytes!(
+                    "../../../vendor/gpui-fast/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                )),
+                std::borrow::Cow::Borrowed(include_bytes!(
+                    "../../../vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf"
+                )),
+            ])
+            .expect("the bundled fonts load");
         let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1100.), gpui::px(720.)), cx);
         let options = gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),

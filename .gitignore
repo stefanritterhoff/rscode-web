@@ -17,3 +17,6 @@
 /web/visual/Cargo.lock
 /web/target-web
 /web/node_modules
+
+# The port's page, built from native/crates/app by web/tools/build-app.sh and published at /app/.
+/web/app/dist

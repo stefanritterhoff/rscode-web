@@ -185,6 +185,20 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The port itself: native/crates/app built for wasm32-unknown-unknown, published beside the
+      # feasibility page at /app/ so the two can be compared while the workbench is pulled back in
+      # (web/port-plan.md). It is the crate the goal is about, and today it draws one frame.
+      - name: Build the port
+        run: |
+          set -o pipefail
+          sh web/tools/build-app.sh | tee "$RUNNER_TEMP/build-app.log"
+          {
+            echo '### The port built for wasm32-unknown-unknown'
+            echo '```'
+            cat "$RUNNER_TEMP/build-app.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # The check, and nothing around it: `--check` compares each crate's pass/fail and the capability
       # totals row, and ignores the blocker column, the prose and the page weight - the blocker follows
       # cargo's build order and the page weight follows whichever build produced dist. A stale crate row
@@ -281,6 +295,8 @@ jobs:
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/site"
           cp -R web/feasibility/dist "$RUNNER_TEMP/site"
+          # The port, beside the page: the root is the feasibility page and /app/ is native/crates/app.
+          cp -R web/app/dist "$RUNNER_TEMP/site/app"
           # Pages serves the branch root, and without this file Jekyll processes it first.
           touch "$RUNNER_TEMP/site/.nojekyll"
           find "$RUNNER_TEMP/site" -type f | sort
