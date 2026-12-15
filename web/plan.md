@@ -12,7 +12,9 @@ order. The rest of `web/` each answers one question, and none of them repeats th
 
 The feasibility page that answered the platform question is not in this tree any more: it is on the `feasibility`
 branch, with its report, its generator scripts and its Playwright probes. Nothing here depends on it, and the URL
-serves this branch's build instead (`web/decisions.md`).
+serves this branch's build instead (`web/decisions.md`). That branch holds a pointer here rather than a plan of its
+own: its copy of this file predates the merge below and said the opposite, which is how a reader of that branch was
+once sent looking for the plan in the wrong place.
 
 rscode's documents still govern what is being ported and are not restated here: `ARCHITECTURE.md`,
 `docs/` (one subsystem each, kept honest by `bun port/tools/docs-check.ts`), `port/ledger.md` with
