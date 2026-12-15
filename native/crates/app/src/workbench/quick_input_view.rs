@@ -1252,6 +1252,10 @@ fn system_reduces_transparency() -> bool {
     // shortcut: Windows' transparency effects setting is not read; port/ledger.md M24 row app/src/workbench/accessibility.rs:531.
     #[cfg(target_os = "windows")]
     return false;
+    // A page's reduced transparency is `prefers-reduced-transparency`, a media query GPUI does not ask for, so nothing
+    // is reduced.
+    #[cfg(target_family = "wasm")]
+    return false;
 }
 
 #[cfg(test)]

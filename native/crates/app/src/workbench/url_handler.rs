@@ -95,6 +95,9 @@ pub(crate) fn open_system_urls(urls: Vec<String>, cx: &mut gpui::App) {
         }
     }
     if args.len() > 1 {
+        // A page has one window: a file the system hands the app opens through `open_system_url`, and the command
+        // line a Dock drop becomes has no second window to open.
+        #[cfg(not(target_family = "wasm"))]
         super::host::start_open_window(args, PathBuf::from("/"), true, false, cx);
     }
 }
@@ -109,7 +112,11 @@ pub(crate) fn open_system_url(url: String, cx: &mut gpui::App) {
             window.activate_window();
             workbench.open_protocol_url(&url, window, cx);
         })),
+        #[cfg(not(target_family = "wasm"))]
         None => crate::open_window_or_log(crate::WindowRequest { open_url: Some(url), ..crate::WindowRequest::default() }, cx),
+        // A page has one window: a url handed to it before any window exists has none to open in.
+        #[cfg(target_family = "wasm")]
+        None => {}
     }
 }
 

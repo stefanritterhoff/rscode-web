@@ -19,6 +19,7 @@ use crate::commands::Outcome;
 use crate::dialog;
 use crate::file_dialog::FileDialog;
 use crate::quick_input::{Entry, Item, Kind, QuickInput, path_label};
+#[cfg(not(target_family = "wasm"))]
 use crate::{WindowRequest, open_window_or_log};
 
 /// `IWorkspaceFolderCreationData`: a folder and the name it shows under.
@@ -72,6 +73,8 @@ impl Workbench {
             .detach();
             Outcome::done()
         });
+        // A page has one window: Duplicate Workspace's new window has nowhere to open, so the command goes with it.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.duplicateWorkspaceInNewWindow", |workbench, _, _, cx| {
             workbench.duplicate_workspace(cx);
             Outcome::done()
@@ -256,7 +259,11 @@ impl Workbench {
             self.extension_host_activated(self.extension_host_starts, cx);
         }
         if let Some(window) = window.filter(|_| first_changed && !std::env::args().any(|arg| arg.starts_with("--extensionTestsPath"))) {
+            // A page spawns no extension host process, so a folder change has none to restart.
+            #[cfg(not(target_family = "wasm"))]
             self.restart_extension_host("Changing workspace folders", window, cx);
+            #[cfg(target_family = "wasm")]
+            let _ = window;
         }
         cx.notify();
     }
@@ -406,12 +413,20 @@ impl Workbench {
             self.configuration_changed(&change, before, cx);
         }
         // workspacesHistoryMainService.ts: entering a workspace adds it to the recently opened.
+        // The recent list is written to the user data folder, which a page answers `/rscode` and cannot write
+        // (`web/decisions.md`).
+        #[cfg(not(target_family = "wasm"))]
         crate::add_recently_opened(&mut self.shared_storage.lock().unwrap(), Some(&workspace), std::iter::empty());
+        // A page spawns no extension host process, so an entered workspace has none to start on it.
+        #[cfg(not(target_family = "wasm"))]
         self.start_extension_hosts(window, cx);
+        #[cfg(target_family = "wasm")]
+        let _ = window;
     }
 
     /// DuplicateWorkspaceInNewWindowAction: an untitled workspace with this window's folders and its workspace
     /// settings (`copyWorkspaceSettings`) opens in a new window.
+    #[cfg(not(target_family = "wasm"))]
     fn duplicate_workspace(&mut self, cx: &mut Context<Self>) {
         let folders: Vec<FolderToAdd> = self.workspace().map(|workspace| workspace.folders.iter().map(|folder| (folder.clone(), Some(folder.name.clone()))).collect()).unwrap_or_default();
         let user_data = cx.global::<crate::AppState>().user_data.clone();

@@ -93,11 +93,16 @@ pub fn install(cx: &mut App) {
             match menu_window(cx) {
                 Some(window) => update_menu_window(window, cx, |workbench, window, cx| workbench.run_menu_command(&id, window, cx)),
                 None if id == "workbench.action.quit" => cx.quit(),
+                #[cfg(not(target_family = "wasm"))]
                 None if id == "workbench.action.newWindow" => crate::open_window_or_log(crate::WindowRequest::default(), cx),
+                #[cfg(not(target_family = "wasm"))]
                 None => {
                     let Ok(window) = crate::open_window(crate::WindowRequest::default(), cx) else { return };
                     let _ = window.update(cx, |workbench, window, cx| workbench.run_menu_command(&id, window, cx));
                 }
+                // A page has one window and no window manager: with no window there is nothing to open one on.
+                #[cfg(target_family = "wasm")]
+                None => {}
             }
         });
     });

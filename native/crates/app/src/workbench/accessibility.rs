@@ -16,7 +16,7 @@ use objc2::ClassType;
 use serde_json::{Value, json};
 
 use super::Workbench;
-use crate::accessibility_signals::{Modality, SIGNALS, SoundPlayer, is_enabled, signal_by_key, volume_percent};
+use crate::accessibility_signals::{Modality, SIGNALS, SoundPlayer, is_enabled, signal_by_key};
 use crate::commands::Outcome;
 use crate::editor::{OpenEditor, Position};
 use crate::main_thread_quick_open::Owner;
@@ -271,8 +271,13 @@ impl Workbench {
     }
 
     fn play_signal_sound(&mut self, file_name: &'static str) {
-        let volume = volume_percent(&self.setting("accessibility.signalOptions.volume"));
-        self.accessibility.sounds.play(file_name, volume);
+        // A page plays no sound: the signals' mp3s go to the host's player (NSSound, pw-play, MCI), which a browser has
+        // no counterpart of here, so a signal is its announcement alone.
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let volume = crate::accessibility_signals::volume_percent(&self.setting("accessibility.signalOptions.volume"));
+            self.accessibility.sounds.play(file_name, volume);
+        }
     }
 
     fn signal_enabled(&self, settings_key: &str, modality: Modality) -> bool {

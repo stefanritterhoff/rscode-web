@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::Workbench;
 use super::command_line::{FileToOpen, FilesToOpen, sanitized};
 use super::file_dialogs::Pick;
+#[cfg(not(target_family = "wasm"))]
 use super::lifecycle::ShutdownReason;
 use crate::CliProfile;
 use crate::commands::Outcome;
@@ -79,6 +80,7 @@ impl OpenConfig {
     }
 
     /// A window for `files` with the config's profile and recent entry.
+    #[cfg(not(target_family = "wasm"))]
     fn window_request(&self, files: FilesToOpen) -> crate::WindowRequest {
         crate::WindowRequest { files, profile: self.profile.clone(), no_recent_entry: self.no_recent_entry, ..crate::WindowRequest::default() }
     }
@@ -125,6 +127,8 @@ impl Workbench {
                         None => return Outcome::error("Unable to open an untitled workspace without a user data folder"),
                     },
                     // A folder of another scheme opens as a virtual workspace, in this window unless `forceNewWindow`.
+                    // A page has one window, and no provider-backed folder of its own to open in it yet.
+                    #[cfg(not(target_family = "wasm"))]
                     _ if index == 0 => {
                         let mut request = config.window_request(FilesToOpen::default());
                         request.workspace = Some(config::workspace::Workspace::folder_uri(uri));
@@ -142,7 +146,9 @@ impl Workbench {
             Outcome::done()
         });
         // workspaceCommands.ts `vscode.newWindow` -> windowsMainService.ts `openEmptyWindow`: an empty window, this one
-        // with `reuseWindow` (Close Folder's replacement, empty or not), else a new one.
+        // with `reuseWindow` (Close Folder's replacement, empty or not), else a new one. A page has one window, so the
+        // command goes with the second one.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("vscode.newWindow", |workbench, args, window, cx| {
             if args.first().is_some_and(|options| options["reuseWindow"] == true) {
                 return workbench.relaunch(ShutdownReason::Load, None, FilesToOpen::default(), window, cx);
@@ -150,6 +156,8 @@ impl Workbench {
             super::host::open_new_window(None, cx);
             Outcome::done()
         });
+        // A page has one window: Close Folder's replacement window has nowhere to open, so the command goes with it.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.closeFolder", |workbench, _, window, cx| match workbench.workspace() {
             Some(_) => workbench.relaunch(ShutdownReason::Load, None, Default::default(), window, cx),
             None => Outcome::done(),
@@ -178,6 +186,7 @@ impl Workbench {
             Outcome::done()
         });
         // fileActions.ts `OpenActiveFileInEmptyWorkspace`; the port's file service has the `file` scheme only.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.files.showOpenedFileInNewWindow", |workbench, _, window, cx| {
             let file = workbench.editors.active().filter(|editor| editor.document().scheme == "file").map(|editor| editor.document().path.clone());
             let Some(file) = file else {
@@ -257,8 +266,10 @@ impl Workbench {
             && let Some(files) = files.take()
         {
             match files_in_new_window {
+                // A page has one window: the files `window.openFilesInNewWindow` would send to a second one open here.
+                #[cfg(not(target_family = "wasm"))]
                 true => super::host::open_window_request(None, config.window_request(files), cx),
-                false => self.open_command_line_files(files, None, window, cx),
+                _ => self.open_command_line_files(files, None, window, cx),
             }
         }
         let current = self.workspace_location();
@@ -268,12 +279,18 @@ impl Workbench {
                 if let Some(files) = files.take() {
                     self.open_command_line_files(files, None, window, cx);
                 }
-            } else if folder_in_new_window || super::host::window_on(&path, Some(window.window_handle()), cx).is_some() {
-                // `doOpen`: a window already on the workspace takes the files and comes to the front, even when this
-                // one would be reused.
-                super::host::open_window_request(Some(Openable::Workspace(path)), config.window_request(files.take().unwrap_or_default()), cx);
             } else {
-                self.relaunch_with(ShutdownReason::Load, Some(config::workspace::Workspace::unread(path)), files.take().unwrap_or_default(), &config, window, cx);
+                // A page has one window: a workspace that would open in a second one has nowhere to go.
+                #[cfg(not(target_family = "wasm"))]
+                if folder_in_new_window || super::host::window_on(&path, Some(window.window_handle()), cx).is_some() {
+                    // `doOpen`: a window already on the workspace takes the files and comes to the front, even when this
+                    // one would be reused.
+                    super::host::open_window_request(Some(Openable::Workspace(path)), config.window_request(files.take().unwrap_or_default()), cx);
+                } else {
+                    self.relaunch_with(ShutdownReason::Load, Some(config::workspace::Workspace::unread(path)), files.take().unwrap_or_default(), &config, window, cx);
+                }
+                #[cfg(target_family = "wasm")]
+                let _ = (&path, &files, folder_in_new_window);
             }
             folder_in_new_window = true;
         }

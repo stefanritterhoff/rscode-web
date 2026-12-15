@@ -2,6 +2,7 @@
 //! (contrib/update/browser/unattendedRestartParticipants.ts and the ones other areas register), called directly.
 
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(not(target_family = "wasm"))]
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use crate::clock::Instant;
@@ -10,14 +11,18 @@ use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::{AppContext, Context, Entity, Global, Task, Window, WindowHandle};
 use serde_json::Value;
+#[cfg(not(target_family = "wasm"))]
 use storage::state::FileStorage;
 
 use super::Workbench;
 use crate::editor::OpenEditor;
 use crate::update::State;
 use crate::update::unattended_restart::{Checks, Scheduler, Step};
+#[cfg(not(target_family = "wasm"))]
 use crate::windows_state;
+#[cfg(not(target_family = "wasm"))]
 use crate::terminal::TerminalInstance;
+#[cfg(not(target_family = "wasm"))]
 use crate::terminal::prompt_input::PromptInputState;
 
 /// A participant's answer: the blocker id and, for the log only, what exactly blocks.
@@ -46,6 +51,7 @@ impl Workbench {
             (!self.tasks.active.is_empty()).then_some(("tasks.running", None)),
             self.working_copy_restart_blocker().map(|id| (id, None)),
             (!self.wait_files.is_empty()).then_some(("cli.waitingForEditorClose", None)),
+            #[cfg(not(target_family = "wasm"))]
             self.terminal_restart_blocker().map(|id| (id, None)),
             self.testing.is_running().then_some(("testing.runInProgress", None)),
             self.testing.is_continuous().then_some(("testing.continuousRun", None)),
@@ -133,15 +139,20 @@ impl Workbench {
 
 /// `hasNonEditorWindow`: of the floating windows only editor windows come back after a restart. The process
 /// explorer is the port's one window that is no editor part (upstream's is an editor in an auxiliary window).
+#[cfg(not(target_family = "wasm"))]
 fn floating_window_blocker(cx: &gpui::App) -> Option<Blocker> {
-    #[cfg(target_family = "wasm")]
-    let open = false;
-    #[cfg(not(target_family = "wasm"))]
     let open = cx.windows().iter().any(|window| window.downcast::<super::process_explorer::ProcessExplorer>().is_some());
     open.then_some(("workbench.floatingWindowNotRestorable", None))
 }
 
+/// A page has one window and no floating ones, so nothing it opens is left behind by a restart.
+#[cfg(target_family = "wasm")]
+fn floating_window_blocker(_cx: &gpui::App) -> Option<Blocker> {
+    None
+}
+
 /// terminalUnattendedRestart.ts `INTERACTIVE_SHELLS`, of the shell types the port detects.
+#[cfg(not(target_family = "wasm"))]
 const INTERACTIVE_SHELLS: [&str; 8] = ["bash", "csh", "fish", "ksh", "sh", "zsh", "nu", "pwsh"];
 
 impl Workbench {
@@ -152,6 +163,7 @@ impl Workbench {
     }
 
     /// terminalUnattendedRestart.ts `TerminalUnattendedRestartParticipant._check`.
+    #[cfg(not(target_family = "wasm"))]
     fn terminal_restart_blocker(&self) -> Option<&'static str> {
         let view = &self.terminal_view;
         if view.instances.is_empty() {
@@ -170,6 +182,7 @@ impl Workbench {
 }
 
 /// terminalUnattendedRestart.ts `getTerminalInstanceBlocker`.
+#[cfg(not(target_family = "wasm"))]
 fn terminal_instance_blocker(instance: &TerminalInstance) -> Option<&'static str> {
     let command_detection = instance.shell_integration.has_command_detection.then(|| {
         let prompt = &instance.prompt_input;
@@ -178,6 +191,7 @@ fn terminal_instance_blocker(instance: &TerminalInstance) -> Option<&'static str
     instance_blocker(instance.has_child_processes(), instance.shell_type, command_detection)
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn instance_blocker(has_child_processes: bool, shell_type: Option<&str>, command_detection: Option<(bool, PromptInputState, String)>) -> Option<&'static str> {
     if has_child_processes || !shell_type.is_some_and(|shell| INTERACTIVE_SHELLS.contains(&shell)) {
         return Some("terminal.runningProcess");
@@ -194,15 +208,19 @@ fn instance_blocker(has_child_processes: bool, shell_type: Option<&str>, command
 }
 
 /// unattendedRestartScheduler.ts `PENDING_RESTART_STATE_KEY` and `FAILED_UPDATE_STATE_KEY`.
+#[cfg(not(target_family = "wasm"))]
 const PENDING_RESTART_KEY: &str = "update.unattendedRestart";
+#[cfg(not(target_family = "wasm"))]
 const FAILED_UPDATE_KEY: &str = "update.unattendedRestartFailedUpdate";
 
+#[cfg(not(target_family = "wasm"))]
 fn product_commit() -> &'static str {
     crate::product::get("commit").as_str().unwrap_or_default()
 }
 
 /// `reportCompletedRestart` without its telemetry, then `readFailedUpdateVersion`: an unattended restart that came
 /// back on the same commit did not install its update, and the scheduler does not restart for it again.
+#[cfg(not(target_family = "wasm"))]
 fn failed_update_version(user_data: &Path, commit: &str) -> Option<String> {
     let mut storage = FileStorage::open(&windows_state::storage_file(user_data));
     if let Some(restart) = storage.get_item(PENDING_RESTART_KEY).cloned() {
@@ -225,10 +243,12 @@ fn failed_update_version(user_data: &Path, commit: &str) -> Option<String> {
 }
 
 /// unattendedRestartScheduler.ts `SESSION_ARGUMENTS`: the relaunch drops them or discards the saved layout.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) const SESSION_ARGUMENTS: [&str; 9] = ["disable-extensions", "disable-extension", "disable-layout-restore", "enable-proposed-api", "inspect-extensions", "inspect-brk-extensions", "profile", "profile-temp", "use-inmemory-secretstorage"];
 
 /// updateRelaunchArguments.ts `RELAUNCH_STRING_ARGUMENTS` and `RELAUNCH_FLAG_ARGUMENTS`, which the macOS updater's
 /// relaunch drops (it passes no arguments).
+#[cfg(not(target_family = "wasm"))]
 const RELAUNCH_ARGUMENTS: [&str; 38] = [
     "user-data-dir", "extensions-dir", "builtin-extensions-dir", "extensions-download-dir", "shared-data-dir", "agents-user-data-dir", "agents-extensions-dir", "agent-plugins-dir", "locale", "crash-reporter-directory", "password-store", "proxy-server", "proxy-bypass-list", "proxy-pac-url", "force-device-scale-factor", "ozone-platform", "js-flags", "enable-tracing", "trace-startup-format", "trace-startup-file", "trace-startup-duration",
     "disable-gpu", "disable-lcd-text", "disable-chromium-sandbox", "disable-gpu-sandbox", "disable-dev-shm-usage", "enable-coi", "force-renderer-accessibility", "enable-rdp-display-tracking", "ignore-certificate-errors", "allow-insecure-localhost", "disable-crash-reporter", "disable-telemetry", "disable-updates", "disable-workspace-trust", "disable-experiments", "disable-layout-restore", "use-inmemory-secretstorage",
@@ -236,6 +256,7 @@ const RELAUNCH_ARGUMENTS: [&str; 38] = [
 
 /// `hasArgumentsLostOnRelaunch` on macOS (`getRelaunchArguments` not empty, or `hasSessionArguments`) and
 /// `isLaunchedFromCli`: the relaunch resolves the login shell's environment instead.
+#[cfg(not(target_family = "wasm"))]
 fn launch_blockers(args: &crate::argv::ParsedArgs, raw: &[String], launched_from_cli: bool) -> Vec<&'static str> {
     let mut blockers = Vec::new();
     // Past `--` a `--no-sandbox` is a file name.
@@ -313,7 +334,10 @@ struct UnattendedRestart {
     /// The `prevent-app-suspension` blocker and the timer of `KEEP_AWAKE_LIMIT`.
     keep_awake: Option<(i64, Task<()>)>,
     /// `hasArgumentsLostOnRelaunch` and `isLaunchedFromCli` of this process, which do not change.
+    #[cfg(not(target_family = "wasm"))]
     launch_blockers: Vec<&'static str>,
+    /// The user data folder whose window state file records a restart in progress.
+    #[cfg(not(target_family = "wasm"))]
     user_data: PathBuf,
 }
 
@@ -352,13 +376,26 @@ impl Workbench {
                 this.follow(step, cx);
             })
             .detach();
+            // A page has no command line to lose on a relaunch and no window state file to read a failed update from.
+            #[cfg(not(target_family = "wasm"))]
             let app = cx.global::<crate::AppState>();
+            #[cfg(not(target_family = "wasm"))]
             let raw = app.args[1..].to_vec();
+            #[cfg(not(target_family = "wasm"))]
             let args = crate::argv::parse_and_validate(&raw).map(|(args, _)| args).unwrap_or_default();
+            #[cfg(not(target_family = "wasm"))]
             let launch_blockers = launch_blockers(&args, &raw, std::env::var("VSCODE_CLI").is_ok_and(|cli| cli == "1"));
+            #[cfg(not(target_family = "wasm"))]
             let user_data = app.user_data.clone();
+            #[cfg(not(target_family = "wasm"))]
             let scheduler = Scheduler::new(failed_update_version(&user_data, product_commit()));
-            UnattendedRestart { scheduler, evaluation: Task::ready(()), keep_awake: None, launch_blockers, user_data }
+            #[cfg(target_family = "wasm")]
+            let scheduler = Scheduler::new(None);
+            #[cfg(not(target_family = "wasm"))]
+            let unattended = UnattendedRestart { scheduler, evaluation: Task::ready(()), keep_awake: None, launch_blockers, user_data };
+            #[cfg(target_family = "wasm")]
+            let unattended = UnattendedRestart { scheduler, evaluation: Task::ready(()), keep_awake: None };
+            unattended
         });
         cx.set_global(GlobalUnattendedRestart(entity));
     }
@@ -402,9 +439,14 @@ impl UnattendedRestart {
                     let _ = this.update(cx, |this, cx| this.evaluate(cx));
                 });
             }
+            #[cfg(not(target_family = "wasm"))]
             Step::Restart { .. } => self.restart(cx),
+            // A page has nowhere to restart into: an update installs from the desktop, so this step is never reached.
+            #[cfg(target_family = "wasm")]
+            Step::Restart { .. } => {}
         }
         // `cancelRestart`: no pending restart, no exact restore.
+        #[cfg(not(target_family = "wasm"))]
         if self.scheduler.pending.is_none() {
             windows_state::restore_exactly_on_next_startup(false, cx);
             FileStorage::open(&windows_state::storage_file(&self.user_data)).remove_item(PENDING_RESTART_KEY);
@@ -416,7 +458,10 @@ impl UnattendedRestart {
     /// `update.restartWhenIdle` on in all windows.
     fn evaluate(&mut self, cx: &mut Context<Self>) {
         let windows: Vec<WindowHandle<Workbench>> = cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()).collect();
+        #[cfg(not(target_family = "wasm"))]
         let mut blockers: Vec<Blocker> = self.launch_blockers.iter().map(|id| (*id, None)).collect();
+        #[cfg(target_family = "wasm")]
+        let mut blockers: Vec<Blocker> = Vec::new();
         if windows.is_empty() {
             blockers.push(("window.none", None));
         }
@@ -450,6 +495,7 @@ impl UnattendedRestart {
     /// `restoreExactlyOnNextStartup(true)`, then `quitAndInstall` from a window; the shutdown is under way when the
     /// update service is Restarting. `unattended` and `token` only matter to the overwrite check, which the port does
     /// not reach (port/notes.md Update service); relaunchInBackground is not passed on, as updateService.darwin.ts does not.
+    #[cfg(not(target_family = "wasm"))]
     fn restart(&mut self, cx: &mut Context<Self>) {
         windows_state::restore_exactly_on_next_startup(true, cx);
         let first = cx.windows().into_iter().find_map(|handle| handle.downcast::<Workbench>());

@@ -376,11 +376,13 @@ impl Workbench {
                 Err(error) => return Outcome::error(format!("{}: {error}", path.display())),
             };
             let language = workbench.languages.language_of(&path, content.split(['\r', '\n']).next().unwrap_or_default()).to_string();
+            // The capture below is the only reader, and tree-sitter is not in the web build.
+            #[cfg(not(target_family = "wasm"))]
             let themes = crate::theme::default_themes(&workbench.extensions);
             let settings = workbench.settings.lock().unwrap();
             #[cfg(target_family = "wasm")]
             {
-                let _ = (&settings, &language, &content, &themes);
+                let _ = (&settings, &language, &content);
                 Outcome::error("tree-sitter is not in the web build".to_owned())
             }
             #[cfg(not(target_family = "wasm"))]

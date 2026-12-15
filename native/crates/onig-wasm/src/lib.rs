@@ -10,8 +10,10 @@
 //! - `Syntax` selects an Oniguruma dialect and has no meaning here; it is accepted and ignored, which keeps the call sites identical.
 //! - `RegexOptions` are translated to inline flags (`(?i)`, `(?m)`); `NEGATE_SINGLELINE` is `regex`'s default and maps to nothing.
 //! - Oniguruma's `\G`, `\K` and variable-length lookbehind do not exist; a grammar that needs them loses those rules and keeps the rest.
+//! - A name belongs to one group. Oniguruma lets two groups share a name and `foreach_name` reports them together; `regex` rejects the pattern, so a grammar that names two groups the same loses its `group_index` lookup rather than getting one of the two.
+//!
+//! What is absent besides the dialect: the rest of `onig`'s surface, which is everything the port's call sites do not use. A call site that needs one of those methods fails to compile here rather than quietly doing something else.
 
-use std::borrow::Cow;
 use std::fmt;
 
 /// `onig::RegexOptions`, as the named constants the call sites use.
@@ -81,42 +83,6 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// A match, borrowing the text it matched.
-#[derive(Clone, Copy, Debug)]
-pub struct Match<'t> {
-    text: &'t str,
-    start: usize,
-    end: usize,
-}
-
-impl<'t> Match<'t> {
-    pub fn start(&self) -> usize {
-        self.start
-    }
-    pub fn end(&self) -> usize {
-        self.end
-    }
-    pub fn range(&self) -> std::ops::Range<usize> {
-        self.start..self.end
-    }
-    pub fn as_str(&self) -> &'t str {
-        &self.text[self.start..self.end]
-    }
-    pub fn is_empty(&self) -> bool {
-        self.start == self.end
-    }
-}
-
-impl std::ops::Index<usize> for Match<'_> {
-    type Output = str;
-    fn index(&self, index: usize) -> &str {
-        match index {
-            0 => self.as_str(),
-            _ => panic!("no group {}", index),
-        }
-    }
-}
-
 /// `onig::Captures`: the groups of one match. `at` is `None` for a group the pattern did not take.
 #[derive(Clone, Debug)]
 pub struct Captures<'t> {
@@ -144,10 +110,6 @@ impl<'t> Captures<'t> {
     pub fn pos(&self, index: usize) -> Option<(usize, usize)> {
         let (start, end) = (*self.starts.get(index)?, *self.ends.get(index)?);
         Some((start?, end?))
-    }
-
-    pub fn name(&self, _name: &str) -> Option<&'t str> {
-        None
     }
 }
 
@@ -220,16 +182,15 @@ impl Regex {
         self.inner.is_match(text)
     }
 
-    /// `onig::Regex::find`: the match's byte range, which `brackets.rs` destructures as a pair.
+    /// `onig::Regex::find`: the match's byte range; the call sites only ask whether there is one.
     pub fn find(&self, text: &str) -> Option<(usize, usize)> {
         self.inner.find(text).map(|found| (found.start(), found.end()))
     }
 
+    /// `onig::Regex::find_iter`: one `(start, end)` pair per match, which
+    /// `editor/auto_indent.rs` and the snippet transform destructure.
     pub fn find_iter<'r, 't>(&'r self, text: &'t str) -> FindMatches<'r, 't> {
-        FindMatches {
-            text,
-            iter: self.inner.find_iter(text),
-        }
+        FindMatches { iter: self.inner.find_iter(text) }
     }
 
     pub fn captures<'t>(&self, text: &'t str) -> Option<Captures<'t>> {
@@ -271,12 +232,14 @@ impl Regex {
         Some(whole.end())
     }
 
-    pub fn replace<'t, R: Replacer>(&self, text: &'t str, replace: R) -> Cow<'t, str> {
-        self.inner.replace(text, |found: &regex::Captures<'_>| replaced(text, found, &replace))
+    /// `onig::Regex::replace` and `replace_all`: an owned string, as Oniguruma's is, because
+    /// `brackets.rs` returns it from `strip` and the snippet transform stores it.
+    pub fn replace<'t, R: Replacer>(&self, text: &'t str, replace: R) -> String {
+        self.inner.replacen(text, 1, |found: &regex::Captures<'_>| replaced(text, found, &replace)).into_owned()
     }
 
-    pub fn replace_all<'t, R: Replacer>(&self, text: &'t str, replace: R) -> Cow<'t, str> {
-        self.inner.replace_all(text, |found: &regex::Captures<'_>| replaced(text, found, &replace))
+    pub fn replace_all<'t, R: Replacer>(&self, text: &'t str, replace: R) -> String {
+        self.inner.replacen(text, 0, |found: &regex::Captures<'_>| replaced(text, found, &replace)).into_owned()
     }
 
     /// `onig::Regex::match_with_options`: the leftmost match at or after `from`, as the position its
@@ -292,6 +255,29 @@ impl Regex {
     ) -> Option<usize> {
         self.search_with_options(text, from, text.len(), SearchOptions::SEARCH_OPTION_NONE, region)
     }
+
+    /// `onig::Regex::foreach_name`: `f` for each name and the group indices it labels, until it
+    /// returns `false`. `0` when every name was visited, `-1` when the callback stopped it -
+    /// Oniguruma's own return value, which `editor/section_headers.rs` ignores.
+    pub fn foreach_name<F>(&self, mut f: F) -> i32
+    where
+        F: FnMut(&str, &[u32]) -> bool,
+    {
+        let mut names: Vec<(&str, Vec<u32>)> = Vec::new();
+        for (index, name) in self.inner.capture_names().enumerate() {
+            let Some(name) = name else { continue };
+            match names.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, indices)) => indices.push(index as u32),
+                None => names.push((name, vec![index as u32])),
+            }
+        }
+        for (name, indices) in &names {
+            if !f(name, indices) {
+                return -1;
+            }
+        }
+        0
+    }
 }
 
 /// `onig::Replacer`: what `replace` and `replace_all` accept in place of the match - a literal, or a
@@ -301,18 +287,6 @@ pub trait Replacer {
 }
 
 impl Replacer for &str {
-    fn replace(&self, _captures: &Captures<'_>, out: &mut String) {
-        out.push_str(self);
-    }
-}
-
-impl Replacer for String {
-    fn replace(&self, _captures: &Captures<'_>, out: &mut String) {
-        out.push_str(self);
-    }
-}
-
-impl Replacer for &String {
     fn replace(&self, _captures: &Captures<'_>, out: &mut String) {
         out.push_str(self);
     }
@@ -348,20 +322,15 @@ fn captured<'t>(text: &'t str, found: Option<&regex::Captures<'_>>) -> Option<Ca
     Some(Captures { text, starts, ends })
 }
 
-/// `onig::FindMatches`.
+/// `onig::FindMatches`: one `(start, end)` pair per match.
 pub struct FindMatches<'r, 't> {
-    text: &'t str,
     iter: regex::Matches<'r, 't>,
 }
 
-impl<'t> Iterator for FindMatches<'_, 't> {
-    type Item = Match<'t>;
-    fn next(&mut self) -> Option<Match<'t>> {
-        self.iter.next().map(|found| Match {
-            text: self.text,
-            start: found.start(),
-            end: found.end(),
-        })
+impl Iterator for FindMatches<'_, '_> {
+    type Item = (usize, usize);
+    fn next(&mut self) -> Option<(usize, usize)> {
+        self.iter.next().map(|found| (found.start(), found.end()))
     }
 }
 
@@ -408,9 +377,50 @@ mod tests {
     }
 
     #[test]
-    fn replace_takes_a_literal_or_the_captures() {
+    fn find_iter_yields_the_same_pairs() {
+        let regex = Regex::new(r"\d+").unwrap();
+        let found: Vec<(usize, usize)> = regex.find_iter("a12b2").collect();
+        assert_eq!(found, vec![(1, 3), (4, 5)]);
+        let regex = Regex::new(r"\b").unwrap();
+        assert_eq!(regex.find_iter("test string").collect::<Vec<_>>(), vec![(0, 0), (4, 4), (5, 5), (11, 11)]);
+    }
+
+    #[test]
+    fn foreach_name_reports_each_name_with_its_groups() {
+        let regex = Regex::new("(?<foo>he)(?<bar>l+)(o)").unwrap();
+        let mut names = Vec::new();
+        let status = regex.foreach_name(|name, groups| {
+            names.push((name.to_owned(), groups.to_vec()));
+            true
+        });
+        assert_eq!(status, 0);
+        assert_eq!(names, vec![("foo".to_owned(), vec![1u32]), ("bar".to_owned(), vec![2u32])]);
+        assert_eq!(Regex::new("(he)(l+)(o)").unwrap().foreach_name(|_, _| true), 0);
+    }
+
+    #[test]
+    fn foreach_name_stops_when_the_callback_says_so() {
+        let regex = Regex::new("(?<foo>he)(?<bar>l+)").unwrap();
+        let mut seen = Vec::new();
+        let status = regex.foreach_name(|name, _| {
+            seen.push(name.to_owned());
+            name != "bar"
+        });
+        assert_eq!(status, -1);
+        assert_eq!(seen, vec!["foo".to_owned(), "bar".to_owned()]);
+    }
+
+    #[test]
+    fn a_name_on_two_groups_is_absent_rather_than_wrong() {
+        assert!(Regex::new("(?<bar>l+)(?<bar>o)").is_err());
+    }
+
+    #[test]
+    fn replace_takes_a_literal_or_the_captures_and_is_owned() {
         let regex = Regex::new(r"(\w+)=(\w+)").unwrap();
-        assert_eq!(regex.replace_all("a=1 b=2", "<pair>"), "<pair> <pair>");
+        let literal: String = regex.replace_all("a=1 b=2", "<pair>");
+        assert_eq!(literal, "<pair> <pair>");
+        assert_eq!(regex.replace("a=1 b=2", "<pair>"), "<pair> b=2");
         assert_eq!(regex.replace_all("a=1", |captures: &Captures| format!("{}:{}", captures.at(2).unwrap_or_default(), captures.at(1).unwrap_or_default())), "1:a");
     }
 

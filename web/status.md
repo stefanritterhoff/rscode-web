@@ -2,12 +2,13 @@
 
 The tracker for the web target, in one file so a number cannot drift away from the code. `web/tools/status.mjs` regenerates everything between the markers below: it runs `cargo check --target wasm32-unknown-unknown` for every crate in `native/crates`, rewrites the crate table, adds up the capability points and reads the size of the last build. `node web/tools/status.mjs --check` exits 1 when a crate's pass/fail changed, which is what a CI job runs; the blocker column is informational, because which dependency cargo reports first depends on build order, so it is regenerated but never compared.
 
-The capability table measures the page and not the port: a workbench written by hand in `web/feasibility` scores exactly what one pulled out of `native/crates/app` scores. The goal is the second (`README-web.md`, "The goal"; the reasoning is the first entry of `decisions.md`), so the crate table carries as much weight as the headline - `app` passing for `wasm32-unknown-unknown` is the number the port is measured in, and it has not passed yet.
+The capability table measures the page and not the port: a workbench written by hand in `web/feasibility` scores exactly what one pulled out of `native/crates/app` scores. That is why the last line of the headline is the port's own weight: since the workbench batch closed, `native/crates/app` builds for `wasm32-unknown-unknown` and draws its own workbench frame in the page at `/app/`, with no icons and no folder (`web/decisions.md`). The goal is the second (`README-web.md`, "The goal"; the reasoning is the first entry of `decisions.md`), so the crate table carries as much weight as the headline - `app` passing for `wasm32-unknown-unknown` is the number the port is measured in, and it has not passed yet.
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
 - crates that check for `wasm32-unknown-unknown`: **11 of 13**
-- page weight after `wasm-bindgen`: 16,237,946 bytes, 4,848,799 bytes gzipped
+- page weight after `wasm-bindgen`: not built, not built gzipped
+- the port's own page (`web/app`, `native/crates/app` for wasm) after `wasm-bindgen`: 58,454,021 bytes, 18,504,100 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -60,7 +61,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 | `search` | **pass** | — |
 | `storage` | **pass** | — |
 | `textmate` | **pass** | — |
-| `treesitter` | fail | build script: zstd-sys |
+| `treesitter` | fail | a dependency refuses the wasm target |
 <!-- crates:end -->
 
 Every remaining blocker is a dependency that will not cross into the browser. Four crates stop in a C or Zig build script — `onig_sys` in `textmate`, and `zstd-sys`, `tree-sitter` and `libghostty-vt-sys` across `treesitter`, `app` and `ghostty_vt` — and those cannot build for wasm at all, so they need a provider behind a trait, not a feature flag; which of a crate's scripts cargo names before it gives up depends on build order, so the column shows the set one run saw and is regenerated but never compared. `storage` stops in `rusqlite` and `exthost` in `getrandom`, which wants its `wasm_js` backend selected; the table calls both "target unsupported by a C dependency" from the message they share, which is exact for `rusqlite` and approximate for `getrandom`. The port's own build scripts are not a blocker: they read the VS Code tree through `VSCODE_SRC` while building on the host, so nothing has to be generated and checked in.

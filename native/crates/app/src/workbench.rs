@@ -176,26 +176,44 @@ pub mod output_actions;
 mod output_view;
 mod view_filter;
 mod preferences;
+#[cfg(not(target_family = "wasm"))]
 pub(crate) mod terminal_view;
 pub(crate) mod opener;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_host;
+#[cfg(not(target_family = "wasm"))]
 pub(crate) mod terminal_editor;
+#[cfg(not(target_family = "wasm"))]
 mod external_terminal;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_contrib;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_find;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_links;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_suggest;
 mod editor_quick_access;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_quick_access;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_history;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_decorations;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_environment;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_notifications;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_initial_hint;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_quick_fix;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_resize_overlay;
 mod output_compound;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_scrollbar;
+#[cfg(not(target_family = "wasm"))]
 mod terminal_sticky_scroll;
 mod task_configure;
 pub mod task_matcher_prompt;
@@ -392,6 +410,8 @@ pub struct Workbench {
     /// The start of the host `stop_extension_host` last stopped, whose exit is expected.
     pub(crate) extension_host_stopped: Option<u32>,
     /// How `open_window` runs this window's hosts; `None` in a workbench a test builds, whose restart starts no host.
+    /// A page spawns no process, so it starts no host and has nothing to record.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) host_launch: Option<crate::extension_host_start::HostLaunch>,
     /// extensionsProposedApi.ts of this window, for the extensions a host restart scans again.
     pub proposed_api: exthost::proposed_api::ProposedApi,
@@ -427,6 +447,8 @@ pub struct Workbench {
     context_keys: HashMap<String, Value>,
     pub output: crate::output::Output,
     output_view: output_view::OutputView,
+    /// A page has no pty to feed a terminal (`web/port-plan.md`, out of scope for v1).
+    #[cfg(not(target_family = "wasm"))]
     terminal_view: terminal_view::TerminalView,
     tasks: task_service::TaskService,
     /// The status bar message and the task that hides it.
@@ -793,6 +815,7 @@ impl Render for Workbench {
             .child(self.cross_window_drag(cx))
             .on_modifiers_changed(cx.listener(|workbench, event: &gpui::ModifiersChangedEvent, window, cx| {
                 workbench.hover_modifiers_changed(event.modifiers.alt, cx);
+                #[cfg(not(target_family = "wasm"))]
                 workbench.terminal_link_modifiers_changed(event.modifiers, cx);
                 workbench.menubar_modifiers_changed(event.modifiers, window, cx);
                 // The debug toolbar's items swap to their alt commands while Alt is held.
@@ -849,6 +872,7 @@ impl Workbench {
             extension_host_debug: Default::default(),
             extension_host_starts: 0,
             extension_host_stopped: None,
+            #[cfg(not(target_family = "wasm"))]
             host_launch: None,
             proposed_api: exthost::proposed_api::ProposedApi::unbuilt(),
             proxy_auth: proxy_auth::ProxyAuth::default(),
@@ -875,6 +899,7 @@ impl Workbench {
             context_keys: HashMap::new(),
             output: Default::default(),
             output_view: output_view::OutputView::new(cx),
+            #[cfg(not(target_family = "wasm"))]
             terminal_view: terminal_view::TerminalView::new(cx),
             tasks: Default::default(),
             status_message: None,
@@ -1166,12 +1191,15 @@ impl Workbench {
         workbench.register_notifications_commands();
         workbench.register_output_actions();
         workbench.register_logs_actions();
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_terminal_actions();
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_terminal_editor_actions();
         workbench.register_problems_panel_view();
         workbench.register_output_panel_view();
         workbench.register_debug_console_panel_view();
         workbench.register_test_results_panel_view();
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_terminal_panel_view();
         // mainThreadComments.ts registers the Comments container at order 10, after the others.
         workbench.register_comments_panel_view();
@@ -1180,12 +1208,15 @@ impl Workbench {
         workbench.register_accessibility_actions();
         workbench.start_system_events(cx);
         workbench.user_activity(cx);
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_extension_management_commands();
         workbench.register_trusted_publisher_commands();
         workbench.register_manage_stores_commands();
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_extension_host_commands();
         workbench.register_user_data_profile_commands();
         workbench.register_profiles_editor_commands();
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_settings_import_commands();
         workbench.register_workspace_trust_commands();
         workbench.register_workspace_trust_editor_commands();
@@ -1239,6 +1270,7 @@ impl Workbench {
             workbench.store_scm_view_state();
             workbench.store_editor_view_states();
             workbench.save_editor_part_state();
+            #[cfg(not(target_family = "wasm"))]
             workbench.persist_terminal_state();
             workbench.store_editor_resolver_cache();
             workbench.store_active_side_bar_container();
@@ -1367,6 +1399,7 @@ impl Workbench {
         self.notebook_variables_editor_changed(cx);
         self.drop_closed_search_editors();
         self.drop_closed_playground();
+        #[cfg(not(target_family = "wasm"))]
         self.sync_terminal_editors(cx);
         self.sync_preferences_editors(cx);
         self.load_search_editor_widget();
@@ -2289,7 +2322,17 @@ impl Workbench {
             ThemeKind::HighContrastDark => rgb(0x3c3c3c).into(),
             ThemeKind::HighContrastLight => rgb(0xd9d9d9).into(),
         };
-        div().child(svg().external_path(letterpress_path()).size(px(size)).text_color(color))
+        // The logo is an svg written to a temporary file, and a page has neither (`letterpress_path`): an empty
+        // group draws its background and its letterpress stays absent until the page can load an asset.
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = (size, color);
+            div()
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            div().child(svg().external_path(letterpress_path()).size(px(size)).text_color(color))
+        }
     }
 
     fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -2318,6 +2361,7 @@ impl Workbench {
         left.extend(self.extension_status_items(true, |priority| priority <= PROBLEMS_PRIORITY, foreground, cx));
         left.extend(self.status_bar_message().and_then(|message| self.status_bar_entry("status.message", "Status Message", None, false, message, cx)));
         left.extend(self.window_progress_entry(cx.background_executor().now()).and_then(|entry| self.status_bar_extension_entry(&entry, foreground, cx)));
+        #[cfg(not(target_family = "wasm"))]
         left.extend(self.terminal_recording_status_entry().and_then(|entry| self.status_bar_extension_entry(&entry, foreground, cx)));
         let mut right = self.extension_status_items(false, |priority| priority > EDITOR_STATUS_PRIORITY, foreground, cx);
         right.extend(self.editor_status_items(foreground, window, cx));
@@ -2481,6 +2525,9 @@ fn is_tahoe_or_newer() -> bool {
 
 /// gpui draws svgs from paths: the letterpress (port/AppIcon.icon's cursor in one fill, its eyes cut out, cropped to the logo) is
 /// written once to the temporary folder.
+/// A page has no temporary folder - `std::env::temp_dir` panics on `wasm32-unknown-unknown` - and nothing there
+/// to write it to, so the two surfaces that draw it answer with its absence instead.
+#[cfg(not(target_family = "wasm"))]
 fn letterpress_path() -> String {
     static PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let path = std::env::temp_dir().join(format!("rscode-letterpress-{}.svg", std::process::id()));

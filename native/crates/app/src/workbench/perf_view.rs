@@ -53,12 +53,16 @@ impl Workbench {
 
     fn perf_markdown(&self) -> String {
         let mut md = String::new();
-        heading(&mut md, "System Info");
+        // A page has no machine to report: `diagnostics::machine()` reads sysctl, /proc or the registry, none of which
+        // a browser has, so the section goes with it.
         #[cfg(not(target_family = "wasm"))]
-        for line in system_info(&crate::diagnostics::machine(), super::accessibility::screen_reader_running(), self.workspace().is_none()) {
-            md += &format!("* {line}\n");
+        {
+            heading(&mut md, "System Info");
+            for line in system_info(&crate::diagnostics::machine(), super::accessibility::screen_reader_running(), self.workspace().is_none()) {
+                md += &format!("* {line}\n");
+            }
+            md += "\n";
         }
-        md += "\n";
         heading(&mut md, "Performance Marks");
         let rows = crate::timer::summary_rows(crate::perf::between, &crate::perf::startup_editors());
         md += &table(&["What", "Duration", "Process", "Info"], &rows);
@@ -107,6 +111,7 @@ fn table(header: &[&str], rows: &[Vec<String>]) -> String {
 }
 
 /// `_addSummary` with timerService.ts `_extendStartupInfo`, which leaves `meminfo` out in 1.147 (#344240).
+#[cfg(not(target_family = "wasm"))]
 fn system_info(machine: &Machine, screen_reader: bool, empty_workspace: bool) -> Vec<String> {
     let product = |key: &str| crate::product::get(key).as_str().unwrap_or_default().to_owned();
     let commit = Some(product("commit")).filter(|commit| !commit.is_empty()).unwrap_or("0000000".into());

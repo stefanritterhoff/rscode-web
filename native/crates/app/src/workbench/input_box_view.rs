@@ -47,6 +47,8 @@ pub enum InputId {
     DebugView,
     BreakpointWidget,
     DebugConsole,
+    /// The terminal's find widget, and a page has no terminal (`web/port-plan.md`).
+    #[cfg(not(target_family = "wasm"))]
     TerminalFind,
     NotebookFind,
     NotebookReplace,
@@ -61,7 +63,7 @@ pub enum InputId {
     Dialog(usize),
 }
 
-const INPUTS: [InputId; 31] = [
+const INPUTS: &[InputId] = &[
     InputId::QuickInput,
     InputId::Explorer,
     InputId::ExplorerFind,
@@ -83,6 +85,7 @@ const INPUTS: [InputId; 31] = [
     InputId::DebugView,
     InputId::BreakpointWidget,
     InputId::DebugConsole,
+    #[cfg(not(target_family = "wasm"))]
     InputId::TerminalFind,
     InputId::NotebookFind,
     InputId::NotebookReplace,
@@ -207,6 +210,7 @@ impl Workbench {
             InputId::TestingFilter => &self.testing_view.filter.view,
             InputId::DebugConsoleFilter => &self.debug_console.filter_view,
             InputId::DebugConsole => &self.debug_console.input_view,
+            #[cfg(not(target_family = "wasm"))]
             InputId::TerminalFind => &self.terminal_view.find.view,
             InputId::NotebookFind => &self.notebook_views.find.find_view,
             InputId::NotebookReplace => &self.notebook_views.find.replace_view,
@@ -249,6 +253,7 @@ impl Workbench {
             InputId::TestingFilter => &mut self.testing_view.filter.view,
             InputId::DebugConsoleFilter => &mut self.debug_console.filter_view,
             InputId::DebugConsole => &mut self.debug_console.input_view,
+            #[cfg(not(target_family = "wasm"))]
             InputId::TerminalFind => &mut self.terminal_view.find.view,
             InputId::NotebookFind => &mut self.notebook_views.find.find_view,
             InputId::NotebookReplace => &mut self.notebook_views.find.replace_view,
@@ -291,6 +296,7 @@ impl Workbench {
             InputId::TestingFilter => &self.testing_view.filter.focus,
             InputId::DebugConsoleFilter => &self.debug_console.filter_focus,
             InputId::DebugConsole => &self.debug_console.input_focus,
+            #[cfg(not(target_family = "wasm"))]
             InputId::TerminalFind => &self.terminal_view.find.focus,
             InputId::NotebookFind => &self.notebook_views.find.find_focus,
             InputId::NotebookReplace => &self.notebook_views.find.replace_focus,
@@ -330,6 +336,7 @@ impl Workbench {
             InputId::TestingFilter => Some(&self.testing_view.filter.input),
             InputId::DebugConsoleFilter => Some(&self.debug_console.filter),
             InputId::DebugConsole => Some(&self.debug_console.input),
+            #[cfg(not(target_family = "wasm"))]
             InputId::TerminalFind => Some(&self.terminal_view.find.input),
             InputId::NotebookFind => Some(&self.notebook_views.find.find_input),
             InputId::NotebookReplace => Some(&self.notebook_views.find.replace_input),
@@ -351,7 +358,7 @@ impl Workbench {
 
     fn input_ids(&self) -> impl Iterator<Item = InputId> + use<> {
         let dialog_inputs = self.dialogs.first().map_or(0, |shown| shown.inputs.len());
-        INPUTS.into_iter().chain(SEARCH_FIELDS.map(InputId::Search)).chain(SEARCH_EDITOR_FIELDS.map(InputId::SearchEditor)).chain((0..dialog_inputs).map(InputId::Dialog))
+        INPUTS.iter().copied().chain(SEARCH_FIELDS.map(InputId::Search)).chain(SEARCH_EDITOR_FIELDS.map(InputId::SearchEditor)).chain((0..dialog_inputs).map(InputId::Dialog))
     }
 
     /// Runs `edit` on the element's value and restarts the caret blink.
@@ -467,6 +474,7 @@ impl Workbench {
                 self.edit_debug_console_input(edit, cx);
                 Outcome::done()
             }
+            #[cfg(not(target_family = "wasm"))]
             InputId::TerminalFind => {
                 self.edit_terminal_find_input(edit, cx);
                 Outcome::done()
@@ -757,6 +765,7 @@ impl Workbench {
                 InputId::TestingFilter => "testing-filter-text".into(),
                 InputId::DebugConsoleFilter => "debug-console-filter-text".into(),
                 InputId::DebugConsole => "debug-console-input-text".into(),
+                #[cfg(not(target_family = "wasm"))]
                 InputId::TerminalFind => "terminal-find-text".into(),
                 InputId::NotebookFind => "notebook-find-text".into(),
                 InputId::NotebookReplace => "notebook-replace-text".into(),

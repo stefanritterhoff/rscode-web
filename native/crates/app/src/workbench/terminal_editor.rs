@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use super::terminal_view::TerminalLocation;
-use super::webview_panels::SIDE_GROUP;
+use super::editor_ids::SIDE_GROUP;
 use crate::commands::Outcome;
 use crate::editor::{OpenEditor, TextDocument};
 use crate::terminal::colors::TerminalColors;

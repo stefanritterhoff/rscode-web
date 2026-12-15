@@ -12,9 +12,10 @@ use gpui::{Context, IntoElement, Window};
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
 use super::host_requests::uri_parts;
 use super::media_preview::{media_kind, media_preview_contributions};
-use super::webview_panels::{WEBVIEW_PANEL_SCHEME, WebviewPanel};
+use super::webview_panels::WebviewPanel;
 use crate::commands::Outcome;
 use crate::diff_editor::{CustomDiff, DIFF_EDITOR_SCHEME, Side};
 use crate::editor::{ContentChanged, OpenEditor, TextDocument, uri_value};

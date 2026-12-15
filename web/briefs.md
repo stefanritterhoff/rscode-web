@@ -6,7 +6,7 @@ The goal is to pull `native/crates/app` into the wasm build and patch what a bro
 
 Every brief is aimed at one number: what `sh web/tools/port-errors.sh` reports. It lifts every module gate in `main.rs`, compiles for `wasm32-unknown-unknown`, prints the total, the same total grouped by *cause*, the worst files and the first errors, and writes the whole list to `/tmp/port-errors.txt`. It restores `main.rs` on the way out, including on Ctrl-C, so a run never leaves the tree lifted. `sh web/tools/port-errors.sh --filter workbench` narrows the file tables to one path. The gates that survive the run are the port's current answer; the errors are what the gates are hiding.
 
-Today: **140 errors** with every gate lifted, and **126** with the workbench in and only the terminal cut. `textmate`, `onig`, `exthost` and `storage` are at **zero** (B1-B5 landed), and what is left is not a cause but a batch - see "What is left" below.
+Today: **zero errors** with the workbench in and the five cut features gated out - the batch below is closed, and `native/crates/app` draws its own workbench in a browser (`web/decisions.md`). `port-errors.sh`, which lifts *every* gate including the cut features', is the other number and reads what the terminal, the notebooks and the debug session would cost.
 
 ## Open briefs, one per cause
 
@@ -86,7 +86,9 @@ Report: the count, the modules gated, and the entry points hidden.
 
 ## What is left, and why it is a batch and not a cause
 
-The causes are answered. `onig` and `textmate` are at zero, and two crates that were listed as impossible now build: **`exthost` and `storage` check for `wasm32-unknown-unknown`**, so `web/status.md` reads 11 of 13 crates and only `ghostty_vt` and `treesitter` fail, both out of scope for v1.
+**Closed.** The batch walked 126 to zero: five workers on disjoint files, the coordinator on `main.rs`, `workbench.rs`, `editor.rs` and the eight sites their gates orphaned. The workbench is in the wasm build, `cargo build -p app --release --target wasm32-unknown-unknown` links, and `/app/` draws the menu bar, the editor column and the status bar (`web/decisions.md`, "The browser opens the workbench itself"). What that leaves open is in "The next increment" below.
+
+The causes were answered. `onig` and `textmate` are at zero, and two crates that were listed as impossible now build: **`exthost` and `storage` check for `wasm32-unknown-unknown`**, so `web/status.md` reads 11 of 13 crates and only `ghostty_vt` and `treesitter` fail, both out of scope for v1.
 
 What remains is a gate state, and there is a tool for it: **`sh web/tools/port-batch.sh`**. It opens the set the workbench shell needs - `workbench`, its core, and the modules both import - closes the five features v1 cuts, and reports what is left, grouped by file and by what is missing. It restores `main.rs` and `editor.rs` on the way out. `port-errors.sh` answers a different question ("how far is the whole crate", 190 errors) and counts files that are already out of the build, which is why the two numbers differ.
 
@@ -100,6 +102,17 @@ Today: **126 errors**, and they are no longer one shape. The name-resolution lay
 | the terminal core | 22 | `ghostty_vt` itself, which v1 cuts |
 
 The clock is done (`crate::clock`), and so are the pure parts: `crate::mime`, `crate::terminal_text`, `crate::ansi`, `workbench/editor_ids.rs`, `workbench/view_ids.rs` and `webview/web.rs`. What is left is per-file gates plus the two decisions below.
+
+## The next increment
+
+Numbers below are the state after the batch closed.
+
+| # | Work | Why it is next | Done when |
+|---|---|---|---|
+| N1 | **Icons**: a generated `include_bytes!` table of the codicon SVGs, and `svg().data(bytes)` at the wasm arm of each icon helper | every icon is an `svg().external_path` and gpui reads that path with `std::fs::read`; on the page each one logs an error per frame and draws nothing, and the page's error mirror paints over the canvas | no `gpui::elements::svg` error in the console, and the activity bar, the container titles and the status bar draw their icons |
+| N2 | **A folder**: `files::BrowserFiles` over the File System Access API and OPFS, and `Disk`'s `std::fs` behind the seam (stages S2 and S4) | the page cannot open a file, so there is nothing to edit; `Disk` compiles for wasm and fails every call | `showDirectoryPicker()` opens a folder, the explorer lists it, a click opens a file with its language's colours |
+| N3 | **File icon theme** | `settings_file_icons` is native-only, so `workbench.file_icons` is `None` and `predefined_file_icon` returns `None` before it looks at an icon | the explorer and the tabs draw seti glyphs from a compiled-in theme |
+| N4 | **Budget** | 58,454,021 bytes after `wasm-bindgen`, 18,504,100 gzipped, against a 15 MB ceiling | `wasm-opt`, split and lazy load; first load ≤ 15 MB gzip |
 
 ## The two decisions left
 

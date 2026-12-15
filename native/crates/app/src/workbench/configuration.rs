@@ -79,10 +79,10 @@ impl Workbench {
     }
 
     /// nativePolicyService.ts `_onDidPolicyChange`: a managed preferences change reads the policies again and applies
-    /// the ones that changed.
+    /// the ones that changed. A page has no managed-preferences file to watch, so it never hears of one.
+    #[cfg(not(target_family = "wasm"))]
     pub fn watch_policies(&self, cx: &mut Context<Self>) {
         let (sender, mut receiver) = futures::channel::mpsc::unbounded();
-        #[cfg(not(target_family = "wasm"))]
         crate::policy::watch_policy_changes(crate::policy::WATCHED_PATH, move || {
             let _ = sender.unbounded_send(());
         });
@@ -96,6 +96,8 @@ impl Workbench {
         .detach();
     }
 
+    /// The managed preferences a native service hands the workbench, which only a desktop has.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn reload_policies(&mut self, cx: &mut Context<Self>) {
         let before = self.model_creation_options();
         let mut settings = self.settings.lock().unwrap();
@@ -198,8 +200,9 @@ impl Workbench {
 
     /// `restoreFileIconTheme`.
     pub(super) fn restore_file_icon_theme(&mut self) {
+        // A page has no extension host, so no extension contributes a file icon theme: the built-in icons are drawn.
         #[cfg(target_family = "wasm")]
-        let loaded = Ok(None);
+        let loaded: anyhow::Result<Option<crate::file_icons::FileIconTheme>> = Ok(None);
         #[cfg(not(target_family = "wasm"))]
         let loaded = crate::settings_file_icons(&self.extensions, &self.settings.lock().unwrap());
         match loaded {

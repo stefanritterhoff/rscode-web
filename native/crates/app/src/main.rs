@@ -15,12 +15,9 @@ mod argv;
 mod cli;
 #[cfg(not(target_family = "wasm"))]
 mod cli_process;
-#[cfg(not(target_family = "wasm"))]
 mod backups;
-#[cfg(not(target_family = "wasm"))]
 mod brackets;
 mod bulk_edit_preview;
-#[cfg(not(target_family = "wasm"))]
 mod clipboard;
 mod codicons;
 // wu's gpui_platform `current_headless_renderer` is Metal only, None elsewhere.
@@ -28,57 +25,38 @@ mod codicons;
 mod corner_lab;
 #[cfg(test)]
 mod retained_check;
-#[cfg(not(target_family = "wasm"))]
 mod command_palette;
-#[cfg(not(target_family = "wasm"))]
 mod commands;
 mod custom_tree;
 mod decorations;
 mod contextkey;
-#[cfg(not(target_family = "wasm"))]
 mod debug;
-#[cfg(not(target_family = "wasm"))]
 mod default_settings;
-#[cfg(not(target_family = "wasm"))]
 mod diff_editor;
-#[cfg(not(target_family = "wasm"))]
 mod dialog;
-#[cfg(not(target_family = "wasm"))]
 mod file_dialog;
-#[cfg(not(target_family = "wasm"))]
 mod editor;
 mod editor_grid;
-#[cfg(not(target_family = "wasm"))]
 mod navigation;
 mod editor_history;
-#[cfg(not(target_family = "wasm"))]
 mod explorer;
-#[cfg(not(target_family = "wasm"))]
 mod extension_enablement;
 #[cfg(not(target_family = "wasm"))]
 mod extension_host_start;
-#[cfg(not(target_family = "wasm"))]
 mod extension_point_messages;
 mod extension_recommendations;
-#[cfg(not(target_family = "wasm"))]
 mod extensions_model;
 mod file_actions;
-#[cfg(not(target_family = "wasm"))]
 mod file_icons;
-#[cfg(not(target_family = "wasm"))]
 mod product_icons;
 mod filters;
 mod history;
 mod fuzzy_scorer;
-#[cfg(not(target_family = "wasm"))]
 mod hierarchy_model;
-#[cfg(not(target_family = "wasm"))]
 mod host_sync;
 mod input_box;
-#[cfg(not(target_family = "wasm"))]
 mod keybinding_editing;
 mod keybindings;
-#[cfg(not(target_family = "wasm"))]
 mod keybindings_editor;
 mod keyboard_layout;
 #[cfg(target_family = "wasm")]
@@ -88,7 +66,6 @@ mod keyboard_mapper;
 mod system_wide_keybindings;
 mod language_feature_debounce;
 mod language_features;
-#[cfg(not(target_family = "wasm"))]
 mod languages;
 #[cfg(not(target_family = "wasm"))]
 mod launch;
@@ -96,101 +73,65 @@ mod launch;
 mod diagnostics;
 mod list_tree;
 mod link_computer;
-#[cfg(not(target_family = "wasm"))]
 mod local_history;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_commands;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_github;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_errors;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_message;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_output;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_progress;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_quick_open;
-#[cfg(not(target_family = "wasm"))]
 mod main_thread_status_bar;
 mod markdown;
 mod mime;
 mod clock;
 mod terminal_text;
-#[cfg(not(target_family = "wasm"))]
 mod ansi;
 mod markers;
 mod markers_filter;
-#[cfg(not(target_family = "wasm"))]
 mod menus;
-#[cfg(not(target_family = "wasm"))]
 mod merge_editor;
-#[cfg(not(target_family = "wasm"))]
 mod multi_diff_editor;
 mod nls;
 mod outline_model;
-#[cfg(not(target_family = "wasm"))]
 mod metered_connection;
-#[cfg(not(target_family = "wasm"))]
 mod notebook;
 mod notifications;
-#[cfg(not(target_family = "wasm"))]
 mod output;
 mod perf;
-#[cfg(not(target_family = "wasm"))]
 mod power;
 // The process explorer (milestone 19 handoff) is its first caller; until then only its tests build it.
-#[cfg(not(target_family = "wasm"))]
 mod ps;
 mod product;
-#[cfg(not(target_family = "wasm"))]
 mod update;
-#[cfg(not(target_family = "wasm"))]
 mod profile_template;
 mod timer;
 mod walkthroughs;
-#[cfg(not(target_family = "wasm"))]
 mod policy;
 mod quick_input;
-#[cfg(not(target_family = "wasm"))]
 mod recently_opened;
-#[cfg(not(target_family = "wasm"))]
 mod references_model;
-#[cfg(not(target_family = "wasm"))]
 mod search_editor;
 mod scm;
 mod scm_history;
-#[cfg(not(target_family = "wasm"))]
 mod search_model;
-#[cfg(not(target_family = "wasm"))]
 mod semantic_tokens;
-#[cfg(not(target_family = "wasm"))]
 mod default_document_colors;
-#[cfg(not(target_family = "wasm"))]
 mod ghost_text;
 mod language_detection;
-#[cfg(not(target_family = "wasm"))]
 mod encoding_guess;
-#[cfg(not(target_family = "wasm"))]
 mod settings_editor;
 #[cfg(unix)]
 mod shell_env;
 #[cfg(not(target_family = "wasm"))]
 mod settings_import;
-#[cfg(not(target_family = "wasm"))]
 mod smart_snippet_inserter;
-#[cfg(not(target_family = "wasm"))]
 mod snippets;
 mod split_view;
 mod symbol_kinds;
-#[cfg(not(target_family = "wasm"))]
 mod suggest;
-#[cfg(not(target_family = "wasm"))]
 mod symbol_icons;
-#[cfg(not(target_family = "wasm"))]
 mod syntax;
 mod tasks;
 #[cfg(not(target_family = "wasm"))]
@@ -198,30 +139,22 @@ mod terminal;
 mod testing;
 mod testing_coverage;
 mod tf_idf;
-#[cfg(not(target_family = "wasm"))]
 mod theme;
 mod timeline;
 mod trusted_domains;
-#[cfg(not(target_family = "wasm"))]
 mod undo_redo;
-#[cfg(not(target_family = "wasm"))]
 mod untitled;
 mod variables;
-#[cfg(not(target_family = "wasm"))]
 mod webview;
 use config::uri;
-#[cfg(not(target_family = "wasm"))]
 mod user_data_profile;
 #[cfg(target_os = "windows")]
 mod win32;
 #[cfg(not(target_family = "wasm"))]
 mod windows_state;
-#[cfg(not(target_family = "wasm"))]
 mod workbench;
-#[cfg(not(target_family = "wasm"))]
 mod workspace_trust;
 #[cfg(target_os = "linux")]
-#[cfg(not(target_family = "wasm"))]
 mod x11;
 
 // A browser has no C regex engine: on wasm the name `onig` is `crates/onig-wasm`, Oniguruma's API
@@ -257,19 +190,17 @@ use serde_json::json;
 use anyhow::Context as _;
 #[cfg(not(target_family = "wasm"))]
 use extension_host_start::{HostLaunch, HostProcess, HostStart};
-#[cfg(not(target_family = "wasm"))]
 use languages::Languages;
 #[cfg(not(target_family = "wasm"))]
 use theme::load_theme;
-#[cfg(not(target_family = "wasm"))]
 use workbench::Workbench;
 
 // The browser's entry point. A page has no argv, no second instance, no updater and no window
 // manager, so none of the native startup below applies: `gpui_platform` already routes
-// `application()` to `gpui_web` when `target_family` is `wasm`, and what a page needs first is a
-// window that draws and a panic that reaches the console instead of a blank canvas
-// (`web/port-plan.md`, stage S3). The workbench is not wired in yet: its native-only halves are
-// cfg'd out, and re-enabling them is stages S4-S8, one module at a time.
+// `application()` to `gpui_web` when `target_family` is `wasm`, and the window it opens is the
+// workbench's (`web/port-plan.md`, stage S6). What the native `main` does before a window exists -
+// the command line, the data folder, the storage database, the scanned extensions, the profile - has
+// no browser answer, and every part of it is cfg'd out rather than stood up.
 #[cfg(target_family = "wasm")]
 fn main() {
     console_error_panic_hook::set_once();
@@ -292,59 +223,33 @@ fn main() {
                 )),
             ])
             .expect("the bundled fonts load");
+        // The one global the surviving workbench reads: `lifecycle`, `workspace_editing` and
+        // `workspace_actions` ask it where the data folder is (`web/decisions.md`).
+        cx.set_global(AppState { user_data: PathBuf::from("/rscode") });
         let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1100.), gpui::px(720.)), cx);
         let options = gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
             ..Default::default()
         };
-        cx.open_window(options, |_, cx| cx.new(|_| Boot))
-            .expect("the browser platform opens the first window");
+        cx.open_window(options, |_, cx| {
+            // The workbench is told what a page can answer and nothing it cannot: the color theme the
+            // settings file names by default is compiled into the module (`theme/web.rs`), the settings
+            // are the registry's own defaults until a folder is open, there is no extension host to
+            // talk to, and no folder is open yet, so this is the empty window VS Code opens on a first
+            // run. What the frame draws is the workbench's own layout, not a second one written here
+            // (`web/port-plan.md`, "The invariant").
+            let theme = crate::theme::web_theme().expect("the compiled-in color theme parses");
+            let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), PathBuf::from("/rscode/User"), None)));
+            let host = host_sync::HostSync::new(std::sync::mpsc::channel().0);
+            cx.new(|cx| Workbench::new(theme, PathBuf::from("/"), None, languages::Languages::new(&[]), settings, host, cx))
+        })
+        .expect("the browser platform opens the first window");
         cx.activate(true);
     });
     // The handle owns the running application: dropping it when `main` returns stops the event loop,
     // which on a page looks exactly like a module that never started - the window is created and then
     // torn down before its first frame. Leak it; the page lives as long as the app does.
     std::mem::forget(handle);
-}
-
-/// The frame the wasm build draws until the workbench is pulled in: it is a placeholder, and its
-/// only job is to prove that `app` - not the feasibility page - boots, paints and reports panics,
-/// and to say in the page what the page is, because a dark canvas reads as a broken deploy.
-///
-/// It draws no geometry on purpose. Anything laid out here would be a second editor's layout with
-/// numbers the workbench has its own for (`web/port-plan.md`, "The invariant"), and the strips of a
-/// VS Code frame drawn by hand would look like progress that is not there. Text and a background are
-/// the whole of it; the first real frame is the workbench's own.
-#[cfg(target_family = "wasm")]
-struct Boot;
-
-#[cfg(target_family = "wasm")]
-impl gpui::Render for Boot {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        use gpui::prelude::*;
-        let line = |text: &'static str, size: f32, color: u32| {
-            gpui::div()
-                .font_family("IBM Plex Sans")
-                .text_size(gpui::px(size))
-                .text_color(gpui::rgb(color))
-                .child(text)
-        };
-        gpui::div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .bg(gpui::rgb(0x1f1f1f))
-            .child(line("rscode, web port", 20., 0xcccccc))
-            .child(line("native/crates/app, built for wasm32-unknown-unknown", 13., 0x8b8b8b))
-            .child(line("The workbench is still cfg'd out of this build, so this frame is a placeholder.", 13., 0x8b8b8b))
-            .child(line("web/port-plan.md, stage S6", 13., 0x8b8b8b))
-    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -537,7 +442,14 @@ pub(crate) struct AppState {
     shared_storage: Arc<Mutex<storage::Storage>>,
 }
 
-#[cfg(not(target_family = "wasm"))]
+/// A page's share of it: the data folder is a path under OPFS and the rest of the desktop's state - the command
+/// line, the runtime, the app root, the scanned extensions and the storage database - has no browser answer yet
+/// (`web/decisions.md`, "`user_data` in a page is `/rscode`").
+#[cfg(target_family = "wasm")]
+pub(crate) struct AppState {
+    pub user_data: PathBuf,
+}
+
 impl gpui::Global for AppState {}
 
 /// A window to open: its folder or workspace and file; the first window also takes the command line's extension

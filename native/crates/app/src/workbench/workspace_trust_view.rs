@@ -229,6 +229,8 @@ impl Workbench {
                 drop(self.run_extension_jobs(vec![Job::Delta(to_add, Vec::new())], None, cx, |error| error));
             }
         } else {
+            // A page spawns no extension host, so revoking trust has no host to restart.
+            #[cfg(not(target_family = "wasm"))]
             self.restart_extension_host("Changing workspace trust", window, cx);
         }
         self.configuration_changed(&change, before, cx);

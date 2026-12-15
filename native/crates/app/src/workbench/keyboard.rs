@@ -19,6 +19,8 @@ use crate::command_palette::MenuItem;
 use crate::commands::Outcome;
 use crate::editor::TextDocument;
 use crate::keybindings::{self, Chord, Item, Resolution, Resolver};
+// A page has no window manager to register a hotkey with, so no keybinding reaches the OS.
+#[cfg(not(target_family = "wasm"))]
 use crate::system_wide_keybindings::{HotKeys, SystemWide};
 use crate::workbench::editor_options::{COLUMN_SELECTION, FOLDING, MULTI_CURSOR_MODIFIER};
 
@@ -37,6 +39,8 @@ pub struct Keybindings {
     /// Chords pressed so far in multi-chord mode, with their labels.
     chords: Vec<(Chord, String)>,
     chord_checker: Option<Task<()>>,
+    /// A page has no window manager to register a hotkey with.
+    #[cfg(not(target_family = "wasm"))]
     system_wide: SystemWide,
     /// `_logging`, toggled by Toggle Keyboard Shortcuts Troubleshooting.
     pub(super) logging: bool,
@@ -56,7 +60,7 @@ struct HoldMode {
 
 impl Default for Keybindings {
     fn default() -> Self {
-        Keybindings { defaults: Vec::new(), overrides: Vec::new(), user_file: None, watcher: None, reload: None, resolver: Resolver::new(Vec::new(), Vec::new()), generation: 0, chords: Vec::new(), chord_checker: None, system_wide: SystemWide::default(), logging: false, dispatching: None, hold_mode: None, single_modifier: None, single_modifier_clear: None }
+        Keybindings { defaults: Vec::new(), overrides: Vec::new(), user_file: None, watcher: None, reload: None, resolver: Resolver::new(Vec::new(), Vec::new()), generation: 0, chords: Vec::new(), chord_checker: None, #[cfg(not(target_family = "wasm"))] system_wide: SystemWide::default(), logging: false, dispatching: None, hold_mode: None, single_modifier: None, single_modifier_clear: None }
     }
 }
 
@@ -150,6 +154,8 @@ impl Workbench {
 
     /// Rebuilds the resolver over the defaults and the user's keybindings, and syncs the system-wide ones.
     pub(super) fn set_user_keybindings(&mut self, overrides: Vec<Item>) {
+        // A page has no window manager to register a hotkey with.
+        #[cfg(not(target_family = "wasm"))]
         for warning in self.keybindings.system_wide.set_keybindings(&overrides) {
             self.notify_warning(warning);
         }
@@ -174,7 +180,9 @@ impl Workbench {
     }
 
     /// Registers the system-wide keybindings with the OS and runs the command of each press, as the
-    /// `vscode:runAction` request of globalKeybindingsMainService.ts.
+    /// `vscode:runAction` request of globalKeybindingsMainService.ts. A page has no window manager to register a
+    /// hotkey with.
+    #[cfg(not(target_family = "wasm"))]
     pub fn start_system_wide_keybindings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (sender, mut presses) = futures::channel::mpsc::unbounded();
         if let Some(warning) = self.keybindings.system_wide.start(HotKeys::new(sender)) {
@@ -259,6 +267,8 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        // A page has no terminal to send the key to (`web/port-plan.md`).
+        #[cfg(not(target_family = "wasm"))]
         if !in_chord_mode && self.terminal_key(keystroke, &resolution, window, cx) {
             cx.stop_propagation();
             return;
@@ -748,6 +758,8 @@ impl Workbench {
         self.settings_editor_context(window, &mut context);
         self.search_editor_context(window, &mut context);
         self.output_context(window, &mut context);
+        // A page has no terminal, so it contributes no `terminalFocus` keys (`web/port-plan.md`).
+        #[cfg(not(target_family = "wasm"))]
         self.terminal_context(window, &mut context);
         self.task_context(&mut context);
         self.timeline_context(window, &mut context);

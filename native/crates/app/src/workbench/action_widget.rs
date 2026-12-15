@@ -13,6 +13,7 @@ use super::code_actions::{CodeActionSet, RowLook};
 use crate::action_list::{ActionList, Item, ItemKind, Options};
 use crate::commands::Outcome;
 use crate::editor::{Position, column_x};
+#[cfg(not(target_family = "wasm"))]
 use crate::terminal::quick_fix::QuickFix;
 
 const UI_FONT: &str = ".SystemUIFont";
@@ -71,6 +72,7 @@ pub(super) enum Owner {
     /// postEditWidget.ts `showSelector`: the row is the index of a paste edit.
     PasteEdits,
     /// quickFixAddon.ts: a terminal instance's quick fixes, by row.
+    #[cfg(not(target_family = "wasm"))]
     TerminalQuickFixes(u32, Rc<Vec<QuickFix>>),
 }
 
@@ -130,7 +132,12 @@ impl Workbench {
 
     /// codeActionController.ts and postEditWidget.ts show the widget in the editor's DOM, quickFixAddon.ts in the terminal's.
     pub(super) fn action_widget_in_editor_focused(&self, window: &Window) -> bool {
-        self.action_widget_focused(window) && self.action_widget.shown.as_ref().is_some_and(|shown| !matches!(shown.owner, Owner::TerminalQuickFixes(..)))
+        // quickFixAddon.ts's menu is a terminal's, so every widget a page shows is the editor's.
+        #[cfg(target_family = "wasm")]
+        let terminal = false;
+        #[cfg(not(target_family = "wasm"))]
+        let terminal = self.action_widget.shown.as_ref().is_some_and(|shown| matches!(shown.owner, Owner::TerminalQuickFixes(..)));
+        self.action_widget_focused(window) && !terminal
     }
 
     /// The list's type navigation: `word` typed so far, `idle` when it is a new word.
@@ -182,17 +189,24 @@ impl Workbench {
     }
 
     /// quickFixAddon.ts `showMenu`: the widget over a terminal's quick fixes, without an action bar.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn show_terminal_quick_fix_widget(&mut self, items: Vec<Item<usize>>, looks: Vec<RowLook>, anchor: Anchor, instance: u32, fixes: Rc<Vec<QuickFix>>, cx: &mut Context<Self>) {
         self.show_action_widget(items, looks, anchor, Vec::new(), Owner::TerminalQuickFixes(instance, fixes), cx);
     }
 
     /// The widget hides and the focus goes back to what showed it: the editor or the terminal.
     fn hide_action_widget_to_owner(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // quickFixAddon.ts's menu is a terminal's, so the widget a page hides goes back to the editor.
+        #[cfg(target_family = "wasm")]
+        let terminal = false;
+        #[cfg(not(target_family = "wasm"))]
         let terminal = matches!(self.action_widget.shown.as_ref().map(|shown| &shown.owner), Some(Owner::TerminalQuickFixes(..)));
         self.hide_action_widget(cx);
-        match terminal {
-            true => window.focus(&self.terminal_view.focus, cx),
-            false => window.focus(&self.editor_focus, cx),
+        if terminal {
+            #[cfg(not(target_family = "wasm"))]
+            window.focus(&self.terminal_view.focus, cx);
+        } else {
+            window.focus(&self.editor_focus, cx);
         }
     }
 
@@ -235,6 +249,7 @@ impl Workbench {
                 self.hide_action_widget_to_owner(window, cx);
                 self.select_paste_edit(item, window, cx);
             }
+            #[cfg(not(target_family = "wasm"))]
             Owner::TerminalQuickFixes(instance, fixes) => {
                 let (instance, fix) = (*instance, fixes[item].clone());
                 self.hide_action_widget_to_owner(window, cx);

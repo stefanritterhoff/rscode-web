@@ -25,12 +25,17 @@ use exthost::main_thread::serialized_error;
 use crate::notifications::{Notification, Progress, Severity};
 use crate::quick_input::{Entry, Item, Kind, QuickInput};
 
+// The ids of the Extensions view's install commands, which a page has no extension host for (`web/port-plan.md`).
 /// `SELECT_INSTALL_VSIX_EXTENSION_COMMAND_ID`.
+#[cfg(not(target_family = "wasm"))]
 const SELECT_INSTALL_VSIX: &str = "workbench.extensions.action.installVSIX";
 /// `INSTALL_EXTENSION_FROM_VSIX_COMMAND_ID`.
+#[cfg(not(target_family = "wasm"))]
 const INSTALL_FROM_VSIX: &str = "workbench.extensions.command.installFromVSIX";
 
 impl Workbench {
+    // A page has no extension host to install into (`web/port-plan.md`).
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn register_extension_management_commands(&mut self) {
         self.commands.register(SELECT_INSTALL_VSIX, |workbench, _, window, cx| {
             let filters = vec![("VSIX Extensions".to_owned(), vec!["vsix".to_owned()])];
@@ -103,7 +108,8 @@ impl Workbench {
 
     /// `extensionsWorkbenchService.install(vsix)` for each file; `notify` shows the result as INSTALL_FROM_VSIX does.
     /// `installExtensions`: the gallery dependencies and pack members of each VSIX install first, off the UI thread; a
-    /// VSIX whose lookup fails installs without them.
+    /// VSIX whose lookup fails installs without them. Only the install command above reaches it.
+    #[cfg(not(target_family = "wasm"))]
     fn install_vsixs(&mut self, vsixs: Vec<PathBuf>, notify: bool, cx: &mut Context<Self>) -> Outcome {
         let done = match (notify, vsixs.len()) {
             (false, _) => None,
@@ -699,22 +705,28 @@ impl Workbench {
 
     /// The extension points the workbench reads, after `_doHandleExtensionPoints` with the running extensions.
     pub(super) fn set_running_extensions(&mut self, running: Vec<ScannedExtension>, cx: &mut Context<Self>) {
-        self.languages = crate::languages::Languages::new(&running);
+        // A browser has no extension host, so there is nothing to scan: the wasm build reads its extension points from
+        // the empty slice `no_extensions` stands for (`web/port-plan.md`).
+        #[cfg(target_family = "wasm")]
+        let contributed: &[_] = &[];
+        #[cfg(not(target_family = "wasm"))]
+        let contributed = running.as_slice();
+        self.languages = crate::languages::Languages::new(contributed);
         self.menus = crate::menus::workbench_menus();
-        self.menus.extend(crate::menus::extension_menus(&running));
-        self.command_icons = crate::menus::command_icons(&running);
-        self.submenu_icons = crate::menus::submenu_icons(&running);
-        self.set_default_keybindings(crate::keybindings::default_keybindings(&running));
+        self.menus.extend(crate::menus::extension_menus(contributed));
+        self.command_icons = crate::menus::command_icons(contributed);
+        self.submenu_icons = crate::menus::submenu_icons(contributed);
+        self.set_default_keybindings(crate::keybindings::default_keybindings(contributed));
         if let Some(file) = self.keybindings.user_file.clone() {
             self.set_user_keybindings(crate::keybindings::user_keybindings(&file));
         }
-        self.set_command_palette_menu(crate::command_palette::menu(&running));
-        match crate::theme::color_themes(&running) {
+        self.set_command_palette_menu(crate::command_palette::menu(contributed));
+        match crate::theme::color_themes(contributed) {
             Ok(themes) => self.color_themes = themes,
             Err(error) => eprintln!("[extensions] reading color themes: {error:#}"),
         }
         self.set_tree_views(&running, cx);
-        crate::extension_point_messages::report(&running);
+        crate::extension_point_messages::report(contributed);
         self.host.set_running_extensions(&running);
         self.extensions = running;
         // workbenchThemeService.ts: a theme registry change restores the themes the settings name, which an install may have brought.

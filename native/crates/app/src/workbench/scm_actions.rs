@@ -165,6 +165,8 @@ impl Workbench {
             });
         }
         self.commands.register("scm.openInTerminal", |workbench, args, _, _| workbench.open_scm_root_in_external_terminal(&args));
+        // The repository opens in an integrated terminal, which a page does not have.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("scm.openInIntegratedTerminal", |workbench, args, window, cx| {
             if let Some(root) = workbench.scm_root_of(&args) {
                 workbench.create_terminal_in(root, window, cx);

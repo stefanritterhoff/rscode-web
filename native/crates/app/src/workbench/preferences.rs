@@ -200,7 +200,13 @@ impl Workbench {
     pub fn export_default_keybindings(&self, folder: &Path) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(folder)?;
         let path = folder.join("doc.keybindings.osx.json");
-        std::fs::write(&path, self.keybindings_content(&self.with_user_keybindings_resource(keybindings::exported_default_keybindings(&self.extensions))))?;
+        // A browser has no extension host, so no extension contributes a default keybinding: the slice is the empty one
+        // `no_extensions` stands for.
+        #[cfg(target_family = "wasm")]
+        let extensions: &[_] = &[];
+        #[cfg(not(target_family = "wasm"))]
+        let extensions = self.extensions.as_slice();
+        std::fs::write(&path, self.keybindings_content(&self.with_user_keybindings_resource(keybindings::exported_default_keybindings(extensions))))?;
         Ok(path)
     }
 

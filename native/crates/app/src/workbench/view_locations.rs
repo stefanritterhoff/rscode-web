@@ -509,13 +509,18 @@ impl Workbench {
         if let Some((&id, _)) = self.debug_view.list_focus.iter().find(|(_, focus)| focus.is_focused(window)) {
             return Some(id);
         }
+        // A page draws no terminal view, so no focus is the focus of one (`web/port-plan.md`).
+        #[cfg(not(target_family = "wasm"))]
+        let terminal_focused = self.terminal_view.focus.is_focused(window);
+        #[cfg(target_family = "wasm")]
+        let terminal_focused = false;
         let focused_container = if self.problems_focus.is_focused(window) || self.problems.filter_focus.is_focused(window) {
             Some(super::problems_view::MARKERS_CONTAINER_ID)
         } else if self.comments.view.tree_focus.is_focused(window) || self.comments.view.filter_focus.is_focused(window) {
             Some(super::comments_view::COMMENTS_VIEW_ID)
         } else if self.output_focused(window) {
             Some(super::output_view::OUTPUT_VIEW_ID)
-        } else if self.terminal_view.focus.is_focused(window) {
+        } else if terminal_focused {
             Some(TERMINAL_VIEW_ID)
         } else if self.debug_console.focus.is_focused(window) || self.debug_console.input_focus.is_focused(window) {
             Some(super::debug_console::DEBUG_PANEL_ID)

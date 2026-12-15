@@ -151,6 +151,7 @@ impl Workbench {
 
     /// terminalActions.ts `getTerminalAppearanceOptions`' `appearance`: the terminal's icon unless it is
     /// `terminal.integrated.tabs.defaultIcon`, and its color.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn terminal_appearance(&self, id: u32) -> (Option<String>, Option<String>) {
         let Some(instance) = self.terminal_view.instance(id) else { return (None, None) };
         let default_icon = self.setting("terminal.integrated.tabs.defaultIcon");
@@ -160,6 +161,7 @@ impl Workbench {
 
     /// getTerminalAppearanceOptions' `apply` and `resetProperty`: `None` resets the property, the icon to the default
     /// one (`changeIcon(null)` drops the launch config's), the color to none.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn apply_terminal_appearance(&mut self, id: u32, row: Row, value: Option<&str>, cx: &mut Context<Self>) {
         let Some(instance) = self.terminal_view.instance_mut(id) else { return };
         match row {
@@ -183,6 +185,7 @@ impl Workbench {
 
     /// terminalActions.ts `TerminalAppearanceCustomization.show`: the panel on its own for the Change Color and Change
     /// Icon commands, focused on the row of `initial`.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn show_terminal_appearance(&mut self, terminal: u32, initial: Row, window: &mut Window, cx: &mut Context<Self>) {
         let anchor = self.terminal_view.pane_bounds.get(&terminal).map_or_else(|| gpui::Bounds::new(point(px(0.), px(0.)), window.viewport_size()).center(), |bounds| bounds.origin);
         self.appearance = Some(Appearance { terminal, focused: None, expanded: false });
@@ -222,6 +225,12 @@ impl Workbench {
 
     /// Whether choice `index` of `row` is the terminal's: its color or icon, or Reset to Default at the default.
     fn appearance_checked(&self, terminal: u32, row: Row, index: usize) -> bool {
+        // A page draws no terminal, so no color or icon is set on it and the default is the current choice.
+        #[cfg(target_family = "wasm")]
+        let _ = terminal;
+        #[cfg(target_family = "wasm")]
+        let (icon, color): (Option<String>, Option<String>) = (None, None);
+        #[cfg(not(target_family = "wasm"))]
         let (icon, color) = self.terminal_appearance(terminal);
         match row {
             Row::Color if index == RESET => color.is_none(),
@@ -250,11 +259,19 @@ impl Workbench {
         let Some(appearance) = self.appearance.as_mut() else { return };
         let terminal = appearance.terminal;
         appearance.focused = Some((row, index));
+        // A page draws no terminal (`web/port-plan.md`), so a color or an icon choice has none to apply to.
+        #[cfg(target_family = "wasm")]
+        let _ = terminal;
         match (row, index) {
+            #[cfg(not(target_family = "wasm"))]
             (Row::Color, RESET) | (Row::Icon, RESET) => self.apply_terminal_appearance(terminal, row, None, cx),
+            #[cfg(not(target_family = "wasm"))]
             (Row::Color, index) => self.apply_terminal_appearance(terminal, row, Some(PRESET_COLORS[index].0), cx),
             (Row::Icon, MORE) => self.toggle_appearance_icons(pointer, window, cx),
+            #[cfg(not(target_family = "wasm"))]
             (Row::Icon, index) => self.apply_terminal_appearance(terminal, row, Some(PRESET_ICONS[index]), cx),
+            #[cfg(target_family = "wasm")]
+            _ => {}
         }
         if let Some(menu) = self.context_menu.as_mut().filter(|_| pointer) {
             menu.keyboard_navigation = false;

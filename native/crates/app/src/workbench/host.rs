@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(not(target_family = "wasm"))]
 use config::workspace::Workspace;
 use exthost::Waker;
-use exthost::extension_development::{ExtensionDevelopment, ExtensionHostDebug};
+#[cfg(not(target_family = "wasm"))]
+use exthost::extension_development::ExtensionDevelopment;
+use exthost::extension_development::ExtensionHostDebug;
 use futures::channel::oneshot;
 use gpui::{App, Context, Window, WindowHandle};
 #[cfg(target_os = "macos")]
@@ -18,30 +21,40 @@ use objc2_foundation::NSString;
 use serde_json::Value;
 
 use super::Workbench;
+#[cfg(not(target_family = "wasm"))]
 use super::command_line::{CommandLine, FileToOpen, FilesToOpen};
+#[cfg(not(target_family = "wasm"))]
 use super::lifecycle::ShutdownReason;
+#[cfg(not(target_family = "wasm"))]
 use super::workspace_actions::{OpenConfig, Openable};
 use crate::commands::Outcome;
 use crate::main_thread_quick_open::Owner;
 use crate::quick_input::{Button, Entry, Event, Item, Kind, QuickInput};
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_family = "wasm")))]
 use crate::open_window_or_log;
+#[cfg(not(target_family = "wasm"))]
 use crate::{CliProfile, WindowRequest};
 
 /// Counts `Workbench::relaunch` calls between closing the old window and opening its replacement, so GPUI's
 /// `QuitMode::Default` (`LastWindowClosed` on Linux and Windows) does not quit the app mid-relaunch.
+#[cfg(not(target_family = "wasm"))]
 #[derive(Default)]
 struct RelaunchesInFlight(usize);
 
+#[cfg(not(target_family = "wasm"))]
 impl gpui::Global for RelaunchesInFlight {}
 
 impl Workbench {
     pub(super) fn register_host_commands(&mut self) {
+        // A page reloads with the browser's own reload: there is no window to close and open again, so the command
+        // that does it has nowhere to go.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.reloadWindow", |workbench, _, window, cx| {
             let workspace = workbench.workspace().cloned();
             workbench.relaunch(ShutdownReason::Reload, workspace, FilesToOpen::default(), window, cx)
         });
         // windowActions.ts `NewWindowAction` (Shift+Cmd+N): an empty window.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.newWindow", |_, _, _, cx| {
             open_new_window(None, cx);
             Outcome::done()
@@ -109,11 +122,13 @@ impl Workbench {
     /// session let go of the workspace storage a window opens on `workspace` in the same place, as the reference
     /// renderer loads again in its BrowserWindow, with the command line's `files`. A reloaded empty window keeps its
     /// backups.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn relaunch(&mut self, reason: ShutdownReason, workspace: Option<config::workspace::Workspace>, files: FilesToOpen, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         self.relaunch_with(reason, workspace, files, &OpenConfig::default(), window, cx)
     }
 
     /// `relaunch` with `config`'s forced profile (`forceProfile`, `forceTempProfile`) and `noRecentEntry`.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn relaunch_with(&mut self, reason: ShutdownReason, workspace: Option<config::workspace::Workspace>, files: FilesToOpen, config: &OpenConfig, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let (forced_profile, no_recent_entry) = (config.profile.clone(), config.no_recent_entry);
         self.shutdown(reason, window, cx, move |workbench, window, cx| {
@@ -267,6 +282,7 @@ impl Workbench {
 /// files open in the window whose folder holds them (`findWindowOnFile`), else there, folders and workspaces in new windows unless `--reuse-window`,
 /// `--wait` or `window.openFoldersInNewWindow` keep the first one in the last active window. `from_dock` is the
 /// `DOCK` context of Finder and the Dock, where files open in a new window too.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn start_open_window(args: Vec<String>, cwd: PathBuf, from_dock: bool, launched_from_cli: bool, cx: &mut App) {
     let parsed = match crate::argv::parse_and_validate(&args[1..]) {
         Ok((parsed, _)) => parsed,
@@ -344,6 +360,7 @@ pub(crate) fn start_open_window(args: Vec<String>, cwd: PathBuf, from_dock: bool
 /// windowsFinder.ts `findWindowOnFile`: the first workspace window with a folder that holds the file, else the single
 /// folder window nearest above it. Paths compare ignoring case (`extUriBiasedIgnorePathCase` on macOS). A local file is
 /// never inside a folder of another scheme (`isEqualOrParent` compares URIs).
+#[cfg(not(target_family = "wasm"))]
 fn find_window_on_file(file: &Path, cx: &App) -> Option<WindowHandle<Workbench>> {
     let file = PathBuf::from(file.to_string_lossy().to_lowercase());
     let holds_file = |folder: &Path| file.starts_with(folder.to_string_lossy().to_lowercase());
@@ -368,15 +385,22 @@ fn find_window_on_file(file: &Path, cx: &App) -> Option<WindowHandle<Workbench>>
 /// workspace unless a window has it open already (that one comes to the front), any other path as an empty window's
 /// file, nothing as an empty window. Opened after the caller's update.
 pub(super) fn open_new_window(path: Option<PathBuf>, cx: &mut App) {
+    #[cfg(not(target_family = "wasm"))]
     open_command_line_window(path, FilesToOpen::default(), CliProfile::default(), cx);
+    // A page has one window and no window manager: the second window a caller in a file the port keeps asks for has
+    // nowhere to open.
+    #[cfg(target_family = "wasm")]
+    let _ = (path, cx);
 }
 
 /// `open_new_window` for a command line, with its `--profile` or `--profile-temp` and the files to open in it.
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn open_command_line_window(path: Option<PathBuf>, files: FilesToOpen, profile: CliProfile, cx: &mut App) {
     open_window_request(path.map(Openable::of), WindowRequest { files, profile, ..WindowRequest::default() }, cx);
 }
 
 /// `open_new_window` of an already classified `openable`, with `request`'s files, profile and recent entry.
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn open_window_request(openable: Option<Openable>, mut request: WindowRequest, cx: &mut App) {
     match openable {
         Some(Openable::Workspace(path)) => request.workspace = Some(config::workspace::Workspace::open(path)),
@@ -402,6 +426,7 @@ pub(super) fn open_window_request(openable: Option<Openable>, mut request: Windo
 
 /// windowsMainService.ts `findWindowOnWorkspaceOrFolder`: the window, other than `skip`, whose folder or
 /// workspace file is `location`.
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn window_on(location: &Path, skip: Option<gpui::AnyWindowHandle>, cx: &App) -> Option<WindowHandle<Workbench>> {
     let mut windows = cx.windows().into_iter().filter(|handle| Some(*handle) != skip).filter_map(|handle| handle.downcast::<Workbench>());
     windows.find(|handle| handle.read(cx).is_ok_and(|workbench| workbench.workspace_location().is_some_and(|open| same_location(&open, location))))
@@ -416,6 +441,7 @@ pub(super) fn same_location(a: &Path, b: &Path) -> bool {
 
 /// extensionHostDebugIpc.ts and windowsMainService.ts `openExtensionDevelopmentHostWindow`: the window on the same
 /// extension path reloads with the new debug flags, else a new window opens on the arguments' folder and files.
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn open_extension_development_host_window(args: &[String], cx: &mut App) -> anyhow::Result<()> {
     let Some(development) = ExtensionDevelopment::from_args(args)? else { anyhow::bail!("no --extensionDevelopmentPath") };
     let host_debug = ExtensionHostDebug::from_args(args);
@@ -439,6 +465,13 @@ pub(super) fn open_extension_development_host_window(args: &[String], cx: &mut A
         tests::open_request_window(request, cx);
     });
     Ok(())
+}
+
+/// A page has one window and no extension host process to give a second one: a debug adapter's `launchVSCode` is
+/// answered with the reason instead of a window that cannot open.
+#[cfg(target_family = "wasm")]
+pub(super) fn open_extension_development_host_window(_args: &[String], _cx: &mut App) -> anyhow::Result<()> {
+    anyhow::bail!("an extension development host window needs a second window")
 }
 
 /// extensionHostDebugService.ts `close` and `reload` as localProcessExtensionHost.ts hears them: the extension

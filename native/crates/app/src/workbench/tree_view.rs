@@ -595,7 +595,13 @@ impl Workbench {
             return container.child(div().flex_1().min_w_0().child(text.to_owned()));
         }
         let markdown = MarkdownString::from_value(message);
-        let enablements = crate::keybindings::command_enablements(&self.extensions);
+        // A browser has no extension host, so no extension contributes a `when` clause: the slice is the empty one
+        // `no_extensions` stands for, and every message button is enabled.
+        #[cfg(target_family = "wasm")]
+        let extensions: &[_] = &[];
+        #[cfg(not(target_family = "wasm"))]
+        let extensions = self.extensions.as_slice();
+        let enablements = crate::keybindings::command_enablements(extensions);
         let style = MarkdownStyle { font_size: 13., line_height: 18.2, foreground: self.foreground_or("sideBar.foreground"), link_foreground: self.color("textLink.foreground"), action_handler: None, code_foreground: None, code_background: None, selectable: false, code_font: None };
         let lines = message_lines(markdown.value);
         let count = lines.len();

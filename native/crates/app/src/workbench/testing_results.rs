@@ -841,7 +841,8 @@ impl Workbench {
     }
 
     /// TerminalMessagePeek `update`: what its terminal shows for a task, a test's output or an output message: the
-    /// output, else once the run completed the notice that there is none.
+    /// output, else once the run completed the notice that there is none. A page has no terminal to show it in.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn terminal_output(&self) -> Option<String> {
         let (result_id, task, test) = match self.testing_view.results_subject.as_ref()? {
             InspectSubject::Task { result, task } => (result, *task, None),
@@ -867,7 +868,9 @@ impl Workbench {
     }
 
     /// Writes `output` to the detached terminal: what it adds to the text written, else all of it after a reset
-    /// (`makeTerminal` reuses the terminal with `\x1bc`), the cursor hidden (`attachTerminalToDom`).
+    /// (`makeTerminal` reuses the terminal with `\x1bc`), the cursor hidden (`attachTerminalToDom`). A page has no
+    /// terminal to write it in.
+    #[cfg(not(target_family = "wasm"))]
     fn write_results_terminal(&mut self, output: String) -> u32 {
         let (id, written) = match self.testing_view.results_terminal.take() {
             Some((id, written)) => (id, Some(written)),
@@ -1177,6 +1180,8 @@ impl Workbench {
             let floating = self.results_floating_button(window, cx);
             return div().id("test-results-output").flex_1().min_w_0().relative().flex().flex_col().child(body).children(floating);
         }
+        // The subject's output is a terminal's to show, so a page falls through to its text below.
+        #[cfg(not(target_family = "wasm"))]
         if let Some(output) = self.terminal_output() {
             let id = self.write_results_terminal(output);
             let pane = self.terminal_pane(id, false, self.color("panel.border"), cx);

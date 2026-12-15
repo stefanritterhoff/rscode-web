@@ -12,8 +12,9 @@ use gpui::{Context, Task, Window};
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
 use super::markdown_document::{Sanitizer, highlight_markdown_code, render_markdown_document};
-use super::webview_panels::{WEBVIEW_PANEL_SCHEME, WebviewPanel};
+use super::webview_panels::WebviewPanel;
 use crate::commands::Outcome;
 use crate::editor::TextDocument;
 

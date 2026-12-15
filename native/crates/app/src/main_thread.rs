@@ -134,6 +134,8 @@ impl MainThread for WorkbenchMainThread {
                 let _ = reply.send(self.extensions.run(session, job).map_err(|error| format!("{error:#}")));
                 continue;
             }
+            // A page spawns no extension host process, so there is nothing to terminate (`web/decisions.md`).
+            #[cfg(not(target_family = "wasm"))]
             if (message.proxy, message.method) == ("workbench", "stopExtensionHost") {
                 session.host.terminate();
                 continue;

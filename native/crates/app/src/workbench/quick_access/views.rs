@@ -110,6 +110,8 @@ impl Workbench {
             }
         }
 
+        // A page draws no terminal (`web/port-plan.md`), so no terminal is a view pick.
+        #[cfg(not(target_family = "wasm"))]
         for (group_index, group) in self.terminal_view.group_instances().iter().enumerate() {
             for (terminal_index, &id) in group.iter().enumerate() {
                 let Some(instance) = self.terminal_view.instance(id) else { continue };

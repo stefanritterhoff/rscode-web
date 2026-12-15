@@ -2,14 +2,18 @@
 //! extensions' providers, run in feature terminals (shell and process) or extension pseudoterminals (custom
 //! executions), their dependencies, and problem matchers feeding the markers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+#[cfg(not(target_family = "wasm"))]
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use exthost::session::ForwardedRequest;
 use futures::channel::oneshot;
 use futures::future::join_all;
-use gpui::{AsyncWindowContext, Context, WeakEntity, Window};
+use gpui::{Context, Window};
+#[cfg(not(target_family = "wasm"))]
+use gpui::{AsyncWindowContext, WeakEntity};
 use serde_json::{Value, json};
 
 use super::Workbench;
@@ -17,34 +21,51 @@ use super::problems_view::MARKERS_VIEW_ID;
 use crate::commands::Outcome;
 use crate::tasks::configuration::{Task, USER_TASKS_GROUP_KEY, parse_tasks_json};
 use crate::tasks::definitions::{TaskDefinition, definitions};
-use crate::tasks::problem_collector::{CollectorEvent, MarkerChange, Markers, ProblemCollector};
-use crate::tasks::problem_matcher::{Registry, SEVERITY_ERROR, SEVERITY_INFO, SEVERITY_WARNING};
+use crate::tasks::problem_collector::{MarkerChange, Markers, ProblemCollector};
+#[cfg(not(target_family = "wasm"))]
+use crate::tasks::problem_collector::CollectorEvent;
+use crate::tasks::problem_matcher::{Registry, SEVERITY_ERROR};
+#[cfg(not(target_family = "wasm"))]
+use crate::tasks::problem_matcher::{SEVERITY_INFO, SEVERITY_WARNING};
+#[cfg(not(target_family = "wasm"))]
 use crate::terminal::{ShellLaunchConfig, TerminalStatus, format_message_for_terminal};
 
 /// taskTerminalStatus.ts `TASK_TERMINAL_STATUS_ID`; its statuses' severities as `Severity` counts them.
+#[cfg(not(target_family = "wasm"))]
 const TASK_STATUS: &str = "task_terminal_status";
 /// abstractTaskService.ts `OutputChannelId`.
 pub(super) const TASKS_OUTPUT_CHANNEL_ID: &str = "tasks";
+#[cfg(not(target_family = "wasm"))]
 const STATUS_INFO: u8 = 1;
+#[cfg(not(target_family = "wasm"))]
 const STATUS_WARNING: u8 = 2;
+#[cfg(not(target_family = "wasm"))]
 const STATUS_ERROR: u8 = 3;
 
+#[cfg(not(target_family = "wasm"))]
 fn task_status(severity: u8, icon: &'static str, tooltip: &'static str) -> TerminalStatus {
     TerminalStatus { id: TASK_STATUS, severity, icon: Some(icon), tooltip: Some(tooltip) }
 }
 
 /// tasks.ts `RevealKind`, `RevealProblemKind` and `PanelKind`, as `presentation` numbers them.
+#[cfg(not(target_family = "wasm"))]
 const REVEAL_ALWAYS: u64 = 1;
 const REVEAL_SILENT: u64 = 2;
+#[cfg(not(target_family = "wasm"))]
 const REVEAL_NEVER: u64 = 3;
 const REVEAL_PROBLEMS_ON_PROBLEM: u64 = 2;
+#[cfg(not(target_family = "wasm"))]
 const REVEAL_PROBLEMS_ALWAYS: u64 = 3;
+#[cfg(not(target_family = "wasm"))]
 const PANEL_SHARED: u64 = 1;
+#[cfg(not(target_family = "wasm"))]
 const PANEL_DEDICATED: u64 = 2;
+#[cfg(not(target_family = "wasm"))]
 const PANEL_NEW: u64 = 3;
 
 /// What a task terminal does after its process (`waitOnExit`): a message, then any key closes it; no message;
 /// or it closes.
+#[cfg(not(target_family = "wasm"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum WaitOnExit {
     Message(&'static str),
@@ -53,6 +74,7 @@ pub(super) enum WaitOnExit {
 }
 
 /// terminalTaskSystem.ts `getWaitOnExitValue`, with `PresentationOptions.defaults` for what `presentation` leaves out.
+#[cfg(not(target_family = "wasm"))]
 fn wait_on_exit(presentation: &Value, is_background: bool) -> WaitOnExit {
     let close = presentation["close"].as_bool();
     let reveal = presentation["reveal"].as_u64().unwrap_or(REVEAL_ALWAYS);
@@ -90,10 +112,13 @@ pub struct TaskService {
     /// taskService.ts `TaskCommandsRegistered`, set once `start_tasks` registers the task commands.
     commands_registered: bool,
     /// `_terminals`: every task terminal by instance id, oldest first.
+    #[cfg(not(target_family = "wasm"))]
     terminals: BTreeMap<u32, TaskTerminal>,
     /// `_idleTaskTerminals`: the terminals of ended `shared` tasks by task key, the last one to end first.
+    #[cfg(not(target_family = "wasm"))]
     idle_terminals: Vec<(String, u32)>,
     /// `_sameTaskTerminals`: the terminals of ended `dedicated` tasks by task key.
+    #[cfg(not(target_family = "wasm"))]
     same_terminals: HashMap<String, u32>,
     /// debugTaskRunner.ts `inactivePromise` by task id: told `false` when the task goes inactive, `true` when its
     /// process ends without an exit code; dropped when it ends with one.
@@ -104,6 +129,7 @@ pub struct TaskService {
 }
 
 /// `ITerminalData`: the `presentation.group` the terminal was created for and the `waitOnExit` of its last task.
+#[cfg(not(target_family = "wasm"))]
 struct TaskTerminal {
     group: Option<String>,
     wait_on_exit: WaitOnExit,
@@ -112,6 +138,7 @@ struct TaskTerminal {
 impl TaskService {
     /// `_createTerminal`: a `dedicated` task takes its own ended terminal back; a `shared` one its own idle terminal,
     /// else the latest idle one created for the same group.
+    #[cfg(not(target_family = "wasm"))]
     fn take_terminal_to_reuse(&mut self, key: &str, panel: u64, group: Option<&str>) -> Option<u32> {
         if panel == PANEL_DEDICATED {
             return self.same_terminals.remove(key);
@@ -126,6 +153,7 @@ impl TaskService {
     }
 
     /// The task ended in its terminal, which stays for the next run of `panel`.
+    #[cfg(not(target_family = "wasm"))]
     fn keep_terminal(&mut self, key: String, terminal: u32, panel: u64) {
         match panel {
             PANEL_DEDICATED => _ = self.same_terminals.insert(key, terminal),
@@ -138,6 +166,7 @@ impl TaskService {
     }
 
     /// `_deleteTaskAndTerminal`: the terminal went.
+    #[cfg(not(target_family = "wasm"))]
     fn forget_terminal(&mut self, terminal: u32) {
         self.terminals.remove(&terminal);
         self.same_terminals.retain(|_, kept| *kept != terminal);
@@ -148,6 +177,7 @@ impl TaskService {
 pub(super) struct ActiveTask {
     task: Task,
     /// `getMapKey`: the id and the instance number, the count of runs of the task when it started.
+    #[cfg(not(target_family = "wasm"))]
     key: String,
     terminal: u32,
     /// `startId` of a custom execution (`reserveCustomExecution`).
@@ -200,6 +230,8 @@ impl Workbench {
     pub fn start_tasks(&mut self) {
         let contributions: Vec<(&str, &Value)> = self.extensions.iter().map(|extension| (extension.id.as_str(), &extension.description["contributes"])).collect();
         self.tasks = TaskService::new(&contributions);
+        // `RunTaskAction`: a task runs in a terminal, so a page has no task to run.
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.tasks.runTask", |workbench, args, window, cx| {
             let argument = args.into_iter().next().unwrap_or(Value::Null);
             workbench.with_task_trust(window, cx, move |workbench, window, cx| workbench.run_task_command(argument, window, cx))
@@ -265,6 +297,7 @@ impl Workbench {
             }
             "$getTaskExecution" | "$executeTask" => {
                 let value = arg(0);
+                #[cfg(not(target_family = "wasm"))]
                 let execute = request.method == "$executeTask";
                 // `TaskHandleDTO`: an id and a workspace folder; the task is looked up again.
                 if value["id"].is_string() && !value["workspaceFolder"].is_null() {
@@ -272,6 +305,7 @@ impl Workbench {
                     let task_type = value["type"].as_str().map(str::to_owned);
                     let fetched = self.fetch_tasks(task_type, cx);
                     // Tracked before the task is found, since a termination can arrive meanwhile.
+                    #[cfg(not(target_family = "wasm"))]
                     if execute {
                         self.tasks.requested.insert(id.clone(), false);
                     }
@@ -284,6 +318,8 @@ impl Workbench {
                             return;
                         };
                         let _ = reply.send(Ok(json!({ "id": id, "task": task.to_dto() })));
+                        // A task runs in a terminal, so a page has none to start it in.
+                        #[cfg(not(target_family = "wasm"))]
                         if execute && let Ok(ran) = workbench.update_in(cx, |workbench, window, cx| workbench.run_task(task, window, cx)) {
                             let _ = ran.await;
                             let _ = workbench.update(cx, |workbench, _| workbench.tasks.requested.remove(&id));
@@ -295,6 +331,7 @@ impl Workbench {
                 let Some(task) = self.task_from_dto(&value) else { return Outcome::error("Task could not be created from DTO") };
                 let result = json!({ "id": task.id, "task": task.to_dto() });
                 self.tasks.known.insert(task.id.clone(), task.clone());
+                #[cfg(not(target_family = "wasm"))]
                 if execute {
                     let id = task.id.clone();
                     self.tasks.requested.insert(id.clone(), false);
@@ -314,6 +351,8 @@ impl Workbench {
                 self.task_ended(index, code, window, cx);
                 Outcome::done()
             }
+            // A task runs in a terminal, so a page has none to terminate.
+            #[cfg(not(target_family = "wasm"))]
             "$terminateTask" => {
                 let id = arg(0).as_str().unwrap_or_default().to_owned();
                 let Some(terminal) = self.tasks.active.iter().find(|active| active.task.id == id).map(|active| active.terminal) else {
@@ -464,6 +503,7 @@ impl Workbench {
     }
 
     /// `run`: dependencies first, then the task; the receiver gets its exit code once it ends.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn run_task(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) -> oneshot::Receiver<Option<i32>> {
         let (reply, receiver) = oneshot::channel();
         // `CustomExecutionAccepted` (`reserveCustomExecution`): the host keeps a custom execution's callback from
@@ -499,6 +539,7 @@ impl Workbench {
 
     /// `_executeCommand`: the task's `${command:...}` and `${input:...}` are asked for first (`_acquireInput`), then it
     /// runs with them replaced; a cancelled prompt ends the task without running it.
+    #[cfg(not(target_family = "wasm"))]
     fn start_task(&mut self, task: Task, start_id: Option<String>, reply: oneshot::Sender<Option<i32>>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(variables) = super::configuration_resolver::task_interactive_variables(&task) else {
             return self.launch_task(task, start_id, reply, window, cx);
@@ -527,6 +568,7 @@ impl Workbench {
     }
 
     /// terminalTaskSystem.ts `_executeInTerminal`: a terminal named after the task runs it.
+    #[cfg(not(target_family = "wasm"))]
     fn launch_task(&mut self, task: Task, start_id: Option<String>, reply: oneshot::Sender<Option<i32>>, window: &mut Window, cx: &mut Context<Self>) {
         // `run`: past `runOptions.instanceLimit` (1 by default) the task does not start again; the caller waits for the
         // newest instance and `_handleInstancePolicy` applies.
@@ -649,6 +691,7 @@ impl Workbench {
 
     /// `_handleInstancePolicy`: the task's terminal shows, then the newest or oldest instance restarts, nothing
     /// happens, a warning shows, or (`prompt`, the default) the user picks the instance to restart.
+    #[cfg(not(target_family = "wasm"))]
     fn handle_instance_policy(&mut self, task: &Task, instances: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let terminals: Vec<u32> = instances.iter().map(|&index| self.tasks.active[index].terminal).collect();
         let newest = *terminals.last().expect("at least one instance");
@@ -664,6 +707,7 @@ impl Workbench {
     }
 
     /// `_restart` of one instance: its terminal goes (ending the task), then the task runs again.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn restart_task_instance(&mut self, task: &Task, terminal: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.kill_terminal(terminal, window, cx);
         drop(self.run_task(task.clone(), window, cx));
@@ -703,6 +747,7 @@ impl Workbench {
     /// `_createShellLaunchConfig` for macOS: the automation shell (`-c` and the command line) or the process.
     /// `_createShellLaunchConfig`: the launch and its `initialText`, the task shell integration sequences around the
     /// echoed command (`taskShellIntegrationStartSequence`, `getTaskShellIntegrationOutputSequence`).
+    #[cfg(not(target_family = "wasm"))]
     fn task_launch_config(&self, task: &Task, execution: &Value) -> (ShellLaunchConfig, String) {
         let options = &execution["options"];
         let cwd = options["cwd"].as_str().map(PathBuf::from).or_else(|| task.workspace_folder.clone()).unwrap_or_else(|| self.terminal_initial_cwd());
@@ -779,6 +824,7 @@ impl Workbench {
     }
 
     /// Task terminal output for its problem collector.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn task_output(&mut self, terminal: u32, text: &str, cx: &mut Context<Self>) {
         let Some(index) = self.tasks.active.iter().position(|active| active.terminal == terminal) else { return };
         let Some(mut collector) = self.tasks.active[index].collector.take() else { return };
@@ -814,6 +860,7 @@ impl Workbench {
     }
 
     /// taskTerminalStatus.ts `eventActive`: the spinner while a run goes, unless a background task has no matchers.
+    #[cfg(not(target_family = "wasm"))]
     fn task_status_active(&mut self, terminal: u32, has_collector: bool) {
         let single_run = self.tasks.active.iter().find(|active| active.terminal == terminal).is_some_and(|active| !active.task.is_background);
         let animate = self.setting("terminal.integrated.tabs.enableAnimation") != false;
@@ -826,6 +873,7 @@ impl Workbench {
     }
 
     /// taskTerminalStatus.ts `eventInactive`: a background run ended, its result by the matches it found.
+    #[cfg(not(target_family = "wasm"))]
     fn task_status_inactive(&mut self, terminal: u32, collector: &ProblemCollector) {
         let Some(instance) = self.terminal_view.instance_mut(terminal) else { return };
         instance.remove_status(TASK_STATUS);
@@ -840,6 +888,7 @@ impl Workbench {
     }
 
     /// taskTerminalStatus.ts `eventEnd`: the result by the exit code and the most severe problem found.
+    #[cfg(not(target_family = "wasm"))]
     fn task_status_end(&mut self, terminal: u32, code: Option<i32>, is_background: bool, max_severity: Option<u8>) {
         let Some(instance) = self.terminal_view.instance_mut(terminal) else { return };
         instance.remove_status(TASK_STATUS);
@@ -860,6 +909,7 @@ impl Workbench {
 
     /// A task terminal's process exited: the task running in it ends. Returns the terminal's `waitOnExit`, `None`
     /// for a terminal of no task.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn task_process_exited(&mut self, terminal: u32, code: Option<i32>, window: &mut Window, cx: &mut Context<Self>) -> Option<WaitOnExit> {
         let wait_on_exit = self.tasks.terminals.get(&terminal).map(|data| data.wait_on_exit);
         let Some(index) = self.tasks.active.iter().position(|active| active.terminal == terminal) else { return wait_on_exit };
@@ -876,6 +926,7 @@ impl Workbench {
     }
 
     /// `setActiveInstance` and `showPanel(false)`: the panel shows the terminal without focus.
+    #[cfg(not(target_family = "wasm"))]
     fn show_task_terminal_silently(&mut self, terminal: u32, cx: &mut Context<Self>) {
         if self.terminal_view.instance(terminal).is_none() {
             return;
@@ -885,6 +936,7 @@ impl Workbench {
         self.sync_terminals_to_host();
     }
 
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn forget_task_terminal(&mut self, terminal: u32) {
         self.tasks.forget_terminal(terminal);
     }
@@ -893,6 +945,7 @@ impl Workbench {
     fn task_ended(&mut self, index: usize, code: Option<i32>, _window: &mut Window, cx: &mut Context<Self>) {
         let mut active = self.tasks.active.remove(index);
         let presentation = active.task.presentation.clone();
+        #[cfg(not(target_family = "wasm"))]
         self.tasks.keep_terminal(active.key.clone(), active.terminal, presentation["panel"].as_u64().unwrap_or(PANEL_SHARED));
         let execution = json!({ "id": active.task.id, "task": active.task.to_dto() });
         let mut max_severity = None;
@@ -910,8 +963,11 @@ impl Workbench {
         if !active.task.is_background && presentation["revealProblems"].as_u64() == Some(REVEAL_PROBLEMS_ON_PROBLEM) && number_of_matches > 0 {
             self.open_panel_view(MARKERS_VIEW_ID, cx);
         } else if presentation["reveal"].as_u64() == Some(REVEAL_SILENT) && (code.unwrap_or(0) != 0 || max_severity == Some(SEVERITY_ERROR)) {
+            // `reveal: silent` shows the task's terminal; a page has no terminal to show.
+            #[cfg(not(target_family = "wasm"))]
             self.show_task_terminal_silently(active.terminal, cx);
         }
+        #[cfg(not(target_family = "wasm"))]
         self.task_status_end(active.terminal, code, active.task.is_background, max_severity);
         self.host.send("ExtHostTask", "$OnDidEndTask", vec![execution, json!(active.start_id)]);
         for waiter in active.waiters {
@@ -928,6 +984,7 @@ impl Workbench {
 
     /// debugTaskRunner.ts `runTask` on the task service: a running instance that is not busy needs nothing, a busy
     /// one is waited for until it goes inactive, else the task runs; a background run is waited for until inactive.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn run_task_for_debug(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) -> DebugTaskWait {
         let running = self.tasks.active.iter().find(|active| active.task.id == task.id).map(|active| active.busy);
         if running == Some(false) {
@@ -965,6 +1022,7 @@ impl Workbench {
     }
 
     /// `workbench.action.tasks.runTask`: a label, a task identifier object, or the pick of every task.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn run_task_command(&mut self, argument: Value, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         if argument.is_null() {
             self.show_run_task_picker(None, window, cx);
@@ -997,6 +1055,7 @@ impl Workbench {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn run_dependencies(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, dependencies: Vec<Task>, in_sequence: bool) -> bool {
     if in_sequence {
         for task in dependencies {

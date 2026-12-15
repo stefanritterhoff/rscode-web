@@ -135,6 +135,7 @@ async fn task_error_choice(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowCon
 
 /// `runTask`: the summary of the task's run, `None` with no task or when it did not need to run; an error for a
 /// task that cannot be found or a background task that never reports its start.
+#[cfg(not(target_family = "wasm"))]
 pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, task_id: &Value) -> Result<Option<TaskSummary>, String> {
     if no_task(task_id) {
         return Ok(None);
@@ -232,6 +233,13 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
         })?;
     }
     result
+}
+
+/// A task runs in a terminal, and a page has no terminal: the debug session's task step answers with the reason
+/// instead of running one, which is what `TaskRunResult.Error` carries upstream.
+#[cfg(target_family = "wasm")]
+pub(super) async fn run_task(_: &WeakEntity<Workbench>, _: &mut AsyncWindowContext, _: &Value) -> Result<Option<TaskSummary>, String> {
+    Err("A task runs in a terminal, and this build has no terminal.".to_string())
 }
 
 /// `!taskId`.

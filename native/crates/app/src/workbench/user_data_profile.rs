@@ -18,7 +18,9 @@ use crate::contextkey::Expr;
 use crate::menus::{Entry, MenuId, MenuItem, Toggled};
 use crate::quick_input::{Entry as PickEntry, Item, Kind, QuickInput};
 use crate::user_data_profile::{ProfileState, UserDataProfilesService, user_files};
-use crate::{CliProfile, WindowRequest};
+use crate::CliProfile;
+#[cfg(not(target_family = "wasm"))]
+use crate::WindowRequest;
 
 /// userDataProfile.ts `registerHelpAction`.
 const PROFILES_HELP_URL: &str = "https://aka.ms/vscode-profiles-help";
@@ -367,9 +369,13 @@ impl Workbench {
         self.watch_profile_extensions();
         self.rescan_installed_extensions();
         self.configuration_changed(&change, before, cx);
+        // A page spawns no extension host process, so a profile switch has no host to start again.
+        #[cfg(not(target_family = "wasm"))]
         if restart {
             self.start_extension_hosts(window, cx);
         }
+        #[cfg(target_family = "wasm")]
+        let _ = restart;
         self.install_template_extensions(window, cx);
     }
 
@@ -398,6 +404,7 @@ impl Workbench {
 }
 
 /// `hostService.openWindow({ forceProfile, forceTempProfile })`: an empty window of this process on the profile.
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn open_profile_window(profile: CliProfile, cx: &mut App) {
     let request = WindowRequest { profile, ..WindowRequest::default() };
     #[cfg(not(test))]
@@ -408,6 +415,10 @@ pub(super) fn open_profile_window(profile: CliProfile, cx: &mut App) {
         tests::open_window(request, cx);
     });
 }
+
+/// A page has one window and no window manager: a profile's own window has nowhere to open.
+#[cfg(target_family = "wasm")]
+pub(super) fn open_profile_window(_profile: CliProfile, _cx: &mut App) {}
 
 /// `onDidChangeProfiles` in every window.
 fn did_change_profiles(cx: &mut App) {

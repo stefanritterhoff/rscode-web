@@ -10,18 +10,25 @@ use exthost::scan::ScannedExtension;
 use exthost::session::ForwardedRequest;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui::{App, Context, PromptLevel, Task, Window};
+// A page spawns no process, so it starts no host (`web/decisions.md`).
+#[cfg(not(target_family = "wasm"))]
+use gpui::App;
+use gpui::{Context, PromptLevel, Task, Window};
 use serde_json::Value;
 
 use super::Workbench;
 use super::host_requests::uri_parts;
 use crate::commands::Outcome;
+// A page spawns no process, so it has no host to start (`web/decisions.md`).
+#[cfg(not(target_family = "wasm"))]
 use crate::extension_host_start::HostStart;
 use crate::main_thread::HostRequest;
 use crate::markers::ReadOptions;
 
 
 impl Workbench {
+    /// A page spawns no process, so it has no host to restart (`web/decisions.md`).
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn register_extension_host_commands(&mut self) {
         self.commands.register("workbench.action.restartExtensionHost", |workbench, _, window, cx| {
             workbench.restart_extension_host("An explicit request", window, cx);
@@ -30,6 +37,7 @@ impl Workbench {
     }
 
     /// `stopExtensionHosts` then, unless vetoed, `startExtensionHosts`, with the user extensions of the current profile.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn restart_extension_host(&mut self, reason: &str, window: &mut Window, cx: &mut Context<Self>) {
         let stopped = self.stop_extension_hosts(reason, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
@@ -90,7 +98,9 @@ impl Workbench {
         })
     }
 
-    /// `startExtensionHosts`: a new host with the window's extensions to run.
+    /// `startExtensionHosts`: a new host with the window's extensions to run. A page spawns no process, so it starts no
+    /// host (`web/decisions.md`).
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn start_extension_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let extensions = self.extensions_to_run();
         self.set_running_extensions_after_restart(extensions, cx);
@@ -165,6 +175,8 @@ impl Workbench {
         installed
     }
 
+    // A page spawns no process, so it starts no host (`web/decisions.md`).
+    #[cfg(not(target_family = "wasm"))]
     fn set_running_extensions_after_restart(&mut self, extensions: Vec<ScannedExtension>, cx: &mut Context<Self>) {
         let described: Vec<(&str, &Value)> = extensions.iter().map(|extension| (extension.id.as_str(), &*extension.description)).collect();
         let before = self.model_creation_options();
@@ -176,6 +188,8 @@ impl Workbench {
     }
 
     /// A new host for the window's running extensions; the old one's documents, editors and tabs are sent again.
+    /// A page spawns no process, so it starts no host (`web/decisions.md`).
+    #[cfg(not(target_family = "wasm"))]
     fn start_extension_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(launch) = self.host_launch.clone() else {
             self.extension_host_started(cx);
@@ -195,7 +209,8 @@ impl Workbench {
 
 impl Workbench {
     /// Counts a host this window starts, whose exit is reported with the returned number, and has a debug session
-    /// attach to its inspector port.
+    /// attach to its inspector port. A page spawns no process, so it starts no host (`web/decisions.md`).
+    #[cfg(not(target_family = "wasm"))]
     pub fn extension_host_started(&mut self, cx: &mut App) -> u32 {
         self.extension_host_starts += 1;
         super::host::attach_extension_host_session(&self.extension_host_debug, cx);

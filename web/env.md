@@ -12,7 +12,7 @@ Single-threaded needs no nightly and no `build-std`. The upstream gpui example u
 
 ## VS Code upstream
 
-The build scripts of `app`, `diff`, `files` and `exthost` read a VS Code checkout through `VSCODE_SRC`, so several crates fail to check without one. This is also why the tracker once claimed four crates failed in a build script when they did not: the checkout had no upstream tree.
+The build scripts of `app`, `diff`, `files` and `exthost` read a VS Code checkout through `VSCODE_SRC`, so several crates fail to check without one. The wasm build reads one more part of it at *compile* time - `extensions/theme-defaults/themes/*.json`, which `app/src/theme/web.rs` compiles in because a page has no folder to read a theme from - so a sparse checkout (`git sparse-checkout set src/vs extensions/theme-defaults`) needs both, and CI caches them under that name. This is also why the tracker once claimed four crates failed in a build script when they did not: the checkout had no upstream tree.
 
 - `git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream`
 - **Node 24** is required: with Node 22 the preinstall step fails. 24.24.0 worked.

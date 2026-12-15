@@ -61,12 +61,14 @@ impl Render for DraggedTab {
 
 /// A terminal being dragged out of the panel (terminalTabsList.ts `TerminalTabsDragAndDrop.onDragStart`, which puts the
 /// instance in `TerminalDataTransfers.Terminals`): its workbench and instance id.
+#[cfg(not(target_family = "wasm"))]
 #[derive(Clone, Copy)]
 pub(super) struct DraggedTerminal {
     workbench: gpui::EntityId,
     pub(super) id: u32,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl DraggedTerminal {
     pub(super) fn is_from(&self, workbench: gpui::EntityId) -> bool {
         self.workbench == workbench
@@ -75,6 +77,7 @@ impl DraggedTerminal {
 
 /// A dragged terminal's image: its title (terminalTabsList.ts `getDragLabel`) drawn as a dragged tab's, made when the
 /// drag starts rather than for each row in each frame.
+#[cfg(not(target_family = "wasm"))]
 #[derive(Default)]
 struct TerminalDragImage {
     label: SharedString,
@@ -82,6 +85,7 @@ struct TerminalDragImage {
     background: gpui::Rgba,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Render for TerminalDragImage {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().h(px(32.)).px(px(10.)).flex().items_center().text_size(px(13.)).text_color(self.foreground).bg(self.background).opacity(0.8).child(self.label.clone())
@@ -1086,6 +1090,7 @@ impl Workbench {
     }
 
     /// A terminal tab's drag (terminalTabsList.ts `onDragStart`, terminalView.ts `DRAG_START`).
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn terminal_drag(&self, element: Stateful<Div>, id: u32, cx: &Context<Self>) -> Stateful<Div> {
         let workbench = cx.entity().downgrade();
         element.on_drag(DraggedTerminal { workbench: cx.entity_id(), id }, move |dragged, _, _, cx| {
@@ -1126,7 +1131,7 @@ impl Workbench {
         let overlay = self.drop_overlay(("group-drop-overlay", group as usize).into(), rect, fill).map(|overlay| {
             div().absolute().left_0().right_0().bottom_0().top(px(title_height)).child(overlay)
         });
-        body.id(("group-drop", group as usize))
+        let body = body.id(("group-drop", group as usize))
             .on_drag_move::<DraggedTab>(cx.listener(move |workbench, event: &DragMoveEvent<DraggedTab>, _, cx| {
                 workbench.drag_over_group(group, event.bounds, event.event.position, title_height, prefer_vertical, cx);
             }))
@@ -1134,22 +1139,25 @@ impl Workbench {
             .on_drag_move::<ExternalPaths>(cx.listener(move |workbench, event: &DragMoveEvent<ExternalPaths>, _, cx| {
                 workbench.drag_over_group(group, event.bounds, event.event.position, title_height, prefer_vertical, cx);
             }))
-            // terminal.contribution.ts registers `TerminalDataTransfers.Terminals` with the `DragAndDropContributionRegistry`.
+            .on_drop(cx.listener(move |workbench, dragged: &DraggedTab, window, cx| {
+                let Some(target) = workbench.drop_target_group(group) else { return };
+                workbench.move_dragged_tab(dragged, target, None, window, cx);
+            }))
+            .on_drop(cx.listener(move |workbench, paths: &ExternalPaths, window, cx| {
+                let Some(target) = workbench.drop_target_group(group) else { return };
+                workbench.drop_external_paths(paths.paths().to_vec(), target, window, cx);
+            }));
+        // terminal.contribution.ts registers `TerminalDataTransfers.Terminals` with the `DragAndDropContributionRegistry`.
+        // A page draws no terminal (`web/port-plan.md`), so nothing drags one over a group.
+        #[cfg(not(target_family = "wasm"))]
+        let body = body
             .on_drag_move::<DraggedTerminal>(cx.listener(move |workbench, event: &DragMoveEvent<DraggedTerminal>, _, cx| {
                 if event.drag(cx).is_from(cx.entity_id()) {
                     workbench.drag_over_group(group, event.bounds, event.event.position, title_height, prefer_vertical, cx);
                 }
             }))
-            .on_drop(cx.listener(move |workbench, dragged: &DraggedTab, window, cx| {
-                let Some(target) = workbench.drop_target_group(group) else { return };
-                workbench.move_dragged_tab(dragged, target, None, window, cx);
-            }))
-            .on_drop(cx.listener(move |workbench, dragged: &DraggedTerminal, window, cx| workbench.drop_terminal(*dragged, group, window, cx)))
-            .on_drop(cx.listener(move |workbench, paths: &ExternalPaths, window, cx| {
-                let Some(target) = workbench.drop_target_group(group) else { return };
-                workbench.drop_external_paths(paths.paths().to_vec(), target, window, cx);
-            }))
-            .children(overlay)
+            .on_drop(cx.listener(move |workbench, dragged: &DraggedTerminal, window, cx| workbench.drop_terminal(*dragged, group, window, cx)));
+        body.children(overlay)
     }
 
     /// editorDropTarget.ts `enableDropIntoEditor`: `editor.dropIntoEditor.enabled` and a code editor active in the group.
@@ -1274,6 +1282,7 @@ impl Workbench {
     /// opens in the group the overlay showed (terminalService.ts `moveToEditor`), which leaves the panel's groups. The
     /// drop picked the group, so `SameGroup` keeps a locked one from handing it on. A terminal of another window's
     /// workbench stays there: upstream detaches it from that window, which the port does not.
+    #[cfg(not(target_family = "wasm"))]
     pub(super) fn drop_terminal(&mut self, dragged: DraggedTerminal, group: u32, window: &mut Window, cx: &mut Context<Self>) {
         // A terminal whose process exited during the drag is gone (`dispose_terminal`): no group, no editor for it.
         if !dragged.is_from(cx.entity_id()) || self.terminal_view.instance(dragged.id).is_none() {

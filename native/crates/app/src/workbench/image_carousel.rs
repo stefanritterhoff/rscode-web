@@ -8,7 +8,8 @@ use gpui::{Context, Window};
 use serde_json::{Value, json};
 
 use super::Workbench;
-use super::webview_panels::{WEBVIEW_PANEL_SCHEME, WebviewPanel};
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
+use super::webview_panels::WebviewPanel;
 use crate::commands::Outcome;
 use crate::editor::{MODAL_GROUP, TextDocument};
 use crate::file_dialog::FileDialog;

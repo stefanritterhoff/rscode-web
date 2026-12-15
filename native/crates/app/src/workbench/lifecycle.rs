@@ -3,13 +3,18 @@
 //! then the "Do you want to save" confirm), the Quit menu's `confirmBeforeQuit` (menubar.ts), then the shutdown.
 
 use futures::channel::oneshot;
-use gpui::{App, AsyncApp, AsyncWindowContext, Context, PromptLevel, WeakEntity, Window, WindowHandle};
+#[cfg(not(target_family = "wasm"))]
+use gpui::App;
+use gpui::{AsyncApp, AsyncWindowContext, Context, PromptLevel, WeakEntity, Window, WindowHandle};
 use serde_json::{Value, json};
 
 use super::Workbench;
 use super::actions::{file_names_message, save_confirm_text};
 use crate::commands::Outcome;
 use crate::dialog;
+// A page has one window and nowhere to put a window's geometry, so the window state file - and the last closed window
+// the shutdown remembers for it - is native only (`web/decisions.md`).
+#[cfg(not(target_family = "wasm"))]
 use crate::windows_state::{self, LastClosedWindow, NextExactRestore, WindowState};
 
 /// `ShutdownReason`.
@@ -84,6 +89,7 @@ impl Workbench {
 
     /// The window's close button asks the lifecycle first, as Electron's `close` event does in windowImpl.ts.
     pub fn watch_window_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(not(target_family = "wasm"))]
         cx.set_global(LastClosedWindow(None));
         let workbench = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
@@ -99,6 +105,7 @@ impl Workbench {
 
     fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shutdown(ShutdownReason::Close, window, cx, |workbench, window, cx| {
+            #[cfg(not(target_family = "wasm"))]
             if cx.windows().into_iter().filter(|handle| handle.downcast::<Workbench>().is_some()).count() == 1 {
                 let state = workbench.window_state(window, cx);
                 cx.set_global(LastClosedWindow(Some(state)));
@@ -152,6 +159,7 @@ impl Workbench {
     }
 
     /// `toWindowState`.
+    #[cfg(not(target_family = "wasm"))]
     fn window_state(&self, window: &Window, cx: &App) -> WindowState {
         WindowState::of(self.workspace(), self.lifecycle.backups.home.clone(), Some(windows_state::ui_state(window, cx)))
     }
@@ -197,6 +205,7 @@ pub(super) async fn quit_all_windows(cx: &mut AsyncWindowContext) -> bool {
     }
     // An app update, not `cx.update`: a window update checks this window out, and `handle.update` of it fails.
     AsyncApp::update(cx, |cx| {
+        #[cfg(not(target_family = "wasm"))]
         save_windows_state(cx);
         for handle in cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()) {
             let _ = handle.update(cx, |workbench, _, _| workbench.delete_wait_markers());
@@ -208,6 +217,7 @@ pub(super) async fn quit_all_windows(cx: &mut AsyncWindowContext) -> bool {
 
 /// windowsStateHandler.ts `saveWindowsState`: the last window closed, else the active window, else the first; all
 /// windows when there are two or more.
+#[cfg(not(target_family = "wasm"))]
 fn save_windows_state(cx: &mut App) {
     let mut last_active = cx.try_global::<LastClosedWindow>().and_then(|closed| closed.0.clone());
     let exact = cx.try_global::<NextExactRestore>().and_then(|next| next.0);

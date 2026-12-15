@@ -96,6 +96,8 @@ fn route(proxy: &str, method: &str) -> Option<(Path, Handler)> {
         }
         ("MainThreadDebugService", _) => (Forwarded, |workbench, request, window, cx| workbench.handle_debug_request(request, window, cx)),
         ("MainThreadTesting", _) => (Forwarded, |workbench, request, window, cx| workbench.handle_testing_request(request, window, cx)),
+        // A page has no terminal service, so the session answers an extension's terminal call as an unknown method.
+        #[cfg(not(target_family = "wasm"))]
         ("MainThreadTerminalService" | "MainThreadTerminalShellIntegration", _) => (Forwarded, |workbench, request, window, cx| workbench.handle_terminal_request(request, window, cx)),
         ("MainThreadTask", _) => (Forwarded, |workbench, request, window, cx| workbench.handle_task_request(request, window, cx)),
         ("MainThreadCommands", "$registerCommand") => (Forwarded, |workbench, request, _, _| {

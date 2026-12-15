@@ -320,6 +320,10 @@ impl Workbench {
                 Some((entries, accepts, false))
             }
             Provider::Files => self.file_picks(id, &filter, window, cx),
+            // A page has no terminal, so the terminal quick access lists nothing.
+            #[cfg(target_family = "wasm")]
+            Provider::Terminal => Some((Vec::new(), Vec::new(), false)),
+            #[cfg(not(target_family = "wasm"))]
             Provider::Terminal => {
                 let (entries, accepts) = self.terminal_picks(&filter);
                 Some((entries, accepts, false))
@@ -499,6 +503,8 @@ impl Workbench {
                 self.hide_quick_input_by_id(id, window, cx);
                 self.trigger_debug_pick(pick, window, cx);
             }
+            // A terminal pick's buttons belong to its terminal, which a page has none of.
+            #[cfg(not(target_family = "wasm"))]
             Event::TriggerItemButton(handle, button, _) if matches!(self.quick_access_pick(id, handle), Some(Accept::Terminal(_))) => {
                 let Some(Accept::Terminal(terminal)) = self.quick_access_pick(id, handle) else { return };
                 if self.trigger_terminal_pick_button(terminal, button, window, cx)
@@ -558,6 +564,10 @@ impl Workbench {
             Accept::File { path, .. } => return self.open_file_pick(path, in_background, window, cx),
             Accept::Show { prefix, include_help } => return self.show_quick_access(prefix, true, include_help, window, cx),
             Accept::Position(position) => return self.go_to_location(position, in_background, false, window, cx),
+            // A page has no terminal to show a terminal pick in.
+            #[cfg(target_family = "wasm")]
+            Accept::Terminal(_) => return,
+            #[cfg(not(target_family = "wasm"))]
             Accept::Terminal(terminal) => return self.accept_terminal_pick(terminal, in_background, window, cx),
             Accept::Editor { group, model_id } => return self.accept_editor_pick(group, model_id, in_background, window, cx),
             Accept::Symbol(target) => return self.go_to_symbol(&target, in_background, false, window, cx),

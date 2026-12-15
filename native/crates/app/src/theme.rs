@@ -25,6 +25,11 @@ use crate::semantic_tokens::{SemanticTheme, SemanticTokenRule, TokenClassificati
 
 pub use color_theme::{Color, ColorValue, ExtensionColors, ThemeKind};
 
+// The wasm build's theme files: the JSON of `vscode.theme-defaults` compiled in, which is the only way a page can have
+// them (`theme/web.rs`). The tests read them on the host too, so the page's parse is compared with the folder's.
+#[cfg(any(target_family = "wasm", test))]
+mod web;
+
 #[derive(Clone)]
 pub struct Theme {
     pub kind: ThemeKind,
@@ -96,19 +101,36 @@ pub struct ColorThemeEntry {
     extension_colors: Arc<ExtensionColors>,
 }
 
-/// The theme files of an extension on disk, and the `semanticTokenColors` of every one of them.
-struct DiskFiles<'a> {
+/// Where a theme's files come from: an extension's folder on disk, or the JSON the wasm build compiles in
+/// (`theme/web.rs`, which is where the page's files are, since it has no folder to read).
+trait ThemeSource {
+    /// The text of `path`.
+    fn text(&mut self, path: &Path) -> anyhow::Result<String>;
+}
+
+/// A theme's files through `source`, and the `semanticTokenColors` of every one of them.
+struct ThemeFiles<'a> {
+    source: &'a mut dyn ThemeSource,
     semantic_rules: &'a mut Vec<SemanticTokenRule>,
     semantic_highlighting: &'a mut bool,
 }
 
-impl color_theme::Files for DiskFiles<'_> {
+impl color_theme::Files for ThemeFiles<'_> {
     fn text(&mut self, path: &Path) -> anyhow::Result<String> {
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+        self.source.text(path)
     }
 
     fn theme_file(&mut self, _path: &Path, theme: &Value) {
         read_theme_file_semantics(theme, self.semantic_rules, self.semantic_highlighting);
+    }
+}
+
+/// The theme files of an extension on disk.
+struct DiskFiles;
+
+impl ThemeSource for DiskFiles {
+    fn text(&mut self, path: &Path) -> anyhow::Result<String> {
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
     }
 }
 
@@ -131,24 +153,7 @@ impl ColorThemeEntry {
     }
 
     fn load_uncached(&self) -> anyhow::Result<Theme> {
-        let mut semantic_rules = Vec::new();
-        let mut file_semantic_highlighting = false;
-        let loaded = color_theme::load(&self.path, &mut DiskFiles { semantic_rules: &mut semantic_rules, semantic_highlighting: &mut file_semantic_highlighting })?;
-        let semantic = SemanticTheme::new(TokenClassificationRegistry::new(), self.kind, semantic_rules.clone(), Vec::new(), &[]);
-        let mut theme = Theme {
-            kind: self.kind,
-            settings_id: self.settings_id.clone(),
-            theme: ColorTheme::new(self.kind, loaded.colors, self.extension_colors.clone()).with_defaults(registry_default),
-            token_rules: loaded.token_colors,
-            tokens: textmate::Theme::new(&[]),
-            semantic_rules,
-            file_semantic_highlighting,
-            semantic,
-            semantic_highlighting: file_semantic_highlighting,
-        };
-        theme.tokens = crate::syntax::token_theme(&theme, &theme.token_rules);
-        theme.set_semantic_customizations(&Value::Null, &Value::Null);
-        Ok(theme)
+        Theme::from_files(&mut DiskFiles, &self.path, self.kind, &self.settings_id, self.extension_colors.clone())
     }
 }
 
@@ -214,7 +219,57 @@ pub fn load_theme(extensions: &[ScannedExtension], settings_id: &str) -> anyhow:
     entry.load()
 }
 
+/// The page's color theme: VS Code's default dark one, `vscode.theme-defaults`' Dark 2026, which is also the settings id
+/// `workbench.colorTheme` defaults to. It is `load_theme`'s counterpart for a build with no extension host and no
+/// filesystem: the files come from `theme/web.rs`'s compiled-in JSON, and `Theme::from_files` parses them exactly as it
+/// parses an extension's folder on the host.
+///
+/// Its extension colors are empty, as the extension's are: `vscode.theme-defaults` contributes no `contributes.colors`
+/// (its `package.json` has `themes` and `iconThemes`), so nothing of its own is missing. The colors other built-in
+/// extensions contribute are: git's `gitDecoration.*`, for one, reaches a window's theme through `color_themes`' scan of
+/// the extension folder, and a page has no folder to scan. Until those are compiled in, a key only a contributed color
+/// defines resolves to its registry default, else to no color, where a window resolves that extension's default -
+/// `gitDecoration.modifiedResourceForeground` is `#e2c08d` on a window and absent on a page. The `terminal.ansi*` keys are
+/// the same story from `registry_default`: its terminal arm is native-only (`crate::terminal` is not in this build) and the
+/// theme file sets none of them, so a page resolves those keys to no color.
+// The tests read it on the host so that the page's parse is compared with the folder's (`web.rs`'s files are compiled in
+// there too); the wasm build is the only one that calls it, and a host build without `test` does not have it.
+#[cfg(any(target_family = "wasm", test))]
+pub fn web_theme() -> anyhow::Result<Theme> {
+    Theme::from_files(&mut web::WebFiles, &web::path(), web::KIND, web::SETTINGS_ID, Arc::new(ExtensionColors::default()))
+        .with_context(|| format!("loading the compiled-in color theme {}", web::SETTINGS_ID))
+}
+
 impl Theme {
+    /// The whole parse, for both targets: `source` hands over the theme file at `path` and the files its `include`
+    /// names, and the colors, token rules and semantics they contribute become a workbench theme. A window reaches it
+    /// through `ColorThemeEntry::load` over an extension's folder, a page through `web_theme` over compiled-in JSON, and
+    /// both go through the same registry defaults, the same `ColorTheme::new(..).with_defaults(..)` and the same
+    /// `syntax::token_theme`, so a page's palette cannot drift from a window's.
+    fn from_files(source: &mut dyn ThemeSource, path: &Path, kind: ThemeKind, settings_id: &str, extension_colors: Arc<ExtensionColors>) -> anyhow::Result<Theme> {
+        let mut semantic_rules = Vec::new();
+        let mut file_semantic_highlighting = false;
+        let loaded = {
+            let mut files = ThemeFiles { source, semantic_rules: &mut semantic_rules, semantic_highlighting: &mut file_semantic_highlighting };
+            color_theme::load(path, &mut files)?
+        };
+        let semantic = SemanticTheme::new(TokenClassificationRegistry::new(), kind, semantic_rules.clone(), Vec::new(), &[]);
+        let mut theme = Theme {
+            kind,
+            settings_id: settings_id.to_owned(),
+            theme: ColorTheme::new(kind, loaded.colors, extension_colors).with_defaults(registry_default),
+            token_rules: loaded.token_colors,
+            tokens: textmate::Theme::new(&[]),
+            semantic_rules,
+            file_semantic_highlighting,
+            semantic,
+            semantic_highlighting: file_semantic_highlighting,
+        };
+        theme.tokens = crate::syntax::token_theme(&theme, &theme.token_rules);
+        theme.set_semantic_customizations(&Value::Null, &Value::Null);
+        Ok(theme)
+    }
+
     /// The theme's color, else the registry default; `None` where upstream resolves to no color.
     pub fn color(&self, key: &str) -> Option<Rgba> {
         self.theme.color(key).map(to_rgba)
@@ -631,6 +686,22 @@ mod tests {
     fn builtin_theme(id: &str) -> Theme {
         let folder = Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
         load_theme(&[scan_extension(&folder, true).unwrap()], id).unwrap()
+    }
+
+    /// `theme/web.rs` compiles the theme file and its `include` chain in; the page must then resolve exactly what the
+    /// extension folder does, for every color the workbench paints, with the same token and semantic colors. A file the
+    /// chain names but the module does not ship fails the parse itself, which this also covers.
+    #[test]
+    fn the_compiled_in_theme_resolves_like_the_extension_on_disk() {
+        let page = web_theme().unwrap();
+        let disk = builtin_theme("Dark 2026");
+        assert_eq!((page.settings_id.as_str(), page.kind), ("Dark 2026", ThemeKind::Dark));
+        for color_id in include_str!("webview/color_ids.txt").lines() {
+            assert_eq!(page.color(color_id).map(hex), disk.color(color_id).map(hex), "{color_id}");
+        }
+        assert_eq!(page.tokens.color_map(), disk.tokens.color_map());
+        assert!(page.semantic_highlighting, "2026-dark.json turns semantic highlighting on");
+        assert_eq!(page.semantic_highlighting, disk.semantic_highlighting);
     }
 
     /// The reference's hovered inactive tab under Dark Modern: `color(srgb 0.20651 ...)`, foreground 6% over #2B2B2B.

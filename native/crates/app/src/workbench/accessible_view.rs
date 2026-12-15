@@ -63,9 +63,12 @@ enum Provider {
     ExtensionHover,
     Notification(u64),
     Comments,
-    /// terminalAccessibleBufferProvider.ts: the terminal instance's buffer.
+    /// terminalAccessibleBufferProvider.ts: the terminal instance's buffer. A page has no terminal, so it has neither
+    /// provider (`web/port-plan.md`).
+    #[cfg(not(target_family = "wasm"))]
     Terminal(u32),
     /// terminalAccessibilityHelp.ts.
+    #[cfg(not(target_family = "wasm"))]
     TerminalHelp(u32),
     /// extensionAccesibilityHelp.contribution.ts: a contributed view's `accessibilityHelpContent`.
     ExtensionHelp(&'static str),
@@ -81,7 +84,9 @@ impl Provider {
             Provider::Hover(_) | Provider::ExtensionHover => "hover",
             Provider::Notification(_) => "notification",
             Provider::Comments => "comments",
+            #[cfg(not(target_family = "wasm"))]
             Provider::Terminal(_) => "terminal",
+            #[cfg(not(target_family = "wasm"))]
             Provider::TerminalHelp(_) => "terminal-help",
             Provider::ExtensionHelp(view) | Provider::CustomEditorHelp(view) => view,
         }
@@ -94,6 +99,7 @@ impl Provider {
             Provider::Hover(_) | Provider::ExtensionHover => Some("accessibility.verbosity.hover"),
             Provider::Notification(_) => Some("accessibility.verbosity.notification"),
             Provider::Comments => Some("accessibility.verbosity.comments"),
+            #[cfg(not(target_family = "wasm"))]
             Provider::Terminal(_) | Provider::TerminalHelp(_) => Some("accessibility.verbosity.terminal"),
             Provider::ExtensionHelp(_) | Provider::CustomEditorHelp(_) => None,
         }
@@ -138,47 +144,68 @@ impl Workbench {
         self.commands.register("editor.action.accessibilityHelp", |workbench, _, window, cx| {
             if workbench.accessibility.view.shown.as_ref().is_some_and(|shown| !shown.help) {
                 workbench.show_accessible_view_help(window, cx);
-            } else if workbench.comment_editor_focused(window) {
+                return Outcome::done();
+            }
+            if workbench.comment_editor_focused(window) {
                 workbench.show_accessible_view(Provider::Comments, true, window, cx);
-            } else if workbench.content_hover_visible() {
+                return Outcome::done();
+            }
+            if workbench.content_hover_visible() {
                 let index = workbench.focused_hover_part_index(window);
                 workbench.show_accessible_view(Provider::Hover(index), true, window, cx);
-            } else if workbench.terminal_view.focus.is_focused(window) || workbench.accessibility.view.shown.as_ref().is_some_and(|shown| matches!(shown.provider, Provider::Terminal(_))) {
-                // terminal.accessibility.contribution.ts `TerminalAccessibilityHelpContribution` (priority 105).
+                return Outcome::done();
+            }
+            // terminal.accessibility.contribution.ts `TerminalAccessibilityHelpContribution` (priority 105); a page has
+            // no terminal to ask.
+            #[cfg(not(target_family = "wasm"))]
+            if workbench.terminal_view.focus.is_focused(window) || workbench.accessibility.view.shown.as_ref().is_some_and(|shown| matches!(shown.provider, Provider::Terminal(_))) {
                 if let Some(id) = workbench.terminal_view.active_instance_id() {
                     workbench.show_accessible_view(Provider::TerminalHelp(id), true, window, cx);
                 }
-            } else if let Some(view) = workbench.focused_movable_view(window).filter(|&view| workbench.view_accessibility_help_content(view).is_some()) {
+                return Outcome::done();
+            }
+            if let Some(view) = workbench.focused_movable_view(window).filter(|&view| workbench.view_accessibility_help_content(view).is_some()) {
                 workbench.show_accessible_view(Provider::ExtensionHelp(view), true, window, cx);
-            } else if let Some(view_type) = workbench.focused_custom_editor_with_help() {
+                return Outcome::done();
+            }
+            if let Some(view_type) = workbench.focused_custom_editor_with_help() {
                 workbench.show_accessible_view(Provider::CustomEditorHelp(view_type), true, window, cx);
-            } else {
-                if workbench.editors.active().is_none() {
-                    let outcome = workbench.execute_command("workbench.action.files.newUntitledFile", Vec::new(), window, cx);
-                    super::quick_access::show_failure("New Untitled Text File".into(), outcome, window, cx);
-                }
-                if workbench.editors.active().is_some() {
-                    workbench.show_accessible_view(Provider::Editor, true, window, cx);
-                }
+                return Outcome::done();
+            }
+            if workbench.editors.active().is_none() {
+                let outcome = workbench.execute_command("workbench.action.files.newUntitledFile", Vec::new(), window, cx);
+                super::quick_access::show_failure("New Untitled Text File".into(), outcome, window, cx);
+            }
+            if workbench.editors.active().is_some() {
+                workbench.show_accessible_view(Provider::Editor, true, window, cx);
             }
             Outcome::done()
         });
         self.commands.register("editor.action.accessibleView", |workbench, _, window, cx| {
             if let Some(key) = workbench.notification_focused(window) {
                 workbench.show_accessible_view(Provider::Notification(key), false, window, cx);
-            } else if workbench.terminal_view.focus.is_focused(window) {
+                return Outcome::done();
+            }
+            // terminal.accessibility.contribution.ts: the terminal's buffer, which a page has no terminal to read.
+            #[cfg(not(target_family = "wasm"))]
+            if workbench.terminal_view.focus.is_focused(window) {
                 workbench.show_terminal_accessible_buffer(window, cx);
-            } else if workbench.content_hover_focused(window) {
+                return Outcome::done();
+            }
+            if workbench.content_hover_focused(window) {
                 let index = workbench.focused_hover_part_index(window);
                 workbench.show_accessible_view(Provider::Hover(index), false, window, cx);
-            } else if workbench.hovers.is_shown() {
+                return Outcome::done();
+            }
+            if workbench.hovers.is_shown() {
                 // The view takes the context view the hover was in.
                 workbench.show_accessible_view(Provider::ExtensionHover, false, window, cx);
                 workbench.dismiss_hover(cx);
             }
             Outcome::done()
         });
-        // terminal.accessibility.contribution.ts.
+        // terminal.accessibility.contribution.ts, whose commands a page has no terminal for (`web/port-plan.md`).
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.terminal.focusAccessibleBuffer", |workbench, _, window, cx| {
             if workbench.terminal_view.instances.is_empty() {
                 workbench.create_terminal(None, false, window, cx);
@@ -186,18 +213,22 @@ impl Workbench {
             workbench.show_terminal_accessible_buffer(window, cx);
             Outcome::done()
         });
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.terminal.accessibleBufferGoToNextCommand", |workbench, _, window, cx| {
             workbench.accessible_buffer_go_to_command(true, window, cx);
             Outcome::done()
         });
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.terminal.accessibleBufferGoToPreviousCommand", |workbench, _, window, cx| {
             workbench.accessible_buffer_go_to_command(false, window, cx);
             Outcome::done()
         });
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.terminal.scrollToBottomAccessibleView", |workbench, _, window, cx| {
             workbench.set_terminal_accessible_view_line(None, window, cx);
             Outcome::done()
         });
+        #[cfg(not(target_family = "wasm"))]
         self.commands.register("workbench.action.terminal.scrollToTopAccessibleView", |workbench, _, window, cx| {
             workbench.set_terminal_accessible_view_line(Some(0), window, cx);
             Outcome::done()
@@ -297,11 +328,14 @@ impl Workbench {
     fn accessible_view_content(&self, provider: Provider, help: bool, view_help: bool, window: &Window) -> Option<(String, Vec<String>, Vec<String>)> {
         let content = match (provider, view_help) {
             // The terminal buffer's `customHelp` is the terminal's accessibility help.
+            #[cfg(not(target_family = "wasm"))]
             (Provider::Terminal(id), true) => self.terminal_accessibility_help(id),
             // The hover view's `customHelp` is the hover's help.
             (Provider::Hover(index), true) => self.hover_accessibility_help(index, window),
             (_, true) => self.accessible_view_help_dialog_content(provider),
+            #[cfg(not(target_family = "wasm"))]
             (Provider::Terminal(id), _) => self.terminal_view.instance(id)?.accessible_buffer().lines.join("\n"),
+            #[cfg(not(target_family = "wasm"))]
             (Provider::TerminalHelp(id), _) => self.terminal_accessibility_help(id),
             (Provider::Editor, _) => self.editor_accessibility_help(),
             (Provider::Hover(index), _) if help => self.hover_accessibility_help(index, window),
@@ -474,6 +508,7 @@ impl Workbench {
 
     /// `TerminalAccessibleViewContribution.show` with the `terminal.integrated.accessibleViewPreserveCursorPosition`
     /// position: the bottom line, or with the setting on, where the view last closed.
+    #[cfg(not(target_family = "wasm"))]
     fn show_terminal_accessible_buffer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.terminal_view.active_instance_id() else { return };
         let provider = Provider::Terminal(id);
@@ -487,6 +522,7 @@ impl Workbench {
     }
 
     /// `setPosition(new Position(line, 1), true)`: the cursor at the line's start, revealed; the last line for none.
+    #[cfg(not(target_family = "wasm"))]
     fn set_terminal_accessible_view_line(&mut self, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shown) = self.accessibility.view.shown.as_mut().filter(|shown| matches!(shown.provider, Provider::Terminal(_)) && !shown.help) else { return };
         let line = line.unwrap_or(shown.lines.len().saturating_sub(1));
@@ -497,6 +533,7 @@ impl Workbench {
     }
 
     /// `navigateToCommand`: the cursor to the next or previous command's line, its command line announced.
+    #[cfg(not(target_family = "wasm"))]
     fn accessible_buffer_go_to_command(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, current)) = self.accessibility.view.shown.as_ref().and_then(|shown| match shown.provider {
             Provider::Terminal(id) if !shown.help => Some((id, shown.selection.head.line + 1)),
@@ -518,6 +555,7 @@ impl Workbench {
     }
 
     /// terminalAccessibilityHelp.ts `provideContent`, without the voice and Windows parts.
+    #[cfg(not(target_family = "wasm"))]
     fn terminal_accessibility_help(&self, id: u32) -> String {
         let mut content = vec![
             "The Focus Accessible Terminal View command<keybinding:workbench.action.terminal.focusAccessibleBuffer> enables screen readers to read terminal contents.".to_owned(),
@@ -609,6 +647,7 @@ impl Workbench {
                 Some(model_id) => self.focus_code_editor(model_id, window, cx),
                 None => window.focus(&self.editor_focus, cx),
             },
+            #[cfg(not(target_family = "wasm"))]
             Provider::Terminal(_) | Provider::TerminalHelp(_) => window.focus(&self.terminal_view.focus, cx),
             Provider::ExtensionHelp(view) if self.tree_views.views.iter().any(|contributed| contributed.id == view) => self.open_tree_view(view, true, window, cx),
             Provider::ExtensionHelp(view) => self.open_webview_view(view, false, window, cx),

@@ -111,8 +111,11 @@ impl Workbench {
         self.commands.register("workbench.action.tasks.reRunTask", |workbench, _, window, cx| {
             workbench.with_task_trust(window, cx, |workbench, window, cx| {
                 match workbench.tasks.last.clone() {
+                    // A task runs in a terminal, which a page has no pty for (`web/port-plan.md`): with nothing
+                    // to re-run, the command opens the picker.
+                    #[cfg(not(target_family = "wasm"))]
                     Some(task) => drop(workbench.run_task(task, window, cx)),
-                    None => workbench.show_run_task_picker(None, window, cx),
+                    _ => workbench.show_run_task_picker(None, window, cx),
                 }
                 Outcome::done()
             })
@@ -164,6 +167,7 @@ impl Workbench {
     pub(super) fn show_run_task_picker(&mut self, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let configured: Vec<Task> = self.configured_tasks().into_iter().filter(|task| !task.hide).collect();
         // `QUICKOPEN_SKIP_CONFIG`: a single configured task runs without the picker.
+        #[cfg(not(target_family = "wasm"))]
         if configured.len() == 1 && self.setting("task.quickOpen.skip") == true {
             self.run_picked_task(configured[0].clone(), window, cx);
             return;
@@ -300,6 +304,8 @@ impl Workbench {
             }
             Event::Hide => {
                 self.quick_inputs.remove(id);
+                // A task runs in a terminal, which a page has no pty for.
+                #[cfg(not(target_family = "wasm"))]
                 if picker.action == PickAction::AttachMatcher
                     && let Some(TaskPick::Matcher(task, _)) = picker.picks.first()
                 {
@@ -333,14 +339,22 @@ impl Workbench {
             (TaskPick::OpenConfig(folder), _) => self.open_task_config(folder, window, cx),
             (TaskPick::OpenUserTasks, _) => self.open_user_tasks(window, cx),
             (TaskPick::ConfigureDefault(group), _) => self.configure_default_task(group, window, cx),
+            #[cfg(not(target_family = "wasm"))]
             (TaskPick::Task(task), PickAction::Run) => self.run_picked_task(task, window, cx),
+            // A page has no terminal to run a task in, so the picker says so rather than starting nothing.
+            #[cfg(target_family = "wasm")]
+            (TaskPick::Task(_), PickAction::Run) => self.notify_error("A task runs in a terminal, and this build has no terminal."),
             (TaskPick::Task(task), PickAction::Terminate) => self.terminate_task(&task, window, cx),
             (TaskPick::Task(task), PickAction::Restart) => self.restart_task(&task, window, cx),
+            #[cfg(not(target_family = "wasm"))]
             (TaskPick::Instance(task, terminal), _) => self.restart_task_instance(&task, terminal, window, cx),
             (TaskPick::TerminateAll, _) => self.terminate_all_tasks(window, cx),
             (TaskPick::Configure, _) => self.run_configure_tasks(window, cx),
             (TaskPick::EnableDetection(task_type), _) => self.enable_task_detection(task_type, window, cx),
+            #[cfg(not(target_family = "wasm"))]
             (TaskPick::Matcher(task, choice), _) => self.accept_problem_matcher(task, choice, window, cx),
+            #[cfg(target_family = "wasm")]
+            (TaskPick::Matcher(..), _) => self.notify_error("A task runs in a terminal, and this build has no terminal."),
             _ => {}
         }
     }
@@ -414,6 +428,7 @@ impl Workbench {
     }
 
     /// A picked task: a tasks.json configuration of a contributed type first gets the provided task it configures.
+    #[cfg(not(target_family = "wasm"))]
     fn run_picked_task(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) {
         self.add_recent_task(&task);
         if !task.configures {
@@ -435,6 +450,7 @@ impl Workbench {
     /// `_runTaskGroupCommand` for build or test: the single default task runs, else a picker of the group.
     fn run_group_command(&mut self, group: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let defaults: Vec<Task> = self.configured_tasks().into_iter().filter(|task| in_group(task, group) && task_is_default(task)).collect();
+        #[cfg(not(target_family = "wasm"))]
         if defaults.len() == 1 {
             self.run_picked_task(defaults[0].clone(), window, cx);
             return Outcome::done();
@@ -444,6 +460,7 @@ impl Workbench {
             let tasks: Vec<Task> = fetched.await.unwrap_or_default().into_iter().filter(|task| in_group(task, group)).collect();
             let defaults: Vec<Task> = tasks.iter().filter(|task| task_is_default(task)).cloned().collect();
             let _ = workbench.update_in(cx, |workbench, window, cx| {
+                #[cfg(not(target_family = "wasm"))]
                 if defaults.len() == 1 {
                     workbench.run_picked_task(defaults[0].clone(), window, cx);
                     return;
@@ -537,6 +554,7 @@ impl Workbench {
                 // `_showTasks`: one running task shows its terminal, more get a picker.
                 match running.as_slice() {
                     [] => drop(self.notify(Notification::new(Severity::Info, "There are no task results to show"))),
+                    #[cfg(not(target_family = "wasm"))]
                     [only] => self.reveal_task_terminal(only, window, cx),
                     _ => self.show_task_list(running, placeholder, ("No task is currently running", TaskPick::Nothing), None, PickAction::Run, window, cx),
                 }
@@ -560,6 +578,8 @@ impl Workbench {
     }
 
     pub(super) fn terminate_task(&mut self, task: &Task, window: &mut Window, cx: &mut Context<Self>) {
+        // A task runs as a terminal's process, and a page has no terminal: there is nothing to kill.
+        #[cfg(not(target_family = "wasm"))]
         if let Some(terminal) = self.task_terminal(task) {
             self.kill_terminal(terminal, window, cx);
         }
@@ -574,9 +594,12 @@ impl Workbench {
     /// `_restart`: terminate, then run the task again.
     fn restart_task(&mut self, task: &Task, window: &mut Window, cx: &mut Context<Self>) {
         self.terminate_task(task, window, cx);
+        #[cfg(not(target_family = "wasm"))]
         drop(self.run_task(task.clone(), window, cx));
     }
 
+    /// `_showTasks` for one running task: its terminal's tab. A page has no terminal, so there is no tab to show.
+    #[cfg(not(target_family = "wasm"))]
     fn reveal_task_terminal(&mut self, task: &Task, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(terminal) = self.task_terminal(task) {
             self.terminal_view.set_active(terminal);

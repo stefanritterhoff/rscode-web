@@ -143,6 +143,8 @@ impl Workbench {
                 None if self.shows_webview(editor) => part.child(self.webview_editor_body(editor)),
                 None if self.editors.active_tab().is_some_and(|tab| tab.document().scheme == crate::notebook::NOTEBOOK_EDITOR_SCHEME) => part.child(self.notebook_editor_body(window, cx)),
                 None if self.editors.active_multi_diff().is_some() => part,
+                // A terminal is an editor here, and a page has no terminal to draw (`web/port-plan.md`).
+                #[cfg(not(target_family = "wasm"))]
                 None if editor.document().scheme == TERMINAL_EDITOR_SCHEME => part.child(self.terminal_editor_body(editor, window, cx)),
                 None if editor.document().open_error.is_some() => part.child(self.editor_placeholder(cx)),
                 None => match (self.editors.active_merge(), secondary) {
@@ -450,6 +452,8 @@ impl Workbench {
         items.extend(self.merge_title_actions(cx));
         // Keyed by their place: actionbar.ts keeps the focused item's index when the actions change.
         let mut actions: Vec<_> = items.into_iter().enumerate().map(|(key, (order, action))| (order, self.title_action(bar, &key.to_string(), action, cx))).collect();
+        // terminalEditor.ts' `editor/title` actions, which a page has no terminal for (`web/port-plan.md`).
+        #[cfg(not(target_family = "wasm"))]
         actions.extend(self.terminal_editor_title_action(bar, cx).map(|action| (0., action)));
         let resource = self.editors.pane_editor().map(|editor| editor.document().uri()).into_iter().collect::<Vec<_>>();
         let foreground = self.color("icon.foreground");
@@ -1048,9 +1052,13 @@ impl Workbench {
             return self.predefined_file_icon("extensions", line_height, foreground);
         }
         // releaseNotesEditor.ts opens its webview with `Codicon.vscode`; the port draws its own logo (port/notes.md, Branding).
+        // The logo is an svg written to a temporary file, and a page has neither (`super::letterpress_path`).
+        #[cfg(not(target_family = "wasm"))]
         if self.is_release_notes(&document.path) {
             return Some(div().flex().items_center().h(px(line_height)).child(gpui::svg().external_path(super::letterpress_path()).size(px(16.)).text_color(foreground)));
         }
+        // `TerminalEditorInput.getIcon`: a page has no terminal to give the editor one (`web/port-plan.md`).
+        #[cfg(not(target_family = "wasm"))]
         if document.scheme == TERMINAL_EDITOR_SCHEME {
             return self.terminal_editor_icon(editor, line_height, foreground);
         }
@@ -3785,14 +3793,17 @@ pub(super) fn erfc(x: f32) -> f32 {
 /// or with tree-sitter read again from the store, in 1 ms chunks with input and frames let in between, then the
 /// editor is drawn again; a tree-sitter step waiting starts the backend's loop.
 fn schedule_background_tokenization(model: &crate::editor::SharedModel, cx: &mut Context<Workbench>) {
-    let (jobs, scheduled) = {
-        let model = model.borrow();
-        let tokens = &model.document.tokens;
-        (tokens.begin_tree_sitter_jobs(), tokens.begin_background_tokenization(&model.document.lines))
-    };
-    if jobs {
+    // A tree-sitter step waiting starts the backend's loop; a page has no tree-sitter backend to wait on
+    // (`crates/app/src/syntax.rs`).
+    #[cfg(not(target_family = "wasm"))]
+    if model.borrow().document.tokens.begin_tree_sitter_jobs() {
         run_tree_sitter_jobs(model, cx);
     }
+    let scheduled = {
+        let model = model.borrow();
+        let tokens = &model.document.tokens;
+        tokens.begin_background_tokenization(&model.document.lines)
+    };
     if !scheduled {
         return;
     }
@@ -3814,6 +3825,7 @@ fn schedule_background_tokenization(model: &crate::editor::SharedModel, cx: &mut
 
 /// The tree-sitter backend's loop: each step runs on the background executor and its result is taken on the main
 /// thread, until no step is left or the document's backend changed.
+#[cfg(not(target_family = "wasm"))]
 fn run_tree_sitter_jobs(model: &crate::editor::SharedModel, cx: &mut Context<Workbench>) {
     let model = Rc::downgrade(model);
     cx.spawn(async move |workbench, cx| {

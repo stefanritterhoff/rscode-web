@@ -11,7 +11,8 @@ mod codecs;
 
 use super::Workbench;
 use super::custom_editors::{Contribution, CustomEditor, RANK_BUILTIN};
-use super::webview_panels::{WEBVIEW_PANEL_SCHEME, WebviewPanel};
+use super::editor_ids::WEBVIEW_PANEL_SCHEME;
+use super::webview_panels::WebviewPanel;
 use crate::commands::Outcome;
 use crate::editor::TextDocument;
 use crate::main_thread_quick_open::Owner;

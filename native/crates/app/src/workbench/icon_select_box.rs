@@ -274,6 +274,9 @@ impl Workbench {
                     self.dispose_quick_input(id, window, cx);
                 }
             }
+            // `iconPicker.ts` shows on a terminal's quick input; a page has no terminal, so no quick input of one to hide.
+            #[cfg(target_family = "wasm")]
+            IconTarget::Terminal(_) => {}
             IconTarget::Profile(_) | IconTarget::NewProfile => {
                 if let Some(focus) = self.user_data_profiles.editor.focus.clone() {
                     window.focus(&focus, cx);
@@ -352,12 +355,18 @@ impl Workbench {
         let Some(picker) = &self.icon_select.picker else { return };
         let target = picker.target.clone();
         // appearanceCustomizationWidget.ts: a choice applies at once and the panel stays open.
+        // The appearance panel is a terminal's, and a page has no terminal to apply a choice to.
+        #[cfg(not(target_family = "wasm"))]
         if let IconTarget::Appearance(id) = target {
             return self.apply_terminal_appearance(id, super::appearance_customization::Row::Icon, icon, cx);
         }
         self.hide_icon_select_box(window, cx);
         match (target, icon) {
+            #[cfg(not(target_family = "wasm"))]
             (IconTarget::Terminal(id), icon) => self.set_terminal_icon(id, icon.map(str::to_owned), cx),
+            // A page has no terminal (`web/port-plan.md`), so no terminal icon to set.
+            #[cfg(target_family = "wasm")]
+            (IconTarget::Terminal(_), _) => {}
             (target, Some(icon)) => self.set_profile_icon(&target, icon, cx),
             (_, None) => {}
         }
@@ -448,7 +457,8 @@ impl Workbench {
         let grid_focus = self.icon_select.grid_focus.clone();
         let grid_focused = grid_focus.as_ref().is_some_and(|focus| focus.is_focused(window));
         // The appearance panel's grid is in the menu's colors and marks its terminal's current icon (`setCurrent`).
-        let (foreground, current) = match picker.target {
+        let (foreground, current): (gpui::Rgba, Option<String>) = match picker.target {
+            #[cfg(not(target_family = "wasm"))]
             IconTarget::Appearance(id) => (self.foreground_or("menu.foreground"), self.terminal_appearance(id).0),
             _ => (self.color("editorHoverWidget.foreground"), None),
         };
