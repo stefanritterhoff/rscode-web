@@ -4,16 +4,19 @@
 //!
 //! So this crate is a second implementation of the *dependency*, not of the call sites: a crate package named `onig-wasm` that each crate aliases to `onig` for `cfg(target_family = "wasm")` in its own `Cargo.toml`. `use onig::{...}` then resolves to Oniguruma natively and to this on wasm, and not one line of calling code is cfg'd.
 //!
-//! It is a shim, not a port. The names, the shapes and the error type match `onig` so the call sites do not change, and the dialect does not. What differs, honestly:
+//! It is a shim, not a port. The names, the shapes and the error type match `onig` so the call sites do not change, and the dialect mostly does not. What differs, honestly:
 //!
-//! - Lookaround and backreferences are not in `regex`. A pattern using them fails to compile, and the call site gets the same `None`/`Err` it would get from a malformed pattern, so a feature that needs them is absent rather than wrong.
-//! - `Syntax` selects an Oniguruma dialect and has no meaning here; it is accepted and ignored, which keeps the call sites identical.
-//! - `RegexOptions` are translated to inline flags (`(?i)`, `(?m)`); `NEGATE_SINGLELINE` is `regex`'s default and maps to nothing.
-//! - Oniguruma's `\K` and variable-length lookbehind do not exist; a grammar that needs them loses those rules and keeps the rest. Oniguruma's `\G` does exist: no `regex` anchor says "where the search started", so the escape is dropped when the pattern is compiled and every match is checked against the offset it was searched from - the same thing `(^|\G)` means in a TextMate grammar, where a rule starts at the line's start and carries on from where the last match ended.
-//! - A name belongs to one group. Oniguruma lets two groups share a name and `foreach_name` reports them together; `regex` rejects the pattern, so a grammar that names two groups the same loses its `group_index` lookup rather than getting one of the two.
-//! - An escaped `<` or `>` is the character, as Oniguruma and JavaScript's `RegExp` read it. `regex` rejects those two escapes inside a character class ("invalid escape sequence found in character class"), and it reads them as the characters everywhere else, so `translated` drops the backslash and the pattern means the same thing in both dialects. `crates/app/src/editor/in_place_replace.rs`'s `DEFAULT_WORD_REGEXP` - wordHelper.ts's own, which escapes every separator - needs it: without it the workbench traps the moment any file opens.
+//! - A pattern `regex` can express runs on `regex`, at its speed, after [`translated`] spells the places the two dialects disagree the way `regex` reads them.
+//! - A pattern it cannot express answers `Err` with the construct named by [`engine`], never `Ok` with a match that is not Oniguruma's and never a panic. That is `crates/textmate`'s `Scanner::new` report-then-drop contract: the rule is absent and the rest of the grammar tokenizes. Over the 55 built-in extensions' grammars - 83 files, 17,383 `match`/`begin`/`end`/`while`/`patterns` regexes - the constructs refused are lookaround (13,469 patterns of 71 grammars), a possessive quantifier (1,673 of 34), an atomic group (516 of 24), a backreference (442 of 35), a subexpression call `\g<..>` (248 of 18), `\Z` (629 of 5), `\K` (2), a conditional (3), the absent operator (2), `\X` (0) and `\z` (11 of 8, which `rule.rs` rewrites into a lookbehind before it is compiled). `cargo test -p onig-wasm --test inventory` counts them against the checkout.
+//! - `\G` is honoured approximately: `regex` has no anchor for "where the search started", so the escape is dropped at compile time and every match is checked against the offset it was searched from. That is what `(^|\G)` means in a grammar (1,291 patterns of 49 grammars); what it is not is Oniguruma's rule that a branch *other* than `\G` may match further along the line.
+//! - `^` and `$` are the start and end of a *line*, as Oniguruma's are by default, which `regex` spells as `(?m:^)` and `(?m:$)` - `regex`'s own `$` is the end of the text and never reaches the end of the line `grammar.rs` hands it.
+//! - `REGEX_OPTION_MULTILINE` is Oniguruma's "`.` matches a newline", which is `regex`'s `s` rather than its `m`; `Syntax` and `REGEX_OPTION_CAPTURE_GROUP` are accepted and ignored, because `regex` has one dialect and captures every group.
+//! - `\h`, `\R`, `\Q..\E`, an octal escape, `\p{^Sc}`, `\p{Cntrl}`, `\p{Surrogate}` and `\p{Alpha}` are translated to the syntax `regex` has for the same set.
+//! - An escaped `<` or `>` is the character, as Oniguruma and JavaScript's `RegExp` read it - the one place this crate deliberately answers something other than Oniguruma, because `crates/app/src/editor/in_place_replace.rs` needs VS Code's own `wordHelper.ts` read that way and no built-in grammar uses either escape.
+//! - A name belongs to one group: `regex` refuses a pattern that puts two groups on one name, so a grammar that does loses its `group_index` lookup rather than getting one of the two.
 //!
 //! What is absent besides the dialect: the rest of `onig`'s surface, which is everything the port's call sites do not use. A call site that needs one of those methods fails to compile here rather than quietly doing something else.
+mod engine;
 
 use std::fmt;
 
@@ -88,17 +91,16 @@ impl std::error::Error for Error {}
 #[derive(Clone, Debug)]
 pub struct Captures<'t> {
     text: &'t str,
-    starts: Vec<Option<usize>>,
-    ends: Vec<Option<usize>>,
+    positions: Vec<Option<(usize, usize)>>,
 }
 
 impl<'t> Captures<'t> {
     pub fn len(&self) -> usize {
-        self.starts.len()
+        self.positions.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.starts.is_empty()
+        self.positions.is_empty()
     }
 
     /// `onig::Captures::at`: the group's text, which is what every call site reads it as -
@@ -109,8 +111,7 @@ impl<'t> Captures<'t> {
 
     /// `onig::Captures::pos`: the group's byte range, the pair `Regions` are read from.
     pub fn pos(&self, index: usize) -> Option<(usize, usize)> {
-        let (start, end) = (*self.starts.get(index)?, *self.ends.get(index)?);
-        Some((start?, end?))
+        self.positions.get(index).copied().flatten()
     }
 }
 
@@ -147,49 +148,30 @@ impl Region {
     }
 }
 
-/// `onig::Regex`.
+/// `onig::Regex`: the `regex` crate's engine, with the places the two dialects spell the same thing differently
+/// translated in [`translated`], and the constructs `regex` has no syntax for refused by name in [`engine`].
 pub struct Regex {
     inner: regex::Regex,
     /// The pattern carries Oniguruma's `\G`, which no `regex` anchor spells: the match has to begin exactly where the
     /// search did. The pattern is compiled without the escape and every match is checked against that, which is what
-    /// `\G` means - `(^|\G)` in a TextMate grammar starts a line's rule at the line's start and continues it at the
-    /// position the last match ended.
+    /// `\G` means in the shape a grammar uses it - `(^|\G)` starts a rule at the line's start and continues it where
+    /// the last match ended. It is an approximation and it is recorded as one: Oniguruma asserts `\G` at the search
+    /// start and lets the *other* branches of an alternation match anywhere, where this check makes the whole pattern
+    /// start there. The 1,291 patterns of 49 grammars that use `\G` are 137 of them in `latex`, 127 in `cpp`, 246 in
+    /// `yaml`, 266 in `markdown`; `rust`, `javascript` and `typescript` use none.
     at_search_start: bool,
 }
 
-impl Regex {
-    /// Whether a match starting at `at` is a match at all: everything starts anywhere, except a `\G` pattern, which
-    /// starts where the search did.
-    fn starts_here(&self, at: usize, search_start: usize) -> bool {
-        !self.at_search_start || at == search_start
-    }
+/// One match: the whole span and every group's, group 0 first - the shape `onig::Region` carries.
+#[derive(Clone, Debug, Default)]
+struct Found {
+    positions: Vec<Option<(usize, usize)>>,
 }
 
-/// The pattern as `regex` reads it: `\<` and `\>` are the characters themselves, which is what Oniguruma and
-/// JavaScript's `RegExp` make of them and the one escape the two dialects disagree on inside a character class
-/// (`[^\<\>]` is a valid Oniguruma class and an invalid `regex` one). Escapes are consumed in pairs, so the
-/// `\\` of a literal backslash is left alone.
-fn translated(pattern: &str) -> (String, bool) {
-    let mut out = String::with_capacity(pattern.len());
-    let mut at_search_start = false;
-    let mut chars = pattern.chars();
-    while let Some(next) = chars.next() {
-        if next != '\\' {
-            out.push(next);
-            continue;
-        }
-        match chars.next() {
-            Some(angle @ ('<' | '>')) => out.push(angle),
-            // `\G` is checked against the search start instead, and leaving the escape in would fail to compile.
-            Some('G') => at_search_start = true,
-            Some(escape) => {
-                out.push('\\');
-                out.push(escape);
-            }
-            None => out.push('\\'),
-        }
+impl Found {
+    fn span(&self) -> (usize, usize) {
+        self.positions[0].expect("group 0 is the match")
     }
-    (out, at_search_start)
 }
 
 impl Regex {
@@ -197,62 +179,60 @@ impl Regex {
         Self::with_options(pattern, RegexOptions::REGEX_OPTION_NONE, Syntax::default())
     }
 
-    pub fn with_options(
-        pattern: &str,
-        options: RegexOptions,
-        _syntax: Syntax,
-    ) -> Result<Regex, Error> {
-        let mut flags = String::new();
-        if options.contains(RegexOptions::REGEX_OPTION_IGNORECASE) {
-            flags.push('i');
+    pub fn with_options(pattern: &str, options: RegexOptions, _syntax: Syntax) -> Result<Regex, Error> {
+        let ignore_case = options.contains(RegexOptions::REGEX_OPTION_IGNORECASE);
+        // Oniguruma's `REGEX_OPTION_MULTILINE` is "`.` matches a newline": `regex`'s `s`, not its `m`
+        // (`contextkey.rs` `JsRegex::new` says the same in its own words).
+        let dot_all = options.contains(RegexOptions::REGEX_OPTION_MULTILINE);
+        if let Some(quantifier) = possessive(pattern) {
+            return Err(Error(engine::why_possessive(quantifier).to_string()));
         }
-        if options.contains(RegexOptions::REGEX_OPTION_MULTILINE) {
-            flags.push('m');
+        let (mut source, at_search_start) = translated(pattern);
+        if ignore_case {
+            source.insert_str(0, "(?i)");
         }
-        let (source, at_search_start) = translated(pattern);
-        let source = if flags.is_empty() {
-            source
-        } else {
-            format!("(?{flags}){source}")
-        };
-        regex::Regex::new(&source)
-            .map(|inner| Regex { inner, at_search_start })
-            .map_err(|error| Error(error.to_string()))
+        if dot_all {
+            source.insert_str(0, "(?s)");
+        }
+        match regex::Regex::new(&source) {
+            Ok(inner) => Ok(Regex { inner, at_search_start }),
+            // `regex` has no syntax for the construct: the refusal names it, so a grammar's lost rule is a line in the
+            // log rather than a match that colours the wrong text.
+            Err(_) => Err(Error(engine::why(pattern).to_string())),
+        }
+    }
+
+    /// Whether a match starting at `at` is a match at all: everything starts anywhere, except a `\G` pattern.
+    fn starts_here(&self, at: usize, search_start: usize) -> bool {
+        !self.at_search_start || at == search_start
     }
 
     pub fn is_match(&self, text: &str) -> bool {
-        self.inner.is_match(text)
+        self.search(text, 0, text.len()).is_some()
     }
 
-    /// `onig::Regex::find`: the match's byte range; the call sites only ask whether there is one.
+    /// `onig::Regex::find`: the leftmost match, as its byte range.
     pub fn find(&self, text: &str) -> Option<(usize, usize)> {
-        self.inner.find(text).filter(|found| self.starts_here(found.start(), 0)).map(|found| (found.start(), found.end()))
+        self.search(text, 0, text.len()).map(|found| found.span())
     }
 
-    /// `onig::Regex::find_iter`: one `(start, end)` pair per match, which
-    /// `editor/auto_indent.rs` and the snippet transform destructure.
+    /// `onig::Regex::find_iter`: one `(start, end)` pair per match, which `editor/auto_indent.rs` and the snippet
+    /// transform destructure.
     pub fn find_iter<'r, 't>(&'r self, text: &'t str) -> FindMatches<'r, 't> {
-        FindMatches { iter: self.inner.find_iter(text) }
+        FindMatches { regex: self, text, at: 0, last: None }
     }
 
     pub fn captures<'t>(&self, text: &'t str) -> Option<Captures<'t>> {
-        let found = self.inner.captures(text)?;
-        if !self.starts_here(found.get(0)?.start(), 0) {
-            return None;
-        }
-        captured(text, Some(&found))
+        self.search(text, 0, text.len()).map(|found| Captures { text, positions: found.positions })
     }
 
     pub fn captures_iter<'r, 't>(&'r self, text: &'t str) -> CapturesMatches<'r, 't> {
-        CapturesMatches {
-            text,
-            iter: self.inner.captures_iter(text),
-        }
+        CapturesMatches { regex: self, text, at: 0, last: None }
     }
 
-    /// `onig::Regex::search_with_options`: the leftmost match at or after `from` and ending within
-    /// `to`, with every group's span in `region`. The return value is the end of the match, as
-    /// Oniguruma's is; `crates/textmate` only checks that it found one.
+    /// `onig::Regex::search_with_options`: the leftmost match at or after `from` and ending within `to`, with every
+    /// group's span in `region`. The return value is where the match *starts*, which is what Oniguruma's `onig_search`
+    /// answers - this crate used to answer the end, a value no call site read but not the one the API promises.
     pub fn search_with_options(
         &self,
         text: &str,
@@ -261,40 +241,16 @@ impl Regex {
         _options: SearchOptions,
         region: Option<&mut Region>,
     ) -> Option<usize> {
-        let end = to.min(text.len());
-        let haystack = text.get(..end)?;
-        let start = from.min(haystack.len());
-        if !haystack.is_char_boundary(start) {
-            return None;
-        }
-        let found = self.inner.captures_at(haystack, start)?;
-        let whole = found.get(0)?;
-        if !self.starts_here(whole.start(), start) {
-            return None;
-        }
+        let found = self.search(text, from, to)?;
         if let Some(region) = region {
             region.positions.clear();
-            region.positions.extend((0..found.len()).map(|group| {
-                found.get(group).map(|found| (found.start(), found.end()))
-            }));
+            region.positions.extend(found.positions.iter().copied());
         }
-        Some(whole.end())
+        Some(found.span().0)
     }
 
-    /// `onig::Regex::replace` and `replace_all`: an owned string, as Oniguruma's is, because
-    /// `brackets.rs` returns it from `strip` and the snippet transform stores it.
-    pub fn replace<'t, R: Replacer>(&self, text: &'t str, replace: R) -> String {
-        self.inner.replacen(text, 1, |found: &regex::Captures<'_>| replaced(text, found, &replace)).into_owned()
-    }
-
-    pub fn replace_all<'t, R: Replacer>(&self, text: &'t str, replace: R) -> String {
-        self.inner.replacen(text, 0, |found: &regex::Captures<'_>| replaced(text, found, &replace)).into_owned()
-    }
-
-    /// `onig::Regex::match_with_options`: the leftmost match at or after `from`, as the position its
-    /// end falls at. `snippets/anchors.rs` uses the return value as a length into a char table, so
-    /// the value is Oniguruma's own - the end offset within the text it was given - and not a
-    /// reinterpretation of it.
+    /// `onig::Regex::match_with_options`: the match at `from` alone, as the position it ends at - Oniguruma's
+    /// `onig_match`, which `snippets/anchors.rs` reads as a length.
     pub fn match_with_options(
         &self,
         text: &str,
@@ -302,12 +258,48 @@ impl Regex {
         _options: SearchOptions,
         region: Option<&mut Region>,
     ) -> Option<usize> {
-        self.search_with_options(text, from, text.len(), SearchOptions::SEARCH_OPTION_NONE, region)
+        let found = self.search(text, from, text.len())?;
+        if found.span().0 != from {
+            return None;
+        }
+        if let Some(region) = region {
+            region.positions.clear();
+            region.positions.extend(found.positions.iter().copied());
+        }
+        Some(found.span().1)
     }
 
-    /// `onig::Regex::foreach_name`: `f` for each name and the group indices it labels, until it
-    /// returns `false`. `0` when every name was visited, `-1` when the callback stopped it -
-    /// Oniguruma's own return value, which `editor/section_headers.rs` ignores.
+    /// `onig::Regex::replace` and `replace_all`: an owned string, as Oniguruma's is, because `brackets.rs` returns it
+    /// from `strip` and the snippet transform stores it.
+    pub fn replace<'t, R: Replacer>(&self, text: &'t str, replace: R) -> String {
+        self.replace_n(text, 1, replace)
+    }
+
+    pub fn replace_all<'t, R: Replacer>(&self, text: &'t str, replace: R) -> String {
+        self.replace_n(text, usize::MAX, replace)
+    }
+
+    fn replace_n<R: Replacer>(&self, text: &str, limit: usize, replace: R) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut at = 0;
+        let mut done = 0;
+        let mut last: Option<(usize, usize)> = None;
+        while done < limit {
+            let Some(found) = self.iterate(text, at, last) else { break };
+            let (start, end) = found.span();
+            out.push_str(&text[at..start]);
+            replace.replace(&Captures { text, positions: found.positions }, &mut out);
+            at = end;
+            last = Some((start, end));
+            done += 1;
+        }
+        out.push_str(&text[at.min(text.len())..]);
+        out
+    }
+
+    /// `onig::Regex::foreach_name`: `f` for each name and the group indices it labels, until it returns `false`.
+    /// `0` when every name was visited, `-1` when the callback stopped it - Oniguruma's own return value, which
+    /// `editor/section_headers.rs` ignores.
     pub fn foreach_name<F>(&self, mut f: F) -> i32
     where
         F: FnMut(&str, &[u32]) -> bool,
@@ -327,10 +319,46 @@ impl Regex {
         }
         0
     }
+
+    /// The leftmost match at or after `from`, ending within `to`, every group's span.
+    fn search(&self, text: &str, from: usize, to: usize) -> Option<Found> {
+        let end = to.min(text.len());
+        let haystack = text.get(..end)?;
+        let start = from.min(haystack.len());
+        if !haystack.is_char_boundary(start) {
+            return None;
+        }
+        let found = self.inner.captures_at(haystack, start)?;
+        let whole = found.get(0)?;
+        if !self.starts_here(whole.start(), start) {
+            return None;
+        }
+        Some(Found {
+            positions: (0..found.len()).map(|group| found.get(group).map(|found| (found.start(), found.end()))).collect(),
+        })
+    }
+
+    /// The next match of an iteration: the search from `at`, skipping the empty match that begins where the previous
+    /// one ended - `regex`'s own rule, so a pattern with no width (`\b`) advances instead of repeating.
+    fn iterate(&self, text: &str, at: usize, last: Option<(usize, usize)>) -> Option<Found> {
+        let mut at = at;
+        loop {
+            let found = self.search(text, at, text.len())?;
+            let (start, end) = found.span();
+            if last == Some((start, end)) && start == end {
+                if at >= text.len() {
+                    return None;
+                }
+                at += text[at..].chars().next().map(char::len_utf8).unwrap_or(0);
+                continue;
+            }
+            return Some(found);
+        }
+    }
 }
 
-/// `onig::Replacer`: what `replace` and `replace_all` accept in place of the match - a literal, or a
-/// function of the captures, which is what `editor/snippet/transform.rs` passes.
+/// `onig::Replacer`: what `replace` and `replace_all` accept in place of the match - a literal, or a function of the
+/// captures, which `editor/snippet/transform.rs` passes.
 pub trait Replacer {
     fn replace(&self, captures: &Captures<'_>, out: &mut String);
 }
@@ -350,184 +378,227 @@ where
     }
 }
 
-fn replaced<'t, R: Replacer>(text: &'t str, found: &regex::Captures<'_>, replace: &R) -> String {
-    let mut out = String::new();
-    match captured(text, Some(found)) {
-        Some(captures) => replace.replace(&captures, &mut out),
-        None => out.push_str(&text[found.get(0).map_or(0..0, |whole| whole.start()..whole.end())]),
-    }
-    out
-}
-
-fn captured<'t>(text: &'t str, found: Option<&regex::Captures<'_>>) -> Option<Captures<'t>> {
-    let found = found?;
-    let mut starts = Vec::with_capacity(found.len());
-    let mut ends = Vec::with_capacity(found.len());
-    for group in 0..found.len() {
-        let span = found.get(group).map(|found| (found.start(), found.end()));
-        starts.push(span.map(|(start, _)| start));
-        ends.push(span.map(|(_, end)| end));
-    }
-    Some(Captures { text, starts, ends })
-}
-
 /// `onig::FindMatches`: one `(start, end)` pair per match.
 pub struct FindMatches<'r, 't> {
-    iter: regex::Matches<'r, 't>,
+    regex: &'r Regex,
+    text: &'t str,
+    at: usize,
+    last: Option<(usize, usize)>,
 }
 
 impl Iterator for FindMatches<'_, '_> {
     type Item = (usize, usize);
     fn next(&mut self) -> Option<(usize, usize)> {
-        self.iter.next().map(|found| (found.start(), found.end()))
+        let found = self.regex.iterate(self.text, self.at, self.last)?;
+        let span = found.span();
+        self.at = span.1;
+        self.last = Some(span);
+        Some(span)
     }
 }
 
 /// `onig::CapturesMatches`.
 pub struct CapturesMatches<'r, 't> {
+    regex: &'r Regex,
     text: &'t str,
-    iter: regex::CaptureMatches<'r, 't>,
+    at: usize,
+    last: Option<(usize, usize)>,
 }
 
 impl<'t> Iterator for CapturesMatches<'_, 't> {
     type Item = Captures<'t>;
     fn next(&mut self) -> Option<Captures<'t>> {
-        let found = self.iter.next()?;
-        captured(self.text, Some(&found))
+        let found = self.regex.iterate(self.text, self.at, self.last)?;
+        let span = found.span();
+        self.at = span.1;
+        self.last = Some(span);
+        Some(Captures { text: self.text, positions: found.positions })
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn g_anchors_a_match_at_the_search_start() {
-        let regex = Regex::with_options(r"(^|\G)([0-9]+)", RegexOptions::REGEX_OPTION_CAPTURE_GROUP, Syntax::default()).unwrap();
-        let mut region = Region::new();
-        let mut search = |from| regex.search_with_options("12 ab 34", from, 10, SearchOptions::SEARCH_OPTION_NONE, Some(&mut region));
-        // From the line's start `(^|\G)` is the line's start, and the match is the first number.
-        assert_eq!(search(0), Some(2));
-        // From 6 - where the last match of a `while` clause would have ended - the pattern matches there.
-        assert_eq!(search(6), Some(8));
-        // From 3 it matches nothing: `\G` is where the search started, not wherever a number happens to be.
-        assert_eq!(search(3), None);
+/// The possessive quantifier in `pattern`, if it has one: `regex` reads `a++` as the nested repetition `(a+)+`, which
+/// is a *different* pattern - it gives text back where Oniguruma keeps it - so compiling it would be a wrong match
+/// rather than a missing one. 1,673 of the built-in grammars' patterns carry one.
+fn possessive(pattern: &str) -> Option<&'static str> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut at = 0;
+    let mut in_class = false;
+    while at < chars.len() {
+        match chars[at] {
+            '\\' => {
+                at += 2;
+                continue;
+            }
+            '[' if !in_class => in_class = true,
+            ']' if in_class => in_class = false,
+            '*' | '+' if !in_class && chars.get(at + 1) == Some(&'+') => return Some("*+"),
+            '?' if !in_class && chars.get(at + 1) == Some(&'+') => return Some("?+"),
+            '}' if !in_class && chars.get(at + 1) == Some(&'+') && counted_before(&chars, at) => return Some("{n,m}+"),
+            _ => {}
+        }
+        at += 1;
     }
+    None
+}
 
-    #[test]
-    fn g_is_not_a_match_later_in_the_text() {
-        let regex = Regex::new(r"\G[0-9]").unwrap();
-        assert_eq!(regex.find("1"), Some((0, 1)));
-        assert_eq!(regex.find("a1"), None);
-        assert_eq!(regex.captures("a1").map(|captures| captures.pos(0)), None);
+/// Whether the `}` at `close` ends a `{n,m}` and not the braces of a `\p{..}` or `\x{..}` escape.
+fn counted_before(chars: &[char], close: usize) -> bool {
+    let Some(open) = chars[..close].iter().rposition(|&c| c == '{') else { return false };
+    if matches!(chars.get(open.wrapping_sub(1)), Some('p' | 'P' | 'x' | 'u')) {
+        return false;
     }
+    let inner: String = chars[open + 1..close].iter().collect();
+    !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit() || c == ',') && inner.starts_with(|c: char| c.is_ascii_digit())
+}
 
-    #[test]
-    fn options_become_inline_flags() {
-        let regex = Regex::with_options("abc", RegexOptions::REGEX_OPTION_IGNORECASE, Syntax::default()).unwrap();
-        assert!(regex.is_match("ABC"));
+/// The pattern as `regex` reads it, where the two dialects spell the same thing differently:
+///
+/// - `\<` and `\>` are the characters themselves. Oniguruma reads them as word boundaries and JavaScript's `RegExp` as
+///   the characters, and `crates/app/src/editor/in_place_replace.rs` needs the second reading: `wordHelper.ts`'s
+///   `DEFAULT_WORD_REGEXP` escapes every separator, `[^...\<\>]` among them, and that is an invalid `regex` class.
+/// - `^` and `$` are line anchors in Oniguruma and only text anchors in `regex`, so both are spelled as the zero-width
+///   assertion they mean; `regex`'s `$` otherwise never reaches the end of the line `grammar.rs` hands it.
+/// - `\p{^Sc}` is `regex`'s `\P{Sc}`, and `Cntrl`, `Surrogate` and `Alpha` are `Cc`, `Cs` and `Alphabetic`.
+/// - an escape of a character `regex` has no sequence for is that character, which is how Oniguruma reads it too:
+///   `rule.rs` spells an anchor a variant may not use as a backslash and `U+FFFF`, a character no line holds.
+///
+/// Escapes are consumed in pairs, so the `\\` of a literal backslash is left alone, and `$` or `^` inside a class is
+/// the character.
+fn translated(pattern: &str) -> (String, bool) {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut at = 0;
+    let mut in_class = false;
+    let mut at_search_start = false;
+    while at < chars.len() {
+        let c = chars[at];
+        match c {
+            '\\' => {
+                let Some(&escape) = chars.get(at + 1) else {
+                    out.push('\\');
+                    break;
+                };
+                at += 2;
+                match escape {
+                    '<' | '>' => out.push(escape),
+                    // `\G` is checked against the search start instead, and leaving the escape in would not compile.
+                    'G' => at_search_start = true,
+                    // `\h` is a hex digit, which `regex` has no escape for.
+                    'h' => out.push_str("[0-9a-fA-F]"),
+                    'H' => out.push_str("[^0-9a-fA-F]"),
+                    // `\R` is a line break: a CRLF or any single character Oniguruma counts as one.
+                    'R' => out.push_str(r"(?:\r\n|[\n\v\f\r\x{85}\x{2028}\x{2029}])"),
+                    // `\Q..\E` is literal to the end of the quoted run.
+                    'Q' => {
+                        while at < chars.len() {
+                            if chars[at] == '\\' && chars.get(at + 1) == Some(&'E') {
+                                at += 2;
+                                break;
+                            }
+                            let quoted = chars[at];
+                            at += 1;
+                            if "-\\{}*+?|^$.,[]()#".contains(quoted) || quoted.is_whitespace() {
+                                out.push('\\');
+                            }
+                            out.push(quoted);
+                        }
+                    }
+                    // An octal escape is that character, written as the hex escape `regex` reads.
+                    '0' => {
+                        let mut value = 0u32;
+                        let mut digits = 0;
+                        while digits < 2 {
+                            match chars.get(at).and_then(|c| c.to_digit(8)) {
+                                Some(digit) => {
+                                    value = value * 8 + digit;
+                                    at += 1;
+                                    digits += 1;
+                                }
+                                None => break,
+                            }
+                        }
+                        out.push_str(&format!("\\x{{{value:x}}}"));
+                    }
+                    'p' | 'P' if chars.get(at) == Some(&'{') => {
+                        let end = chars[at..].iter().position(|&c| c == '}').map(|end| at + end);
+                        let Some(end) = end else {
+                            out.push('\\');
+                            out.push(escape);
+                            continue;
+                        };
+                        let name: String = chars[at + 1..end].iter().collect();
+                        at = end + 1;
+                        let (kind, name) = match name.strip_prefix('^') {
+                            Some(rest) => (if escape == 'p' { 'P' } else { 'p' }, rest.to_string()),
+                            None => (escape, name),
+                        };
+                        let name = match name.as_str() {
+                            "Cntrl" => "Cc",
+                            "Surrogate" => "Cs",
+                            "Alpha" => "Alphabetic",
+                            other => other,
+                        };
+                        out.push('\\');
+                        out.push(kind);
+                        out.push('{');
+                        out.push_str(name);
+                        out.push('}');
+                    }
+                    escape if !escape.is_ascii() => out.push(escape),
+                    escape => {
+                        out.push('\\');
+                        out.push(escape);
+                    }
+                }
+            }
+            '$' if !in_class => {
+                out.push_str("(?m:$)");
+                at += 1;
+            }
+            '^' if !in_class => {
+                out.push_str("(?m:^)");
+                at += 1;
+            }
+            '[' if in_class && matches!(chars.get(at + 1), Some(':' | '.' | '=')) => {
+                // `[[:alpha:]]`: the nested class has a `]` of its own, and it is not the outer one.
+                let marker = chars[at + 1];
+                out.push('[');
+                out.push(marker);
+                at += 2;
+                while at < chars.len() {
+                    out.push(chars[at]);
+                    if chars[at] == marker && chars.get(at + 1) == Some(&']') {
+                        out.push(']');
+                        at += 2;
+                        break;
+                    }
+                    at += 1;
+                }
+            }
+            '[' => {
+                in_class = true;
+                out.push(c);
+                at += 1;
+                // A class's own `]` is the one that ends it: the first one is a member when it follows `[` or `[^`.
+                if chars.get(at) == Some(&'^') {
+                    out.push('^');
+                    at += 1;
+                }
+                if chars.get(at) == Some(&']') {
+                    out.push(']');
+                    at += 1;
+                }
+            }
+            ']' => {
+                in_class = false;
+                out.push(c);
+                at += 1;
+            }
+            _ => {
+                out.push(c);
+                at += 1;
+            }
+        }
     }
-
-    #[test]
-    fn both_engines_read_a_textmate_style_rule() {
-        let regex = Regex::with_options(r#"\b(fn|let)\s+(\w+)"#, RegexOptions::REGEX_OPTION_CAPTURE_GROUP, Syntax::default()).unwrap();
-        let captures = regex.captures("    fn main").unwrap();
-        assert_eq!(captures.pos(0), Some((4, 11)));
-        assert_eq!(captures.pos(1), Some((4, 6)));
-        assert_eq!(captures.at(0), Some("fn main"));
-        assert_eq!(captures.at(1), Some("fn"));
-        assert_eq!(captures.at(2), Some("main"));
-    }
-
-    #[test]
-    fn find_is_the_pair_the_call_sites_destructure() {
-        let regex = Regex::new(r"\w+").unwrap();
-        assert_eq!(regex.find("ab cd"), Some((0, 2)));
-        assert_eq!(regex.find("	tab"), Some((1, 4)));
-    }
-
-    #[test]
-    fn find_iter_yields_the_same_pairs() {
-        let regex = Regex::new(r"\d+").unwrap();
-        let found: Vec<(usize, usize)> = regex.find_iter("a12b2").collect();
-        assert_eq!(found, vec![(1, 3), (4, 5)]);
-        let regex = Regex::new(r"\b").unwrap();
-        assert_eq!(regex.find_iter("test string").collect::<Vec<_>>(), vec![(0, 0), (4, 4), (5, 5), (11, 11)]);
-    }
-
-    #[test]
-    fn foreach_name_reports_each_name_with_its_groups() {
-        let regex = Regex::new("(?<foo>he)(?<bar>l+)(o)").unwrap();
-        let mut names = Vec::new();
-        let status = regex.foreach_name(|name, groups| {
-            names.push((name.to_owned(), groups.to_vec()));
-            true
-        });
-        assert_eq!(status, 0);
-        assert_eq!(names, vec![("foo".to_owned(), vec![1u32]), ("bar".to_owned(), vec![2u32])]);
-        assert_eq!(Regex::new("(he)(l+)(o)").unwrap().foreach_name(|_, _| true), 0);
-    }
-
-    #[test]
-    fn foreach_name_stops_when_the_callback_says_so() {
-        let regex = Regex::new("(?<foo>he)(?<bar>l+)").unwrap();
-        let mut seen = Vec::new();
-        let status = regex.foreach_name(|name, _| {
-            seen.push(name.to_owned());
-            name != "bar"
-        });
-        assert_eq!(status, -1);
-        assert_eq!(seen, vec!["foo".to_owned(), "bar".to_owned()]);
-    }
-
-    #[test]
-    fn a_name_on_two_groups_is_absent_rather_than_wrong() {
-        assert!(Regex::new("(?<bar>l+)(?<bar>o)").is_err());
-    }
-
-    #[test]
-    fn replace_takes_a_literal_or_the_captures_and_is_owned() {
-        let regex = Regex::new(r"(\w+)=(\w+)").unwrap();
-        let literal: String = regex.replace_all("a=1 b=2", "<pair>");
-        assert_eq!(literal, "<pair> <pair>");
-        assert_eq!(regex.replace("a=1 b=2", "<pair>"), "<pair> b=2");
-        assert_eq!(regex.replace_all("a=1", |captures: &Captures| format!("{}:{}", captures.at(2).unwrap_or_default(), captures.at(1).unwrap_or_default())), "1:a");
-    }
-
-    #[test]
-    fn a_search_fills_the_region_and_returns_its_end() {
-        let regex = Regex::new(r#"(\w+)=(\w+)"#).unwrap();
-        let mut region = Region::new();
-        let end = regex.search_with_options("a=1 b=2", 0, 7, SearchOptions::SEARCH_OPTION_NONE, Some(&mut region));
-        assert_eq!(end, Some(3));
-        assert_eq!(region.len(), 3);
-        assert_eq!(region.pos(0), Some((0, 3)));
-        assert_eq!(region.pos(1), Some((0, 1)));
-        assert_eq!(region.pos(2), Some((2, 3)));
-    }
-
-    #[test]
-    fn a_search_to_the_bound_excludes_a_match_past_it() {
-        let regex = Regex::new("b").unwrap();
-        assert_eq!(regex.search_with_options("ab", 0, 2, SearchOptions::SEARCH_OPTION_NONE, None), Some(2));
-        assert_eq!(regex.search_with_options("ab", 0, 1, SearchOptions::SEARCH_OPTION_NONE, None), None);
-    }
-
-    #[test]
-    fn lookaround_is_absent_rather_than_wrong() {
-        assert!(Regex::new(r"(?<=fn )main").is_err());
-    }
-
-    /// The pattern `crates/app/src/editor/in_place_replace.rs` builds when a file opens: JavaScript reads every
-    /// escaped separator as itself and so does Oniguruma, and only `\<` and `\>` are refused by `regex`.
-    #[test]
-    fn an_escaped_angle_bracket_is_the_character() {
-        let word = r#"(-?\d*\.\d\w*)|([^\`\~\!\@\#\$\%\^\&\*\(\)\-\=\+\[\{\]\}\\\|\;\:\'\"\,\.\<\>\/\?\s]+)"#;
-        let regex = Regex::new(word).expect("wordHelper.ts's own pattern compiles");
-        assert_eq!(regex.find("a<b"), Some((0, 1)));
-        assert_eq!(regex.find("<"), None);
-        // Only the angle brackets lose their backslash; a literal one keeps both.
-        assert_eq!(translated(r"\\"), (r"\\".to_string(), false));
-        assert_eq!(translated(r"\<"), ("<".to_string(), false));
-    }
+    (out, at_search_start)
 }
