@@ -102,9 +102,15 @@ Read the three columns together: rscode's `no`s are product decisions (AI, sync,
 `web/status.md` holds the two numbers worth following: how many crates check for `wasm32-unknown-unknown`, and what the port's page weighs once built. It also carries a weighted capability table, and that one measures a page rather than the port - a hand-written workbench in the spike earned the same points - so its rows are the record of what the feasibility page established, cited by that page's module names, and re-earning one against `/app/` is a queue item in `web/plan.md` rather than a line to edit. `node web/tools/status.mjs` regenerates the crate table, the totals and the page weight from the code, and `--check` exits 1 when the file is stale. `web/plan.md` is where the work is chosen: a queue of browser facts with a named shape for each, and the order they are taken in.
 
 **Startup measures itself.** Every load writes one line to the console and one object on `globalThis.rscode.metrics`:
-`readyMs`, split into `folderMs` (reading the folder), `moduleMs` (fetching, compiling and instantiating the module)
-and `mainMs` (the workbench's own first paint), plus what the module cost on the wire from the resource timeline.
-Which of the three dominates tells you which thing to work on, and no external service can see inside a canvas.
+`readyMs`, split into `folderMs` (reading the folder before the module is fetched), `glueMs` (the 158 KB of
+JavaScript), `initMs` (fetching, compiling and instantiating the 41 MB module) and `frameMs` (the workbench's own
+first paint) - beside what the module cost on the wire, `transferBytes` against `decodedBytes`, and whether it came
+from the cache.
+
+`initMs` holds both the transfer and the compilation, and they cannot be added: `instantiateStreaming` compiles
+while the bytes arrive. The way to tell which dominates needs no tool - **load the page twice**. GitHub Pages sends
+`max-age=600`, so a reload inside ten minutes is a cache hit: if the second `initMs` collapses while `wasm.ms` goes
+to zero, transfer was the cost; if the second `initMs` is nearly the first with nothing on the wire, compilation was.
 
 ## Build it
 

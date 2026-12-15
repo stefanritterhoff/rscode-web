@@ -383,8 +383,12 @@
 
             try {
                 const { default: init } = await import("./rscode.js");
-                marks.module = performance.now();
+                marks.glue = performance.now();
+                // `init()` is where the module is fetched, compiled and instantiated - wasm-bindgen's glue
+                // fetches `rscode_bg.wasm` itself - so the mark after it is the end of the transfer, not the
+                // end of the JavaScript.
                 await init();
+                marks.init = performance.now();
                 // `init()` returns once `main` has built the workbench and handed the window to the platform's
                 // frame loop, so two frames later the canvas has been painted and the overlay's job is done.
                 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -398,18 +402,31 @@
                 const metrics = {
                     startedAt: marks.started,
                     folderMs: Math.round(marks.folder - marks.started),
-                    moduleMs: Math.round(marks.module - marks.folder),
-                    mainMs: Math.round(marks.frame - marks.module),
+                    glueMs: Math.round(marks.glue - marks.folder),
+                    // Transfer and compile are both in here. `instantiateStreaming` compiles while the bytes
+                    // arrive, so they overlap and must not be added: compare this against `wasm.ms` and the
+                    // difference is what the browser spent beyond the download.
+                    initMs: Math.round(marks.init - marks.glue),
+                    frameMs: Math.round(marks.frame - marks.init),
                     readyMs: Math.round(marks.frame - marks.started),
                     wasm: wasm
-                        ? { bytes: wasm.encodedBodySize, transferBytes: wasm.transferSize, ms: Math.round(wasm.duration) }
+                        ? {
+                              bytes: wasm.encodedBodySize,
+                              transferBytes: wasm.transferSize,
+                              decodedBytes: wasm.decodedBodySize,
+                              ms: Math.round(wasm.duration),
+                              cached: wasm.transferSize === 0,
+                          }
                         : null,
                 };
                 globalThis.rscode = { ...(globalThis.rscode ?? {}), metrics };
                 console.info(
-                    `rscode: ready in ${metrics.readyMs} ms - folder ${metrics.folderMs}, module ${metrics.moduleMs}, ` +
-                        `main ${metrics.mainMs}` +
-                        (metrics.wasm ? ` (${metrics.wasm.transferBytes} bytes on the wire, ${metrics.wasm.ms} ms to fetch)` : ""),
+                    `rscode: ready in ${metrics.readyMs} ms - folder ${metrics.folderMs}, glue ${metrics.glueMs}, ` +
+                        `init ${metrics.initMs}, first paint ${metrics.frameMs}` +
+                        (metrics.wasm
+                            ? ` | wasm ${metrics.wasm.ms} ms, ${metrics.wasm.transferBytes} on the wire` +
+                              ` of ${metrics.wasm.decodedBytes} decoded${metrics.wasm.cached ? ", cached" : ""}`
+                            : ""),
                 );
             } catch (thrown) {
                 fail("the wasm module did not load", thrown?.stack ?? String(thrown));
