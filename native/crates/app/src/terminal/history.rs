@@ -312,4 +312,5 @@ fn unique(commands: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

@@ -6,8 +6,8 @@ The capability table measures the page and not the port: a workbench written by 
 
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
-- crates that check for `wasm32-unknown-unknown`: **6 of 12**
-- page weight after `wasm-bindgen`: 16,221,362 bytes, 4,848,439 bytes gzipped
+- crates that check for `wasm32-unknown-unknown`: **7 of 12**
+- page weight after `wasm-bindgen`: 16,237,946 bytes, 4,848,799 bytes gzipped
 <!-- headline:end -->
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
@@ -48,7 +48,7 @@ Every crate in `native/crates`, checked for `wasm32-unknown-unknown` on the tool
 <!-- crates:begin -->
 | crate | wasm32-unknown-unknown | blocker |
 |---|---|---|
-| `app` | fail | build script: zstd-sys |
+| `app` | **pass** | — |
 | `color_theme` | **pass** | — |
 | `config` | **pass** | — |
 | `diff` | **pass** | — |

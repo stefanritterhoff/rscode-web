@@ -9,13 +9,19 @@
 mod action_list;
 mod app_icon;
 mod accessibility_signals;
+#[cfg(not(target_family = "wasm"))]
 mod anything_quick_access;
 mod argv;
+#[cfg(not(target_family = "wasm"))]
 mod cli;
+#[cfg(not(target_family = "wasm"))]
 mod cli_process;
+#[cfg(not(target_family = "wasm"))]
 mod backups;
+#[cfg(not(target_family = "wasm"))]
 mod brackets;
 mod bulk_edit_preview;
+#[cfg(not(target_family = "wasm"))]
 mod clipboard;
 mod codicons;
 // wu's gpui_platform `current_headless_renderer` is Metal only, None elsewhere.
@@ -23,123 +29,206 @@ mod codicons;
 mod corner_lab;
 #[cfg(test)]
 mod retained_check;
+#[cfg(not(target_family = "wasm"))]
 mod command_palette;
+#[cfg(not(target_family = "wasm"))]
 mod commands;
 mod custom_tree;
 mod decorations;
+#[cfg(not(target_family = "wasm"))]
 mod contextkey;
+#[cfg(not(target_family = "wasm"))]
 mod debug;
+#[cfg(not(target_family = "wasm"))]
 mod default_settings;
+#[cfg(not(target_family = "wasm"))]
 mod diff_editor;
+#[cfg(not(target_family = "wasm"))]
 mod dialog;
+#[cfg(not(target_family = "wasm"))]
 mod file_dialog;
+#[cfg(not(target_family = "wasm"))]
 mod editor;
 mod editor_grid;
+#[cfg(not(target_family = "wasm"))]
 mod navigation;
+#[cfg(not(target_family = "wasm"))]
 mod editor_history;
+#[cfg(not(target_family = "wasm"))]
 mod explorer;
+#[cfg(not(target_family = "wasm"))]
 mod extension_enablement;
+#[cfg(not(target_family = "wasm"))]
 mod extension_host_start;
+#[cfg(not(target_family = "wasm"))]
 mod extension_point_messages;
+#[cfg(not(target_family = "wasm"))]
 mod extension_recommendations;
+#[cfg(not(target_family = "wasm"))]
 mod extensions_model;
+#[cfg(not(target_family = "wasm"))]
 mod file_actions;
+#[cfg(not(target_family = "wasm"))]
 mod file_icons;
+#[cfg(not(target_family = "wasm"))]
 mod product_icons;
 mod filters;
 mod history;
 mod fuzzy_scorer;
+#[cfg(not(target_family = "wasm"))]
 mod hierarchy_model;
+#[cfg(not(target_family = "wasm"))]
 mod host_sync;
 mod input_box;
+#[cfg(not(target_family = "wasm"))]
 mod keybinding_editing;
+#[cfg(not(target_family = "wasm"))]
 mod keybindings;
+#[cfg(not(target_family = "wasm"))]
 mod keybindings_editor;
+#[cfg(not(target_family = "wasm"))]
 mod keyboard_layout;
+#[cfg(not(target_family = "wasm"))]
 mod keyboard_mapper;
+#[cfg(not(target_family = "wasm"))]
 mod system_wide_keybindings;
 mod language_feature_debounce;
 mod language_features;
+#[cfg(not(target_family = "wasm"))]
 mod languages;
+#[cfg(not(target_family = "wasm"))]
 mod launch;
+#[cfg(not(target_family = "wasm"))]
 mod diagnostics;
 mod list_tree;
 mod link_computer;
+#[cfg(not(target_family = "wasm"))]
 mod local_history;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_commands;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_github;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_errors;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_message;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_output;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_progress;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_quick_open;
+#[cfg(not(target_family = "wasm"))]
 mod main_thread_status_bar;
 mod markdown;
 mod markers;
 mod markers_filter;
+#[cfg(not(target_family = "wasm"))]
 mod menus;
+#[cfg(not(target_family = "wasm"))]
 mod merge_editor;
+#[cfg(not(target_family = "wasm"))]
 mod multi_diff_editor;
+#[cfg(not(target_family = "wasm"))]
 mod nls;
 mod outline_model;
+#[cfg(not(target_family = "wasm"))]
 mod metered_connection;
+#[cfg(not(target_family = "wasm"))]
 mod notebook;
 mod notifications;
+#[cfg(not(target_family = "wasm"))]
 mod output;
 mod perf;
+#[cfg(not(target_family = "wasm"))]
 mod power;
 // The process explorer (milestone 19 handoff) is its first caller; until then only its tests build it.
+#[cfg(not(target_family = "wasm"))]
 mod ps;
+#[cfg(not(target_family = "wasm"))]
 mod product;
+#[cfg(not(target_family = "wasm"))]
 mod update;
+#[cfg(not(target_family = "wasm"))]
 mod profile_template;
+#[cfg(not(target_family = "wasm"))]
 mod timer;
+#[cfg(not(target_family = "wasm"))]
 mod walkthroughs;
+#[cfg(not(target_family = "wasm"))]
 mod policy;
+#[cfg(not(target_family = "wasm"))]
 mod quick_input;
+#[cfg(not(target_family = "wasm"))]
 mod recently_opened;
+#[cfg(not(target_family = "wasm"))]
 mod references_model;
+#[cfg(not(target_family = "wasm"))]
 mod search_editor;
 mod scm;
 mod scm_history;
+#[cfg(not(target_family = "wasm"))]
 mod search_model;
+#[cfg(not(target_family = "wasm"))]
 mod semantic_tokens;
+#[cfg(not(target_family = "wasm"))]
 mod default_document_colors;
+#[cfg(not(target_family = "wasm"))]
 mod ghost_text;
 mod language_detection;
+#[cfg(not(target_family = "wasm"))]
 mod encoding_guess;
+#[cfg(not(target_family = "wasm"))]
 mod settings_editor;
 #[cfg(unix)]
 mod shell_env;
+#[cfg(not(target_family = "wasm"))]
 mod settings_import;
+#[cfg(not(target_family = "wasm"))]
 mod smart_snippet_inserter;
+#[cfg(not(target_family = "wasm"))]
 mod snippets;
 mod split_view;
 mod symbol_kinds;
+#[cfg(not(target_family = "wasm"))]
 mod suggest;
+#[cfg(not(target_family = "wasm"))]
 mod symbol_icons;
+#[cfg(not(target_family = "wasm"))]
 mod syntax;
 mod tasks;
+#[cfg(not(target_family = "wasm"))]
 mod terminal;
 mod testing;
 mod testing_coverage;
 mod tf_idf;
+#[cfg(not(target_family = "wasm"))]
 mod theme;
 mod timeline;
+#[cfg(not(target_family = "wasm"))]
 mod trusted_domains;
+#[cfg(not(target_family = "wasm"))]
 mod undo_redo;
+#[cfg(not(target_family = "wasm"))]
 mod untitled;
 mod variables;
+#[cfg(not(target_family = "wasm"))]
 mod webview;
 use config::uri;
+#[cfg(not(target_family = "wasm"))]
 mod user_data_profile;
 #[cfg(target_os = "windows")]
 mod win32;
+#[cfg(not(target_family = "wasm"))]
 mod windows_state;
+#[cfg(not(target_family = "wasm"))]
 mod workbench;
+#[cfg(not(target_family = "wasm"))]
 mod workspace_trust;
 #[cfg(target_os = "linux")]
+#[cfg(not(target_family = "wasm"))]
 mod x11;
 
 use std::path::{Path, PathBuf};
@@ -150,21 +239,78 @@ use config::configuration::Overrides;
 use config::registry::Registry;
 use config::service::Settings;
 use config::workspace::Workspace;
+#[cfg(not(target_family = "wasm"))]
 use exthost::extension_development::{ExtensionDevelopment, ExtensionHostDebug};
+#[cfg(not(target_family = "wasm"))]
 use exthost::extension_management::{UserExtensions, add_user_extensions};
+#[cfg(not(target_family = "wasm"))]
 use exthost::main_thread_storage::MainThreadStorage;
+#[cfg(not(target_family = "wasm"))]
 use exthost::scan::{ScannedExtension, scan_builtin_extensions};
+#[cfg(not(target_family = "wasm"))]
 use exthost::session::SessionPaths;
+#[cfg(not(target_family = "wasm"))]
 use exthost::Runtime;
 use gpui::{App, Bounds, Keystroke, TitlebarOptions, Window, WindowBounds, WindowOptions, point, prelude::*, px, size};
 use gpui_platform::application;
 use serde_json::json;
 use anyhow::Context as _;
+#[cfg(not(target_family = "wasm"))]
 use extension_host_start::{HostLaunch, HostProcess, HostStart};
+#[cfg(not(target_family = "wasm"))]
 use languages::Languages;
+#[cfg(not(target_family = "wasm"))]
 use theme::load_theme;
+#[cfg(not(target_family = "wasm"))]
 use workbench::Workbench;
 
+// The browser's entry point. A page has no argv, no second instance, no updater and no window
+// manager, so none of the native startup below applies: `gpui_platform` already routes
+// `application()` to `gpui_web` when `target_family` is `wasm`, and what a page needs first is a
+// window that draws and a panic that reaches the console instead of a blank canvas
+// (`web/port-plan.md`, stage S3). The workbench is not wired in yet: its native-only halves are
+// cfg'd out, and re-enabling them is stages S4-S8, one module at a time.
+#[cfg(target_family = "wasm")]
+fn main() {
+    console_error_panic_hook::set_once();
+    gpui_web::init_logging();
+    let platform = std::rc::Rc::new(gpui_web::WebPlatform::new_with_backend(
+        false,
+        gpui_web::WebBackendPreference::Auto,
+    ));
+    gpui::Application::with_platform(platform).run_embedded(|cx: &mut gpui::App| {
+        let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1100.), gpui::px(720.)), cx);
+        let options = gpui::WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        cx.open_window(options, |_, cx| cx.new(|_| Boot))
+            .expect("the browser platform opens the first window");
+    });
+}
+
+/// The frame the wasm build draws until the workbench is pulled in: it is a placeholder, and its
+/// only job is to prove that `app` - not the feasibility page - boots, paints and reports panics.
+#[cfg(target_family = "wasm")]
+struct Boot;
+
+#[cfg(target_family = "wasm")]
+impl gpui::Render for Boot {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::*;
+        gpui::div()
+            .size_full()
+            .bg(gpui::rgb(0x1f1f1f))
+            .text_color(gpui::rgb(0xcccccc))
+            .child("rscode")
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 fn main() -> anyhow::Result<()> {
     perf::mark("code/didStartMain");
     // electron_main_win.cc: `base::RouteStdioToConsole` unless the CLI started the app with ELECTRON_NO_ATTACH_CONSOLE.
@@ -343,6 +489,7 @@ fn main() -> anyhow::Result<()> {
 
 /// What every window shares: the command line, the folders, the built-in extensions scanned at startup and the
 /// application storage.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) struct AppState {
     args: Vec<String>,
     runtime: Runtime,
@@ -353,11 +500,13 @@ pub(crate) struct AppState {
     shared_storage: Arc<Mutex<storage::Storage>>,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl gpui::Global for AppState {}
 
 /// A window to open: its folder or workspace and file; the first window also takes the command line's extension
 /// development, URL, capture and export flags.
 #[derive(Default)]
+#[cfg(not(target_family = "wasm"))]
 pub(crate) struct WindowRequest {
     pub workspace: Option<Workspace>,
     pub files: workbench::command_line::FilesToOpen,
@@ -390,6 +539,7 @@ pub(crate) struct CliProfile {
     pub launched_from_cli: bool,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl CliProfile {
     /// `args` with the program first, as `std::env::args`.
     pub fn from_args(args: &[String], launched_from_cli: bool) -> CliProfile {
@@ -405,6 +555,7 @@ impl CliProfile {
 }
 
 /// `open_window` from a window's command: a failure is logged, the other windows stay.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn open_window_or_log(request: WindowRequest, cx: &mut App) {
     if let Err(error) = open_window(request, cx) {
         eprintln!("[windows] opening a window: {error:#}");
@@ -413,6 +564,7 @@ pub(crate) fn open_window_or_log(request: WindowRequest, cx: &mut App) {
 
 /// windowsMainService.ts `openInBrowserWindow`: a window with its own settings, storage, trust, extension host and
 /// workbench, as each reference window has.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Result<gpui::WindowHandle<Workbench>> {
     let WindowRequest { workspace, files, development, host_debug, open_url, screenshot, screenshot_keys, screenshot_input, export_default_keybindings, backup_folder, ui, profile: cli_profile, no_recent_entry } = request;
     let app = cx.global::<AppState>();
@@ -706,6 +858,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
 }
 
 /// package.json `version`, with `-<quality>` on a build that is not stable (`insider`), as gulpfile.vscode.ts writes it.
+#[cfg(not(target_family = "wasm"))]
 static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| version_for_quality(product::quality()));
 
 fn version_for_quality(quality: Option<&str>) -> String {
@@ -755,6 +908,7 @@ fn save_screenshot(_window: &Window, _path: &std::path::Path) -> anyhow::Result<
 }
 
 /// The color theme setting for the host scheme (`getColorThemeSettingId`); a theme no extension contributes falls back to the default, as ThemeService does.
+#[cfg(not(target_family = "wasm"))]
 fn settings_theme(extensions: &[ScannedExtension], settings: &Settings, cx: &App) -> anyhow::Result<theme::Theme> {
     let key = workbench::themes::color_theme_setting_id(settings, workbench::themes::host_color_scheme(cx));
     let id = settings.get_value(Some(key), &Overrides::default());
@@ -766,6 +920,7 @@ fn settings_theme(extensions: &[ScannedExtension], settings: &Settings, cx: &App
 }
 
 /// workbenchThemeService.ts `initializeFileIconTheme`: `null` is the built-in "no icons" theme, an unknown id the default.
+#[cfg(not(target_family = "wasm"))]
 fn settings_file_icons(extensions: &[ScannedExtension], settings: &Settings) -> anyhow::Result<Option<file_icons::FileIconTheme>> {
     let id = settings.get_value(Some("workbench.iconTheme"), &Overrides::default());
     let id = match id {
@@ -813,6 +968,7 @@ fn icon_theme_follows_workbench_icon_theme() {
 
 /// windowsMainService.ts `getPathsToOpen` at startup: the last session's windows open for a start without paths, and
 /// next to the command line's paths or the documents Finder hands the app with `window.restoreWindows` `preserve`.
+#[cfg(not(target_family = "wasm"))]
 fn last_session_windows(user_data: &Path, cli_paths: bool, opens_documents: bool) -> Vec<windows_state::WindowState> {
     let user_settings = Settings::load(Registry::with_extensions(&[]), user_data.join("User"), None);
     let setting = user_settings.get_value(Some("window.restoreWindows"), &Overrides::default()).and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_else(|| "all".into());
@@ -831,6 +987,7 @@ fn last_session_windows(user_data: &Path, cli_paths: bool, opens_documents: bool
 
 /// windowsMainService.ts `doOpen` of a window of the last session: its workspace file, else its folder by URI
 /// (`resolveOpenable`), with its empty window backup folder and its state.
+#[cfg(not(target_family = "wasm"))]
 fn restored_request(window: windows_state::WindowState) -> WindowRequest {
     let workspace = window.workspace.map(Workspace::open).or_else(|| window.folder.map(Workspace::open_uri));
     WindowRequest { workspace, backup_folder: window.backup_path, ui: window.ui, ..WindowRequest::default() }
@@ -856,6 +1013,7 @@ fn a_finder_launch_restores_the_last_session_only_with_preserve() {
 }
 
 /// windowsMainService.ts `open` with `addRecentlyOpened`: the window's folder or workspace and its file.
+#[cfg(not(target_family = "wasm"))]
 fn add_recently_opened<'a>(shared: &mut storage::Storage, workspace: Option<&Workspace>, files: impl Iterator<Item = &'a Path>) {
     let mut opened = Vec::new();
     // workspacesHistoryMainService.ts: untitled workspaces are not remembered.
@@ -884,6 +1042,7 @@ fn a_folder_is_remembered_by_its_uri() {
 
 /// The APPLICATION_SHARED storage, `sharedStorage/state.vscdb` in `--shared-data-dir`, else in
 /// `~/.vscode-gpui-shared` as the reference keeps it in `~/<sharedDataFolderName>`.
+#[cfg(not(target_family = "wasm"))]
 fn open_shared_storage(shared_data: Option<PathBuf>) -> anyhow::Result<storage::Storage> {
     let shared_data = match shared_data {
         Some(dir) => dir,
@@ -939,6 +1098,7 @@ fn apply_shell_env(_force_disable: bool, _user_data: &Path) -> Option<String> {
 
 /// The built-in extensions: `VSCODE_GPUI_EXTENSIONS` (a checkout's set) or `<app root>/extensions`, then the dev
 /// system extensions and, run from a checkout, the port's own (port/extensions, which a package copies into `extensions`).
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn scan_system_extensions(app_root: &Path) -> anyhow::Result<Vec<ScannedExtension>> {
     let extensions_dir = std::env::var_os("VSCODE_GPUI_EXTENSIONS").map(PathBuf::from).unwrap_or_else(|| app_root.join("extensions"));
     let mut extensions = scan_builtin_extensions(&extensions_dir)?;

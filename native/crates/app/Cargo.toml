@@ -56,6 +56,14 @@ textmate = { path = "../textmate" }
 treesitter = { path = "../treesitter" }
 gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 
+# What replaces it in a browser: `gpui_web` is the platform `gpui_platform` dispatches to when
+# `target_family` is `wasm`, and the panic hook is what turns a Rust panic into a console error
+# instead of a blank canvas. `default-features = false` is the single-threaded browser platform,
+# matching the workspace's `gpui_platform` (`web/port-plan.md`, stage S3).
+[target.'cfg(target_family = "wasm")'.dependencies]
+console_error_panic_hook = "0.1"
+gpui_web = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 core-foundation = "0.10"

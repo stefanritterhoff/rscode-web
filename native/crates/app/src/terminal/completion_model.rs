@@ -9,6 +9,7 @@ use crate::filters::{FuzzyScore, FuzzyScoreOptions, fuzzy_score};
 use super::completion_item::{TerminalCompletionItem, TerminalCompletionItemKind};
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;
 
 /// `LineContext`.

@@ -10,6 +10,7 @@ use super::completion_item::{TerminalCompletion, TerminalCompletionItemKind};
 // The resolver reads POSIX paths only and `from_dto` turns a `\` separator away: port/ledger.md M24 row
 // app/src/terminal/completion_service.rs:104.
 #[cfg(all(test, not(windows)))]
+#[cfg(not(target_family = "wasm"))]
 mod tests;
 
 /// `ITerminalCompletionProvider` as registered; the caller asks the extension host for its completions.

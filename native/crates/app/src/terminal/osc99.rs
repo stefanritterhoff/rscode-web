@@ -353,4 +353,5 @@ fn response(metadata: &[&str], payload: &str) -> Effect {
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

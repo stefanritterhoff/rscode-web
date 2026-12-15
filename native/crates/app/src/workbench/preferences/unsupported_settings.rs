@@ -335,4 +335,5 @@ fn position_at(text: &str, offset: usize) -> (usize, usize) {
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

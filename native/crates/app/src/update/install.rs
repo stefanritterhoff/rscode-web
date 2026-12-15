@@ -246,4 +246,5 @@ fn run(command: &mut Command) -> anyhow::Result<String> {
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

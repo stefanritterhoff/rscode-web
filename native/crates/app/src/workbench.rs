@@ -58,6 +58,7 @@ mod testing_view;
 mod define_keybinding;
 mod exception_widget;
 mod floating_menu;
+#[cfg(not(target_family = "wasm"))]
 mod diagnostics;
 mod dialog_view;
 mod backup_tracker;
@@ -78,10 +79,12 @@ mod explorer_actions;
 pub(crate) mod extension_bisect;
 pub(crate) mod extension_management;
 pub(crate) mod extension_host_restart;
+#[cfg(not(target_family = "wasm"))]
 mod user_data_profile;
 mod profiles_editor_view;
 mod icon_label;
 mod icon_select_box;
+#[cfg(not(target_family = "wasm"))]
 mod settings_import;
 pub use profiles_editor_view::NEW_WINDOW_PROFILE_SETTING;
 mod explorer_find;
@@ -102,12 +105,14 @@ mod find_widget;
 mod folding_providers;
 mod auto_save;
 pub(crate) mod host;
+#[cfg(not(target_family = "wasm"))]
 mod power;
 pub(crate) mod command_line;
 #[cfg(unix)]
 mod shell_command;
 mod relauncher;
 pub(crate) mod title_bar_style;
+#[cfg(not(target_family = "wasm"))]
 mod update;
 mod update_title_bar;
 pub(crate) mod customize_layout;
@@ -243,6 +248,7 @@ mod debug_console_find;
 mod rename;
 mod links;
 mod selection_ranges;
+#[cfg(not(target_family = "wasm"))]
 mod semantic_tokens;
 mod linked_editing;
 mod language_status;

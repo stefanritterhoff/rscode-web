@@ -247,4 +247,5 @@ pub fn workspace_symbol_entries(symbols: &[WorkspaceSymbol], query: &PreparedQue
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

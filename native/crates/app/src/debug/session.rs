@@ -8,6 +8,7 @@ use futures::channel::oneshot;
 use serde_json::{Value, json};
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;
 
 /// debug.ts `State`, as the `debugState` context key spells it.

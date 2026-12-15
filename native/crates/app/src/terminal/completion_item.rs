@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::filters::FuzzyScore;
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;
 
 /// `TerminalCompletionItemKind`, numbered as the extension host sends it.

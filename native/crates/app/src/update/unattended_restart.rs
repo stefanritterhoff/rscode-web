@@ -218,4 +218,5 @@ impl Scheduler {
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

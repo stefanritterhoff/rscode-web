@@ -111,4 +111,5 @@ pub(super) fn command_row_count(command: &FinishedCommand, start_line: i64) -> i
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;

@@ -252,4 +252,5 @@ fn kind_label(kind: u64) -> &'static str {
 }
 
 #[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
 mod tests;
