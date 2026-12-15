@@ -27,9 +27,7 @@ pub mod auto_closing;
 pub mod auto_indent;
 mod bracket_matching;
 mod caret_operations;
-#[cfg(not(target_family = "wasm"))]
 pub mod clipboard;
-#[cfg(not(target_family = "wasm"))]
 pub mod commands;
 pub mod cursor_undo;
 pub mod decoration_types;

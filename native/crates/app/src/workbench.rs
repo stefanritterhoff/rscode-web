@@ -2474,6 +2474,12 @@ fn is_tahoe_or_newer() -> bool {
     false
 }
 
+/// A page is not macOS, and the radius this decides is the macOS window's own corner.
+#[cfg(target_family = "wasm")]
+fn is_tahoe_or_newer() -> bool {
+    false
+}
+
 /// gpui draws svgs from paths: the letterpress (port/AppIcon.icon's cursor in one fill, its eyes cut out, cropped to the logo) is
 /// written once to the temporary folder.
 fn letterpress_path() -> String {

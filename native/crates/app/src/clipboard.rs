@@ -125,6 +125,34 @@ mod pasteboard {
 /// Chromium's Linux clipboard (X11 and Ozone): each format is its own MIME type beside the text, here through GPUI's
 /// selection owner. The find text is macOS-only upstream too: clipboardService.ts reads and writes it only
 /// `if (isMacintosh)`.
+/// A page's clipboard is `navigator.clipboard`, which carries text and HTML and no arbitrary format:
+/// `Platform::write_clipboard_format` has no browser implementation, so the file list and the HTML
+/// beside copied text cannot be written. Text copy and paste still work - they go through GPUI's own
+/// clipboard, which `gpui_web` does implement through the browser's Clipboard API - so what is lost
+/// is the extras: dragging files out of a copied selection, and rich-text paste into another app.
+#[cfg(all(not(test), target_family = "wasm"))]
+mod pasteboard {
+    use gpui::App;
+
+    pub fn write_data(_format: &str, _data: &[u8], _cx: &App) {}
+
+    pub fn add_data(_format: &str, _data: &[u8], _cx: &App) {}
+
+    pub fn read_data(_format: &str, _cx: &App) -> Option<Vec<u8>> {
+        None
+    }
+
+    pub fn has(_format: &str, _cx: &App) -> bool {
+        false
+    }
+
+    pub fn read_find_text() -> String {
+        String::new()
+    }
+
+    pub fn write_find_text(_text: &str) {}
+}
+
 #[cfg(all(not(test), target_os = "linux"))]
 mod pasteboard {
     use gpui::App;

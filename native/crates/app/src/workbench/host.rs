@@ -476,6 +476,16 @@ fn set_always_on_top(window: &Window, on_top: bool) {
     crate::dialog::ns_window(window).setLevel(if on_top { NSFloatingWindowLevel } else { NSNormalWindowLevel });
 }
 
+/// A page cannot float its own window above the others, so nothing is ever on top and the action
+/// that would turn it off stays hidden.
+#[cfg(target_family = "wasm")]
+pub(super) fn is_always_on_top(_window: &Window) -> bool {
+    false
+}
+
+#[cfg(target_family = "wasm")]
+fn set_always_on_top(_window: &Window, _on_top: bool) {}
+
 #[cfg(target_os = "windows")]
 pub(super) use crate::win32::is_always_on_top;
 #[cfg(target_os = "windows")]
