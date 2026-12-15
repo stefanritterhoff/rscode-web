@@ -38,8 +38,8 @@
             #error[hidden] {
                 display: none;
             }
-            /* The only control the workbench does not draw: a folder has to come from a click's gesture, and
-               the workbench's own "Open Folder" is a native dialog a page has no access to. */
+            /* The page's own way in, for a visitor whose window has no folder yet: a picker needs a click's gesture,
+               and the File menu's "Open Folder" is this same dialog (`fs.openDialog`) from the menu's own click. */
             #open-folder {
                 position: fixed;
                 top: 8px;
@@ -323,8 +323,152 @@
                     });
                     return 1;
                 },
+
+                // Whether the browser has the File System Access API at all: `WebFileSystemAccess.supported(window)`,
+                // a `typeof` on the directory picker. `0` is what makes the workbench say so instead of offering a
+                // dialog that cannot show (`showUnsupportedBrowserWarning` of upstream's `fileDialogService.ts`).
+                dialogs() {
+                    return typeof window.showDirectoryPicker === "function" ? 1 : 0;
+                },
+
+                // `showOpenDialog` of that same service: `files` decides which picker (`showOpenFilePicker` beside
+                // `showDirectoryPicker`), and what it answers is handed to the module - `rscode_open_dialog` - because
+                // the pick is asynchronous and Rust waits on the dialog, not on this call. Answers whether a picker
+                // started. `folders` needs no branch of its own: a dialog that cannot select files is the folder one.
+                openDialog(files, folders, multiple) {
+                    if (typeof window.showDirectoryPicker !== "function") {
+                        return 0;
+                    }
+                    pickRoots(Boolean(files), Boolean(multiple));
+                    return 1;
+                },
+
+                // A write into a root a dialog registered, named because it is no longer the only root: `write`,
+                // `mkdir` and `remove` above belong to the folder the page opened at boot.
+                writeIn(root, path, text) {
+                    const entry = picked.get(root);
+                    if (!entry) {
+                        return 0;
+                    }
+                    queue(`${root}:${path}`, () => writeInto(entry, path, text));
+                    return 1;
+                },
+                mkdirIn(root, path) {
+                    const entry = picked.get(root);
+                    if (!entry || entry.file) {
+                        return 0;
+                    }
+                    queue(`${root}:folder:${path}`, () => dirAt(entry, path, true));
+                    return 1;
+                },
+                removeIn(root, path) {
+                    const entry = picked.get(root);
+                    if (!entry || entry.file) {
+                        return 0;
+                    }
+                    queue(`${root}:remove:${path}`, async () => {
+                        const names = path.split("/").filter(Boolean);
+                        const name = names.pop();
+                        const parent = await dirAt(entry, names.join("/"), false);
+                        await parent.removeEntry(name, { recursive: true });
+                    });
+                    return 1;
+                },
             };
             globalThis.rscode = { ...(globalThis.rscode ?? {}), fs };
+
+            // The module's own exports, kept from the import below: one of them is how a page answers a pick
+            // (`rscode_open_dialog`), because the picker is asynchronous and the dialog on the other side is not.
+            let glue = null;
+
+            // The roots a dialog picked, by the path the module knows them by: a folder handle and its entries, or a
+            // file handle. They live beside `open` (the folder the page opened at boot) because a picked root is
+            // served where it lands - the module registers it - instead of surviving as a reload.
+            const picked = new Map();
+
+            // A picked folder, walked as `open`'s folder is, in the shape `register` takes.
+            async function folderRoot(handle) {
+                const root = { root: `/${handle.name}`, source: "folder", entries: [] };
+                await walk(handle, "", root.entries);
+                return root;
+            }
+
+            // A picked file: a root of its own whose one entry sits at "", so the root *is* the file and the module
+            // stats, reads and writes the single path it names.
+            async function fileRoot(handle) {
+                return { root: `/${handle.name}`, source: "file", entries: [await fileEntry("", handle)] };
+            }
+
+            // The answer to a picker: the roots it registered, or "" for a cancelled pick. The one call a page has
+            // back into the module, and the only place a handle and the dialog meet.
+            function answer(roots) {
+                const export_ = glue?.rscode_open_dialog;
+                if (typeof export_ !== "function") {
+                    // A module built before the dialog seam has no such export: say so rather than leave the
+                    // workbench waiting on a dialog that will never be answered.
+                    console.error("rscode: this module has no `rscode_open_dialog` export");
+                    return;
+                }
+                export_(roots.length > 0 ? JSON.stringify({ roots }) : "");
+            }
+
+            // `showOpenFilePicker` or `showDirectoryPicker`, from the gesture that asked for it, and the roots it
+            // answers are registered here before the module hears of them.
+            async function pickRoots(files, multiple) {
+                try {
+                    if (files) {
+                        const handles = await window.showOpenFilePicker({ multiple });
+                        const roots = [];
+                        for (const handle of handles) {
+                            const root = await fileRoot(handle);
+                            picked.set(root.root, { handle, file: true });
+                            roots.push(root);
+                        }
+                        answer(roots);
+                    } else {
+                        const handle = await window.showDirectoryPicker({ id: "rscode-web", mode: "readwrite" });
+                        const root = await folderRoot(handle);
+                        picked.set(root.root, { handle, file: false });
+                        // Remembered for the next boot, as a folder picked before the menu could was: the workbench
+                        // opens this one now, and the page that comes after a reload opens it again.
+                        await remember(handle);
+                        const button = document.getElementById("open-folder");
+                        if (button) {
+                            button.hidden = true;
+                        }
+                        answer([root]);
+                    }
+                } catch (thrown) {
+                    // `showOpenFilePicker` and `showDirectoryPicker` throw when the user cancels.
+                    if (thrown?.name !== "AbortError") {
+                        console.error("rscode: the picker failed", thrown);
+                    }
+                    answer([]);
+                }
+            }
+
+            // The folder handle a relative path names under a picked root, "" being the root itself.
+            async function dirAt(entry, path, create) {
+                let dir = entry.handle;
+                for (const name of path.split("/").filter(Boolean)) {
+                    dir = await dir.getDirectoryHandle(name, { create });
+                }
+                return dir;
+            }
+
+            // One write through the handle a root keeps: a file root is its own handle, a folder root walks down to
+            // the file. The promise stays here, as every write's does.
+            async function writeInto(entry, path, text) {
+                let handle = entry.handle;
+                if (!entry.file) {
+                    const names = path.split("/").filter(Boolean);
+                    const name = names.pop();
+                    handle = await (await dirAt(entry, names.join("/"), true)).getFileHandle(name, { create: true });
+                }
+                const writable = await handle.createWritable();
+                await writable.write(text);
+                await writable.close();
+            }
 
             // What the page opens without a gesture. `showDirectoryPicker()` needs one, so it cannot be the
             // boot path: a picked folder is opened again from IndexedDB while its permission lasts, and
@@ -344,9 +488,9 @@
                 return null;
             }
 
-            // The button, which is the gesture `showDirectoryPicker()` wants. The choice is remembered and the
-            // page reloads, because Rust reads the tree once: a live re-read would need the workbench to hand
-            // its file service a new provider, which is the app's next step and not the page's.
+            // The button: the same dialog the File menu opens (`fs.openDialog`), because a click is the gesture the
+            // picker wants and there is no reason for two implementations of one pick. The folder it returns is
+            // registered with the module where it lands, so nothing reloads.
             function offerPicker() {
                 const button = document.getElementById("open-folder");
                 if (typeof window.showDirectoryPicker !== "function") {
@@ -354,15 +498,9 @@
                 }
                 const showing = open.source === "folder" || open.entries.length > 0;
                 button.hidden = showing;
-                button.onclick = async () => {
-                    try {
-                        const handle = await window.showDirectoryPicker({ id: "rscode-web", mode: "readwrite" });
-                        await remember(handle);
-                        location.reload();
-                    } catch (thrown) {
-                        if (thrown?.name !== "AbortError") {
-                            console.error("rscode: opening a folder failed", thrown);
-                        }
+                button.onclick = () => {
+                    if (!fs.openDialog(false, true, false)) {
+                        console.error("rscode: this browser has no folder picker");
                     }
                 };
             }
@@ -382,7 +520,11 @@
             marks.folder = performance.now();
 
             try {
-                const { default: init } = await import("./rscode.js");
+                const module = await import("./rscode.js");
+                // Kept before `init()`: a picker answers through one of the module's exports, and the page has to
+                // hold the namespace to reach it.
+                glue = module;
+                const init = module.default;
                 marks.glue = performance.now();
                 // `init()` is where the module is fetched, compiled and instantiated - wasm-bindgen's glue
                 // fetches `rscode_bg.wasm` itself - so the mark after it is the end of the transfer, not the
