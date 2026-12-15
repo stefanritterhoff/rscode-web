@@ -33,6 +33,14 @@ http
     }
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Content-Type", types[path.extname(file)] ?? "application/octet-stream");
-    fs.createReadStream(file).pipe(response);
+    // A build replaces this directory under the server's feet (`build-app.sh` empties it before writing), so a request
+    // can land on the gap. That is a 404 for that request and a server that is still up for the next one: a crash here
+    // reads as "the page does not load" from a probe, which is the wrong diagnosis and costs an hour.
+    const stream = fs.createReadStream(file);
+    stream.on("error", () => {
+      response.statusCode = 404;
+      response.end(`not found: ${url}\n`);
+    });
+    stream.pipe(response);
   })
   .listen(port, "127.0.0.1", () => console.log(`serving ${root} on port ${port}`));
