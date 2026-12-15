@@ -744,15 +744,7 @@ impl TerminalInstance {
     }
 }
 
-/// terminalStrings.ts `formatMessageForTerminal` with `excludeLeadingNewLine`: the inverted ` * ` mark, the message.
-pub fn format_message_for_terminal(message: &str) -> String {
-    format!("\x1b[0m\x1b[7m * \x1b[0m {message} \x1b[0m\n\r")
-}
-
-/// terminalStrings.ts `formatMessageForTerminal` with `loudFormatting`: a new line, the mark, the message on blue.
-pub fn format_loud_message_for_terminal(message: &str) -> String {
-    format!("\r\n\x1b[0m\x1b[7m * \x1b[0;104m {message} \x1b[0m\n\r")
-}
+pub use crate::terminal_text::{format_loud_message_for_terminal, format_message_for_terminal};
 
 /// terminalTaskSystem.ts `initialText` of a shell or process task: `taskShellIntegrationStartSequence`, the echoed
 /// message, `getTaskShellIntegrationOutputSequence` (E with `command_line`, `<serialized>;<nonce>`, then C), and

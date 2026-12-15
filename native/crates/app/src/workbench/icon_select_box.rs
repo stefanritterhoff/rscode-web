@@ -268,6 +268,7 @@ impl Workbench {
     pub(super) fn hide_icon_select_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = self.icon_select.picker.take() else { return };
         match picker.target {
+            #[cfg(not(target_family = "wasm"))]
             IconTarget::Terminal(_) => {
                 if let Some(id) = self.quick_inputs.find_id(|owner| matches!(owner, crate::main_thread_quick_open::Owner::Terminal(super::terminal_view::TerminalInput::Icon))) {
                     self.dispose_quick_input(id, window, cx);

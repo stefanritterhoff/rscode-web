@@ -234,6 +234,9 @@ impl Workbench {
         ];
         context.extend(editor_keys.map(|(key, value)| (key.to_string(), value)));
         let args = vec![document_uri(&editors[index]), json!({ "groupId": 0, "editorIndex": index })];
+        #[cfg(target_family = "wasm")]
+        let terminal: Option<u32> = None;
+        #[cfg(not(target_family = "wasm"))]
         let terminal = super::terminal_editor::terminal_editor_id(&editors[index]);
         window.focus(&self.editor_focus, cx);
         let mut actions = crate::menus::menu_actions(&self.menus, MenuId::EditorTitleContext, &context);

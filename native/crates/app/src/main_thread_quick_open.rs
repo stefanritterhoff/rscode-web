@@ -37,6 +37,7 @@ pub enum Owner {
     /// A picker of output channels, with what accepting each item does.
     Output(Vec<crate::workbench::output_actions::OutputPick>),
     /// The terminal profile picker or rename input.
+    #[cfg(not(target_family = "wasm"))]
     Terminal(crate::workbench::terminal_view::TerminalInput),
     /// The `workbench.action.reopenWithEditor` picker.
     OpenWith(crate::workbench::custom_editors::OpenWithPicker),

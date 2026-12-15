@@ -861,7 +861,7 @@ impl Workbench {
             }
         };
         if output.is_empty() && result.completed_at.is_some() {
-            return Some(format!("\r\n{}", crate::terminal::format_message_for_terminal(notice)));
+            return Some(format!("\r\n{}", crate::terminal_text::format_message_for_terminal(notice)));
         }
         Some(output)
     }

@@ -118,6 +118,7 @@ mod main_thread_quick_open;
 mod main_thread_status_bar;
 mod markdown;
 mod mime;
+mod terminal_text;
 mod markers;
 mod markers_filter;
 #[cfg(not(target_family = "wasm"))]

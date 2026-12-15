@@ -33,6 +33,7 @@ impl Workbench {
         // The GPUI test scheduler panics when a watcher thread sends on or drops its sender, as the Linux ones do without D-Bus.
         if !cfg!(test) {
             crate::power::watch(power_events);
+            #[cfg(not(target_family = "wasm"))]
             crate::metered_connection::watch(path_updates);
             crate::power::watch_accessibility_display(display_changes);
         }

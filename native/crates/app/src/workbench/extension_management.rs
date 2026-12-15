@@ -120,8 +120,8 @@ impl Workbench {
                 // A VSIX without a readable manifest fails in its own install job, with its error.
                 let Ok(manifest) = exthost::extension_management::vsix_manifest(vsix) else { continue };
                 let id = exthost::extension_management::gallery_extension_id(&manifest);
-                let dependencies = crate::cli_process::string_list(&manifest["extensionDependencies"]);
-                let pack = crate::cli_process::string_list(&manifest["extensionPack"]);
+                let dependencies: Vec<String> = manifest["extensionDependencies"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect();
+                let pack: Vec<String> = manifest["extensionPack"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect();
                 let others = match stores.dependencies_and_packs(None, &id, &dependencies, &pack, &installed, false) {
                     Ok(others) => others,
                     Err(error) => {

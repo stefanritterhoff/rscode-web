@@ -10,7 +10,6 @@ use serde_json::Value;
 use super::Workbench;
 use super::quick_open::{self, FilePickState};
 use super::editor_quick_access;
-use super::terminal_quick_access;
 use crate::command_palette::{self, CommandsHistory, MenuItem, PaletteEntry};
 use crate::commands::Outcome;
 use crate::editor::Position;
@@ -92,7 +91,7 @@ const PROVIDER_HELP: [(&str, &str, Option<&str>); 13] = [
     (workspace_symbols::PREFIX, "Go to Symbol in Workspace", Some("workbench.action.showAllSymbols")),
     (views::PREFIX, "Open View", Some("workbench.action.openView")),
     (start_debug::PREFIX, "Start Debugging", Some("workbench.action.debug.selectandstart")),
-    (terminal_quick_access::TERMINAL_PREFIX, "Show All Opened Terminals", Some("workbench.action.quickOpenTerm")),
+    (super::view_ids::TERMINAL_PREFIX, "Show All Opened Terminals", Some("workbench.action.quickOpenTerm")),
     (editor_quick_access::ACTIVE_GROUP_PREFIX, "Show Editors in Active Group by Most Recently Used", Some("workbench.action.showEditorsInActiveGroup")),
     (editor_quick_access::ALL_PREFIX, "Show All Opened Editors By Appearance", Some("workbench.action.showAllEditors")),
     (editor_quick_access::MRU_PREFIX, "Show All Opened Editors By Most Recently Used", Some("workbench.action.showAllEditorsByMostRecentlyUsed")),
@@ -123,7 +122,7 @@ impl Provider {
             _ if value.starts_with(goto_line::GO_TO_LINE_PREFIX) => Provider::GotoLine,
             _ if value.starts_with(COMMANDS_PREFIX) => Provider::Commands,
             _ if value.starts_with(HELP_PREFIX) => Provider::Help,
-            _ if value.starts_with(terminal_quick_access::TERMINAL_PREFIX) => Provider::Terminal,
+            _ if value.starts_with(super::view_ids::TERMINAL_PREFIX) => Provider::Terminal,
             _ if value.starts_with(editor_quick_access::ACTIVE_GROUP_PREFIX) => Provider::Editors(editor_quick_access::ACTIVE_GROUP_PREFIX),
             _ if value.starts_with(editor_quick_access::MRU_PREFIX) => Provider::Editors(editor_quick_access::MRU_PREFIX),
             _ if value.starts_with(editor_quick_access::ALL_PREFIX) => Provider::Editors(editor_quick_access::ALL_PREFIX),
@@ -142,7 +141,7 @@ impl Provider {
             Provider::GotoLine => goto_line::GO_TO_LINE_PREFIX,
             Provider::GotoOffset => goto_line::GO_TO_OFFSET_PREFIX,
             Provider::Help => HELP_PREFIX,
-            Provider::Terminal => terminal_quick_access::TERMINAL_PREFIX,
+            Provider::Terminal => super::view_ids::TERMINAL_PREFIX,
             Provider::Editors(prefix) => prefix,
             Provider::Symbols => goto_symbol::PREFIX,
             Provider::WorkspaceSymbols => workspace_symbols::PREFIX,
@@ -157,7 +156,7 @@ impl Provider {
             Provider::Files => Some(quick_open::PLACEHOLDER.into()),
             Provider::GotoLine | Provider::GotoOffset => Some(goto_line::PLACEHOLDER.into()),
             Provider::Help => Some("Type '?' to get help on the actions you can take from here.".into()),
-            Provider::Terminal => Some(terminal_quick_access::PLACEHOLDER.into()),
+            Provider::Terminal => Some(super::view_ids::TERMINAL_PLACEHOLDER.into()),
             Provider::Editors(_) => Some(editor_quick_access::PLACEHOLDER.into()),
             Provider::Symbols => Some(goto_symbol::PLACEHOLDER.into()),
             Provider::WorkspaceSymbols => Some(workspace_symbols::PLACEHOLDER.into()),
@@ -170,7 +169,7 @@ impl Provider {
 impl Workbench {
     pub(super) fn register_quick_access_commands(&mut self) {
         self.commands.register("workbench.action.quickOpenTerm", |workbench, _, window, cx| {
-            workbench.show_quick_access(terminal_quick_access::TERMINAL_PREFIX, false, false, window, cx);
+            workbench.show_quick_access(super::view_ids::TERMINAL_PREFIX, false, false, window, cx);
             Outcome::done()
         });
         self.commands.register("workbench.action.showCommands", |workbench, _, window, cx| {

@@ -1126,7 +1126,7 @@ fn filter_room(title: f32, tabs: f32, overflow: bool, other_actions: f32) -> f32
 pub(super) fn default_view_container(part: Part) -> Option<&'static str> {
     match part {
         Part::SideBar => Some(super::view_locations::EXPLORER_CONTAINER),
-        Part::Panel => Some(super::terminal_view::TERMINAL_VIEW_ID),
+        Part::Panel => Some(super::view_ids::TERMINAL_VIEW_ID),
         _ => None,
     }
 }

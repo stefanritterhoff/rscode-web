@@ -318,6 +318,7 @@ impl Workbench {
             return Err(SaveError::ModifiedSince);
         }
         files::unc::check_unc_access(path).map_err(|error| SaveError::Other(files::unc::provider_message(&error)))?;
+        #[cfg(not(target_family = "wasm"))]
         if options.unlock {
             // diskFileSystemProvider.ts `open` with `unlock`: the owner's write bit, errors logged only.
             if let Err(error) = unlock(path) {
@@ -741,6 +742,10 @@ impl Workbench {
         };
         watcher.on_error(self.watch_errors.clone());
         let folders = self.workspace().map(|workspace| workspace.folders.as_slice()).unwrap_or_default();
+        // The extension host's own watches are a process's; a page watches nothing for it.
+        #[cfg(target_family = "wasm")]
+        let watched: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
+        #[cfg(not(target_family = "wasm"))]
         let watched = crate::extension_host_start::workspace_watches(folders, &self.settings.lock().unwrap());
         for (folder, excludes) in watched {
             self.text_files.next_watch += 1;

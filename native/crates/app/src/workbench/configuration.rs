@@ -82,6 +82,7 @@ impl Workbench {
     /// the ones that changed.
     pub fn watch_policies(&self, cx: &mut Context<Self>) {
         let (sender, mut receiver) = futures::channel::mpsc::unbounded();
+        #[cfg(not(target_family = "wasm"))]
         crate::policy::watch_policy_changes(crate::policy::WATCHED_PATH, move || {
             let _ = sender.unbounded_send(());
         });
@@ -197,7 +198,11 @@ impl Workbench {
 
     /// `restoreFileIconTheme`.
     pub(super) fn restore_file_icon_theme(&mut self) {
-        match crate::settings_file_icons(&self.extensions, &self.settings.lock().unwrap()) {
+        #[cfg(target_family = "wasm")]
+        let loaded = Ok(None);
+        #[cfg(not(target_family = "wasm"))]
+        let loaded = crate::settings_file_icons(&self.extensions, &self.settings.lock().unwrap());
+        match loaded {
             Ok(file_icons) => self.file_icons = file_icons,
             Err(error) => eprintln!("loading the file icon theme: {error:#}"),
         }
@@ -242,6 +247,7 @@ impl Workbench {
             self.host.send_color_theme(self.theme.kind);
             self.host.send_syntax_highlighting_theme_changed();
         }
+        #[cfg(not(target_family = "wasm"))]
         if affects(change, crate::languages::PREFER_TREE_SITTER) {
             self.refresh_tokenizations(cx);
         }
@@ -372,6 +378,9 @@ impl Workbench {
         for editor in self.editors.all_editors() {
             let mut model = editor.model.borrow_mut();
             let document = &mut model.document;
+            #[cfg(target_family = "wasm")]
+            let tree_sitter = false;
+            #[cfg(not(target_family = "wasm"))]
             let tree_sitter = !document.too_large_for_tokenization && crate::languages::tree_sitter_grammar(&document.language_id, &settings).is_some();
             if tree_sitter != document.tokens.is_tree_sitter() {
                 document.tokens = self.languages.tokenization(&document.language_id, &settings, document.too_large_for_tokenization, &document.lines);

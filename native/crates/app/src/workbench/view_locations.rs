@@ -21,6 +21,7 @@ mod tests;
 
 /// viewDescriptorService.ts `VIEWS_CUSTOMIZATIONS`, in profile storage.
 pub(super) const VIEWS_CUSTOMIZATIONS_KEY: &str = "views.customizations";
+use super::view_ids::TERMINAL_VIEW_ID;
 pub(super) const EXPLORER_CONTAINER: &str = "workbench.view.explorer";
 pub(super) const SCM_CONTAINER: &str = "workbench.view.scm";
 /// search.ts `VIEWLET_ID` and `VIEW_ID`.
@@ -515,7 +516,7 @@ impl Workbench {
         } else if self.output_focused(window) {
             Some(super::output_view::OUTPUT_VIEW_ID)
         } else if self.terminal_view.focus.is_focused(window) {
-            Some(super::terminal_view::TERMINAL_VIEW_ID)
+            Some(TERMINAL_VIEW_ID)
         } else if self.debug_console.focus.is_focused(window) || self.debug_console.input_focus.is_focused(window) {
             Some(super::debug_console::DEBUG_PANEL_ID)
         } else {
@@ -714,7 +715,7 @@ fn panel_view_icon(container: &str) -> &'static str {
     match container {
         super::problems_view::MARKERS_CONTAINER_ID => "warning",
         super::output_view::OUTPUT_VIEW_ID => "output",
-        super::terminal_view::TERMINAL_VIEW_ID => "terminal",
+        TERMINAL_VIEW_ID => "terminal",
         super::debug_console::DEBUG_PANEL_ID => "debug-console",
         super::comments_view::COMMENTS_VIEW_ID => "comment-discussion",
         super::testing_view::TEST_RESULTS_VIEW_ID => "checklist",

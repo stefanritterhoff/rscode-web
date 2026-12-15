@@ -435,7 +435,7 @@ impl Workbench {
         // `getAllPackedExtensions`: the pack members, theirs, and so on.
         while index < ids.len() {
             let packed = local.iter().find(|extension| extension.identifier().id.eq_ignore_ascii_case(&ids[index])).and_then(|extension| extension.local.as_ref());
-            for member in packed.map(|scanned| crate::cli_process::string_list(&scanned.description["extensionPack"])).unwrap_or_default() {
+            for member in packed.map(|scanned| scanned.description["extensionPack"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect::<Vec<String>>()).unwrap_or_default() {
                 if !ids.iter().any(|id| id.eq_ignore_ascii_case(&member)) {
                     ids.push(member);
                 }

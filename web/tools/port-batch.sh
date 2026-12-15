@@ -43,7 +43,7 @@ python3 - <<'PY'
 import pathlib, re
 open_mods = """
 nls syntax extension_point_messages menus main_thread_quick_open file_icons product_icons
-clipboard host_sync recently_opened policy workspace_trust power
+clipboard host_sync recently_opened policy workspace_trust power webview profile_template
 command_palette editor languages main_thread_status_bar workbench backups brackets commands
 default_settings diff_editor dialog file_dialog navigation explorer hierarchy_model debug notebook update scm
 main_thread_commands main_thread_github main_thread_errors main_thread_message main_thread_output

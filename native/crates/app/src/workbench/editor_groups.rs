@@ -1281,6 +1281,7 @@ impl Workbench {
         }
         let Some(target) = self.drop_target_group(group) else { return };
         self.activate_group(target);
+        #[cfg(not(target_family = "wasm"))]
         self.move_terminal_to_editor(dragged.id, super::terminal_editor::EditorTarget::SameGroup, window, cx);
     }
 

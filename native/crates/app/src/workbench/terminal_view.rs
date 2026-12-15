@@ -42,8 +42,7 @@ pub(super) const EXIT_REASON_PROCESS: u8 = 2;
 pub(super) const EXIT_REASON_USER: u8 = 3;
 pub(super) const EXIT_REASON_EXTENSION: u8 = 4;
 
-/// terminal.ts `TERMINAL_VIEW_ID`.
-pub const TERMINAL_VIEW_ID: &str = "terminal";
+use super::view_ids::TERMINAL_VIEW_ID;
 
 /// terminalInstance.ts `_setupTitlePolling`: node-pty's process title is read every 200 ms on macOS.
 const TITLE_POLL_INTERVAL: Duration = Duration::from_millis(200);

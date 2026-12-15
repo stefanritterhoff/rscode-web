@@ -798,6 +798,9 @@ impl Workbench {
     /// A hover link clicked or opened with Enter: the hover hides, then the opener opens the link. Links the markdown
     /// string does not trust never get here: parsing drops them to text.
     pub(super) fn open_hover_link(&mut self, href: &str, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_family = "wasm")]
+        let terminal_link = false;
+        #[cfg(not(target_family = "wasm"))]
         let terminal_link = self.hovers.shown.as_ref().is_some_and(|shown| matches!(&shown.target.id, ElementId::NamedInteger(name, _) if name == super::terminal_links::TERMINAL_LINK_HOVER));
         self.dismiss_hover(cx);
         // terminalLinkManager.ts `_showHover`'s `linkHandler`: a terminal link's hover activates that link, not the href.

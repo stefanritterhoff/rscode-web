@@ -20,6 +20,7 @@ mod content_hover_view;
 mod code_editors;
 mod editor_groups;
 pub(crate) mod editor_ids;
+mod view_ids;
 pub(crate) mod auxiliary_windows;
 mod history_actions;
 mod configuration_resolver;
@@ -84,6 +85,7 @@ mod user_data_profile;
 mod profiles_editor_view;
 mod icon_label;
 mod icon_select_box;
+#[cfg(not(target_family = "wasm"))]
 mod settings_import;
 pub use profiles_editor_view::NEW_WINDOW_PROFILE_SETTING;
 mod explorer_find;
@@ -117,6 +119,7 @@ mod quick_pick_pin;
 pub(crate) mod perf_view;
 mod proxy_auth;
 mod user_activity;
+#[cfg(not(target_family = "wasm"))]
 mod process_explorer;
 mod views_welcome;
 mod welcome_page;
@@ -1208,6 +1211,7 @@ impl Workbench {
         workbench.register_new_file_commands();
         workbench.register_welcome_page_commands();
         workbench.register_playground_commands();
+        #[cfg(not(target_family = "wasm"))]
         workbench.register_process_explorer_commands();
         workbench.register_auxiliary_window_commands();
         workbench.register_debug_commands();

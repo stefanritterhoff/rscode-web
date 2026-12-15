@@ -75,7 +75,7 @@ fn view_open_command(view: &str) -> Option<&'static str> {
         super::problems_view::MARKERS_VIEW_ID => Some("workbench.actions.view.problems"),
         super::output_view::OUTPUT_VIEW_ID => Some("workbench.action.output.toggleOutput"),
         super::debug_commands::REPL_VIEW_ID => Some("workbench.debug.action.toggleRepl"),
-        super::terminal_view::TERMINAL_VIEW_ID => Some("workbench.action.terminal.toggleTerminal"),
+        super::view_ids::TERMINAL_VIEW_ID => Some("workbench.action.terminal.toggleTerminal"),
         _ => None,
     }
 }
@@ -721,7 +721,7 @@ impl Workbench {
         if was_pinned && self.active_bar_composite(part) == Some(id) {
             let default = match part {
                 Part::SideBar => Some(VIEW_CONTAINERS[0].3),
-                Part::Panel => Some(super::terminal_view::TERMINAL_VIEW_ID),
+                Part::Panel => Some(super::view_ids::TERMINAL_VIEW_ID),
                 _ => None,
             };
             let pinned = |container: &&str| *container != id && !unpinned.iter().any(|other| other == container);
