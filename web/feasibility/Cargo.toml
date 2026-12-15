@@ -12,7 +12,7 @@ path = "src/main.rs"
 console_error_panic_hook = "0.1"
 # The port's own diff engine (native/crates/diff): a port of editor/common/diff's
 # DefaultLinesDiffComputer, used by the diff view rather than a second differ.
-diff = { path = "../../../native/crates/diff" }
+diff = { path = "../../native/crates/diff" }
 gpui = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd" }
 gpui_web = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf952678e4d205da1ec189b6d134e975bcd", default-features = false }
 # The port's own search engine (native/crates/search): upstream's search/ - the QueryBuilder the
@@ -20,7 +20,7 @@ gpui_web = { git = "https://github.com/longbridge/gpui-fast", rev = "f0a91cf9526
 # type of a hit (`text_search`). Its ripgrep runner needs a process, so the page scans the files it
 # already holds and matches with `regex`, the engine ripgrep itself wraps.
 regex = "1"
-search = { path = "../../../native/crates/search" }
+search = { path = "../../native/crates/search" }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 wasm-bindgen = "0.2"
 web-time = "1"

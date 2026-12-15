@@ -66,10 +66,10 @@ fn main() {
         cx.text_system()
             .add_fonts(vec![
                 Cow::Borrowed(include_bytes!(
-                    "../../../../native/vendor/gpui-fast/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                    "../../../native/vendor/gpui-fast/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
                 )),
                 Cow::Borrowed(include_bytes!(
-                    "../../../../native/vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf"
+                    "../../../native/vendor/gpui-fast/assets/fonts/lilex/Lilex-Regular.ttf"
                 )),
                 // VS Code's own icon font, copied out of VSCODE_SRC by build.rs: the pane
                 // icons and the strip's overflow button draw with it.
