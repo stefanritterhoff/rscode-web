@@ -1,12 +1,11 @@
-// web/tools/test-terminal.mjs - the panel's tests: everything in `web/app/terminal.js` that can be answered without a
-// browser, and `mount` itself against a fake element.
+// web/tools/test-terminal.mjs - the line editor's tests: the bytes a keystroke comes back as, and what the editor
+// writes into the grid because of it.
 //
 //   node web/tools/test-terminal.mjs
 //
-// The fake answers what the panel actually uses - createElement, appendChild, insertBefore, removeChild,
-// className, hidden, value, disabled, focus, setSelectionRange, addEventListener - and dispatches an event up the
-// parent chain the way a browser bubbles a keydown, so the panel's single listener on its own box is tested through
-// the entry it wraps. No jsdom: this repository has none, and the panel is written so it needs none.
+// There is no DOM in `web/app/terminal.js` any more (`web/terminal.md`): the editor is a line, a caret, a history
+// ring and a completion, and everything it used to draw is bytes it hands to `write`. So the fake here is a shell
+// and a recorder, not an element - which is also why this file needs no jsdom, and this repository has none.
 //
 // Prints the pass count; exits 1 if any check failed.
 // Node says once that `web/app/terminal.js` has no `package.json` beside it declaring `"type": "module"`. The page
@@ -23,225 +22,102 @@ process.on("warning", (warning) => {
 });
 
 import {
+    CLEAR,
+    DEFAULT_USER,
     HISTORY_LINES,
     History,
-    LineWriter,
-    SCROLLBACK_LINES,
-    Scrollback,
+    PROMPT_END,
+    PROMPT_START,
+    columns,
     commonPrefix,
     completion,
-    keyDecision,
-    mount,
+    createLineEditor,
     promptPath,
     promptText,
+    tokens,
 } from "../app/terminal.js";
 
-/* ---------------------------------------------------------------- the fake element */
+/* ---------------------------------------------------------------- the fakes the editor is handed */
 
-class FakeNode {
-    constructor(document, tag) {
-        this.ownerDocument = document;
-        this.tagName = String(tag).toUpperCase();
-        this.children = [];
-        this.parentNode = null;
-        this.className = "";
-        this.textContent = "";
-        this.hidden = false;
-        this.disabled = false;
-        this.value = "";
-        this.attributes = new Map();
-        this.listeners = new Map();
-        this.focusCount = 0;
-        this.selectionStart = 0;
-        this.selectionEnd = 0;
-    }
+const ENCODER = new TextEncoder();
 
-    appendChild(child) {
-        this.children.push(child);
-        child.parentNode = this;
-        return child;
-    }
+// The prompt the default fake shell is shown behind: `user@rscode:/$ ` in green.
+const PROMPT = `${PROMPT_START}${promptText()}` + `${PROMPT_END}`;
 
-    insertBefore(child, reference) {
-        const at = reference ? this.children.indexOf(reference) : -1;
-        if (at < 0) {
-            this.children.push(child);
-        } else {
-            this.children.splice(at, 0, child);
-        }
-        child.parentNode = this;
-        return child;
-    }
-
-    removeChild(child) {
-        const at = this.children.indexOf(child);
-        if (at >= 0) {
-            this.children.splice(at, 1);
-        }
-        child.parentNode = null;
-        return child;
-    }
-
-    get firstChild() {
-        return this.children[0] ?? null;
-    }
-
-    setAttribute(name, value) {
-        this.attributes.set(name, String(value));
-    }
-
-    getAttribute(name) {
-        return this.attributes.has(name) ? this.attributes.get(name) : null;
-    }
-
-    addEventListener(type, listener) {
-        if (!this.listeners.has(type)) {
-            this.listeners.set(type, []);
-        }
-        this.listeners.get(type).push(listener);
-    }
-
-    removeEventListener(type, listener) {
-        const list = this.listeners.get(type) ?? [];
-        const at = list.indexOf(listener);
-        if (at >= 0) {
-            list.splice(at, 1);
-        }
-    }
-
-    focus() {
-        this.focusCount += 1;
-        this.ownerDocument.activeElement = this;
-    }
-
-    setSelectionRange(start, end) {
-        this.selectionStart = start;
-        this.selectionEnd = end;
-    }
-}
-
-class FakeDocument {
-    constructor() {
-        this.activeElement = null;
-    }
-
-    createElement(tag) {
-        return new FakeNode(this, tag);
-    }
-}
-
-function fire(node, type, init = {}) {
-    const event = {
-        type,
-        bubbles: true,
-        stopped: false,
-        defaultPrevented: false,
-        target: node,
-        currentTarget: null,
-        key: "",
-        ctrlKey: false,
-        altKey: false,
-        metaKey: false,
-        shiftKey: false,
-        isComposing: false,
-        ...init,
-        preventDefault() {
-            this.defaultPrevented = true;
+// What reaches the grid, in order, as one string: the editor writes strings (`Uint8Array` is allowed by the contract
+// and nothing here needs it, because `keys.rs` hands Rust the bytes and Rust hands the page a `Uint8Array` whose text
+// is what a terminal shows).
+function recorder() {
+    const chunks = [];
+    return {
+        chunks,
+        write(value) {
+            chunks.push(String(value));
         },
-        stopPropagation() {
-            this.stopped = true;
+        text() {
+            return chunks.join("");
+        },
+        bytes() {
+            return ENCODER.encode(chunks.join(""));
+        },
+        clear() {
+            chunks.length = 0;
         },
     };
-    for (let at = node; at; at = at.parentNode) {
-        event.currentTarget = at;
-        for (const listener of [...(at.listeners.get(type) ?? [])]) {
-            listener(event);
-        }
-        if (event.stopped || event.bubbles === false) {
-            break;
-        }
-    }
-    return event;
 }
 
-/* ---------------------------------------------------------------- reading the panel */
-
-function all(node, name, found = []) {
-    if (String(node.className ?? "").split(/\s+/).includes(name)) {
-        found.push(node);
-    }
-    for (const child of node.children ?? []) {
-        all(child, name, found);
-    }
-    return found;
-}
-
-function one(node, name) {
-    const found = all(node, name);
-    if (found.length !== 1) {
-        throw new Error(`expected one .${name}, found ${found.length}`);
-    }
-    return found[0];
-}
-
-function textOf(node) {
-    return node.children.length === 0 ? node.textContent : node.children.map(textOf).join("");
-}
-
-function rows(element) {
-    const scroll = one(element, "term-scrollback");
-    const entry = one(element, "term-entry-line");
-    return scroll.children.filter((child) => child !== entry);
-}
-
-function lines(element) {
-    return rows(element).map(textOf);
-}
-
-function kinds(element) {
-    return rows(element).map((row) =>
-        String(row.className)
-            .split(/\s+/)
-            .filter((name) => name !== "term-line")
-            .map((name) => name.replace(/^term-/, ""))
-            .join(" "),
-    );
-}
-
-/* ---------------------------------------------------------------- the fakes the panel is handed */
-
-function fakeShell({ cwd = "/", run = null, complete = null } = {}) {
+// A shell as `web/app/shell.js` answers one, with the three things this file reads and the two it calls. `run` and
+// `complete` are injected; `histories` records what the editor asked the shell to do, in order.
+function fakeShell(options = {}) {
     const shell = {
-        cwd,
-        env: { USER: "user" },
-        history: [],
+        cwd: options.cwd ?? "/",
+        env: options.env ?? { USER: "user" },
+        history: Array.isArray(options.history) ? options.history.slice() : [],
+        exited: false,
+        exitCode: 0,
         calls: [],
+        completions: [],
         run(line, io) {
             shell.calls.push({ line, io });
-            return run ? run.call(shell, line, io) : Promise.resolve({ code: 0 });
+            return options.run ? options.run.call(shell, line, io) : Promise.resolve({ code: 0 });
         },
         complete(line, cursor) {
-            return complete ? complete.call(shell, line, cursor) : { from: 0, options: [] };
+            shell.completions.push({ line, cursor });
+            return options.complete ? options.complete.call(shell, line, cursor) : { from: 0, options: [] };
         },
     };
     return shell;
 }
 
-function platform(options = {}) {
-    const doc = new FakeDocument();
-    const textarea = doc.createElement("textarea");
-    // What the page leaves focused: the workbench's hidden textarea, where the canvas binds its keystrokes.
-    doc.activeElement = textarea;
-    const element = doc.createElement("div");
-    // The page takes `hidden` off the box, mounts, and then calls toggle().
-    element.hidden = false;
-    const shell = Object.hasOwn(options, "shell") ? options.shell : fakeShell();
-    const engine = Object.hasOwn(options, "engine") ? options.engine : {};
-    const terminal = mount({ element, engine, shell, tree: options.tree ?? null });
-    return { doc, element, textarea, shell, terminal, input: () => one(element, "term-entry") };
+function build(options = {}) {
+    const out = recorder();
+    const shell = Object.hasOwn(options, "shell") ? options.shell : fakeShell(options.shellOptions);
+    const codes = [];
+    const editor = createLineEditor({
+        engine: Object.hasOwn(options, "engine") ? options.engine : {},
+        shell,
+        tree: options.tree ?? null,
+        write: out.write,
+        done: (code) => codes.push(code),
+    });
+    return { editor, shell, out, codes };
+}
+
+// One keystroke, as `crates/terminal/src/keys.rs` encodes it: a `Uint8Array`, printable text or a sequence.
+function press(editor, keys) {
+    editor.key(typeof keys === "string" ? ENCODER.encode(keys) : keys);
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+// A command that has not finished yet: what a running command is, with its streams still open.
+function deferred() {
+    let settle;
+    const promise = new Promise((resolve) => {
+        settle = resolve;
+    });
+    return { promise, settle };
+}
 
 /* ---------------------------------------------------------------- the runner */
 
@@ -271,10 +147,9 @@ function ok(value, what) {
     }
 }
 
-// A DOM node cannot be JSON.stringify'd - its ownerDocument points back at it - so identity is its own check.
-function same(actual, expected, what) {
-    if (actual !== expected) {
-        throw new Error(`${what}: expected the same node, got a different one`);
+function endsWith(actual, expected, what) {
+    if (!actual.endsWith(expected)) {
+        throw new Error(`${what}: expected it to end with ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
     }
 }
 
@@ -304,54 +179,7 @@ await check("promptText is user@rscode:path$ with a trailing space", () => {
     equal(promptText({ cwd: "/src/deep" }), "user@rscode:/src/deep$ ", "the cwd");
     equal(promptText({ cwd: "/", user: "root" }), "root@rscode:/$ ", "the user");
     equal(promptText({ cwd: "/", root: "/opfs" }), "user@rscode:/$ ", "a named root");
-});
-
-/* ---------------------------------------------------------------- the scrollback */
-
-await check("a Scrollback keeps its lines in order and answers at/last", () => {
-    const buffer = new Scrollback({ cap: 8 });
-    equal(buffer.push("a"), 0, "nothing evicted");
-    buffer.push({ stream: "err", text: "b" });
-    buffer.push({ stream: "cmd", prompt: "user@rscode:/$ ", text: "ls" });
-    equal(buffer.size, 3, "size");
-    equal(buffer.at(0).text, "a", "oldest");
-    equal(buffer.at(1).stream, "err", "a stream");
-    equal(buffer.last().prompt, "user@rscode:/$ ", "a command keeps its prompt");
-    equal(buffer.at(3), null, "past the end");
-    equal(buffer.at(-1), null, "before the start");
-});
-
-await check("a string is output, and an odd line is normalised", () => {
-    const buffer = new Scrollback();
-    buffer.push("plain");
-    equal(buffer.last(), { stream: "out", text: "plain" }, "a string");
-    buffer.push({ text: 42 });
-    equal(buffer.last(), { stream: "out", text: "42" }, "no stream, a number");
-});
-
-await check("the cap evicts the oldest line and says how many it dropped", () => {
-    const buffer = new Scrollback({ cap: 2 });
-    equal(buffer.push("a"), 0, "under the cap");
-    equal(buffer.push("b"), 0, "at the cap");
-    equal(buffer.push("c"), 1, "past it");
-    equal(buffer.size, 2, "size stays at the cap");
-    equal(buffer.toArray().map((line) => line.text), ["b", "c"], "the oldest went");
-    equal(buffer.cap, 2, "cap");
-});
-
-await check("the default cap is the panel's", () => {
-    equal(new Scrollback().cap, SCROLLBACK_LINES, "default cap");
-    equal(new Scrollback({ cap: 0 }).cap, SCROLLBACK_LINES, "a cap of zero is refused");
-});
-
-await check("clear empties the buffer and keeps its cap", () => {
-    const buffer = new Scrollback({ cap: 4 });
-    buffer.push("a");
-    buffer.push("b");
-    buffer.clear();
-    equal(buffer.size, 0, "size");
-    equal(buffer.last(), null, "nothing left");
-    equal(buffer.cap, 4, "cap");
+    equal(DEFAULT_USER, "user", "the fallback user");
 });
 
 /* ---------------------------------------------------------------- the history */
@@ -398,6 +226,7 @@ await check("History keeps its limit, oldest first out", () => {
     history.record("three");
     equal(history.entries, ["two", "three"], "trimmed");
     equal(new History().size, 0, "and it starts empty");
+    ok(HISTORY_LINES >= 1, "the editor's own limit is a real limit");
 });
 
 await check("History seeds from the shell's own history and copies it", () => {
@@ -421,117 +250,6 @@ await check("History.reset goes back to the draft", () => {
     history.reset();
     equal(history.previous("draft"), "one", "the newest again");
     equal(history.next(), "draft", "and the draft");
-    equal(HISTORY_LINES >= 1, true, "the panel's own limit is a real limit");
-});
-
-/* ---------------------------------------------------------------- chunks to lines */
-
-await check("LineWriter hands back every complete line in a chunk", () => {
-    const writer = new LineWriter();
-    equal(
-        writer.write("out", "one\ntwo\n"),
-        [
-            { stream: "out", text: "one" },
-            { stream: "out", text: "two" },
-        ],
-        "two lines",
-    );
-    equal(writer.partial, "", "nothing pending");
-});
-
-await check("LineWriter keeps a half line until the rest of it arrives", () => {
-    const writer = new LineWriter();
-    equal(writer.write("out", "half"), [], "nothing yet");
-    equal(writer.partial, "half", "the half line");
-    equal(writer.write("out", " line\nmore"), [{ stream: "out", text: "half line" }], "the line");
-    equal(writer.partial, "more", "and the next half");
-});
-
-await check("LineWriter flushes a last line with no newline, and drops one on reset", () => {
-    const writer = new LineWriter();
-    writer.write("err", "no newline");
-    equal(writer.flush(), [{ stream: "err", text: "no newline" }], "flushed");
-    equal(writer.flush(), [], "nothing twice");
-    writer.write("out", "cancelled");
-    writer.reset();
-    equal(writer.flush(), [], "reset dropped it");
-});
-
-await check("LineWriter flushes the other stream first, so an error is never drawn as output", () => {
-    const writer = new LineWriter();
-    writer.write("out", "half a line");
-    equal(
-        writer.write("err", "boom\n"),
-        [
-            { stream: "out", text: "half a line" },
-            { stream: "err", text: "boom" },
-        ],
-        "the switch",
-    );
-});
-
-await check("LineWriter normalises CRLF and drops a lone CR", () => {
-    const writer = new LineWriter();
-    equal(writer.write("out", "a\r\nb\r\n"), [
-        { stream: "out", text: "a" },
-        { stream: "out", text: "b" },
-    ], "CRLF");
-    equal(writer.write("out", "progress\r"), [], "a CR is not a line");
-    equal(writer.partial, "progress", "the text is kept");
-});
-
-await check("LineWriter keeps a blank line", () => {
-    const writer = new LineWriter();
-    writer.write("out", "a\n\nb");
-    equal(writer.write("out", "c\n"), [{ stream: "out", text: "bc" }], "the rest");
-    const blank = new LineWriter();
-    equal(blank.write("out", "a\n\n"), [
-        { stream: "out", text: "a" },
-        { stream: "out", text: "" },
-    ], "a blank line is a line");
-});
-
-/* ---------------------------------------------------------------- what a key means */
-
-const plain = { key: "", ctrl: false, alt: false, meta: false, shift: false, line: "", busy: false };
-
-await check("Enter runs, and Enter while running is swallowed rather than queued", () => {
-    equal(keyDecision({ ...plain, key: "Enter" }), { kind: "run" }, "idle");
-    equal(keyDecision({ ...plain, key: "Enter", busy: true }), { kind: "busy" }, "busy");
-    equal(keyDecision({ ...plain, key: "Enter", shift: true }), { kind: "ignore" }, "shift+enter is the browser's");
-});
-
-await check("Escape closes, Ctrl+L clears, Ctrl+C cancels", () => {
-    equal(keyDecision({ ...plain, key: "Escape" }), { kind: "close" }, "escape");
-    equal(keyDecision({ ...plain, key: "Escape", busy: true }), { kind: "close" }, "escape while running");
-    equal(keyDecision({ ...plain, key: "l", ctrl: true }), { kind: "clear" }, "ctrl+l");
-    equal(keyDecision({ ...plain, key: "c", ctrl: true }), { kind: "cancel" }, "ctrl+c");
-    equal(keyDecision({ ...plain, key: "c", ctrl: true, busy: true }), { kind: "cancel" }, "ctrl+c while running");
-});
-
-await check("a copy is not a cancel: Ctrl+Shift+C and Cmd+C are left to the browser", () => {
-    equal(keyDecision({ ...plain, key: "c", ctrl: true, shift: true }), { kind: "ignore" }, "ctrl+shift+c");
-    equal(keyDecision({ ...plain, key: "c", meta: true }), { kind: "ignore" }, "cmd+c");
-});
-
-await check("Ctrl+D closes only an empty line", () => {
-    equal(keyDecision({ ...plain, key: "d", ctrl: true }), { kind: "close" }, "empty");
-    equal(keyDecision({ ...plain, key: "d", ctrl: true, line: "ls" }), { kind: "ignore" }, "not empty");
-});
-
-await check("Up and Down walk the history, Tab completes", () => {
-    equal(keyDecision({ ...plain, key: "ArrowUp" }), { kind: "history", direction: "previous" }, "up");
-    equal(keyDecision({ ...plain, key: "ArrowDown" }), { kind: "history", direction: "next" }, "down");
-    equal(keyDecision({ ...plain, key: "Tab" }), { kind: "complete" }, "tab");
-    equal(keyDecision({ ...plain, key: "Tab", shift: true }), { kind: "ignore" }, "shift+tab is the browser's");
-});
-
-await check("everything else is the browser's", () => {
-    equal(keyDecision({ ...plain, key: "a" }), { kind: "ignore" }, "a letter");
-    equal(keyDecision({ ...plain, key: "ArrowLeft" }), { kind: "ignore" }, "left");
-    equal(keyDecision({ ...plain, key: "Home" }), { kind: "ignore" }, "home");
-    equal(keyDecision({ ...plain, key: "a", ctrl: true }), { kind: "ignore" }, "ctrl+a");
-    equal(keyDecision(), { kind: "ignore" }, "nothing at all");
 });
 
 /* ---------------------------------------------------------------- what a Tab does */
@@ -558,431 +276,509 @@ await check("no options, duplicate options, and a from past the caret", () => {
 });
 
 await check("commonPrefix is the longest prefix every option shares", () => {
-    equal(commonPrefix(["/a/b", "/a/c"]), "/a/", "two");
-    equal(commonPrefix(["one"]), "one", "one");
-    equal(commonPrefix(["cat", "dog"]), "", "none");
-    equal(commonPrefix([]), "", "empty");
+    equal(commonPrefix(["cat", "car"]), "ca", "two");
+    equal(commonPrefix(["src", "src/lib.rs"]), "src", "a directory and its contents");
+    equal(commonPrefix([]), "", "none");
+    equal(commonPrefix(["only"]), "only", "one");
+    equal(commonPrefix(["a", "b"]), "", "nothing shared");
 });
 
-/* ---------------------------------------------------------------- mounting */
+/* ---------------------------------------------------------------- bytes to keystrokes */
 
-await check("mount starts closed and leaves the page's hidden attribute alone", () => {
-    const { element, terminal } = platform();
-    equal(terminal.isOpen(), false, "isOpen at mount");
-    equal(element.hidden, false, "the page's hidden is untouched");
+await check("printable bytes are text, in one token per run", () => {
+    equal(tokens(ENCODER.encode("ls -la")), [{ kind: "text", text: "ls -la" }], "a line");
+    equal(tokens(ENCODER.encode("a\x7fb")), [{ kind: "text", text: "a" }, { kind: "backspace" }, { kind: "text", text: "b" }], "split by a control");
+    equal(tokens(ENCODER.encode("é日")), [{ kind: "text", text: "é日" }], "UTF-8 of several bytes per character");
+    equal(tokens(""), [], "nothing");
+    equal(tokens(), [], "nothing at all");
 });
 
-await check("mount builds the strip, the close button and one scrollback ending in the prompt", () => {
-    const { element } = platform();
-    equal(one(element, "term-title").children.length, 2, "the strip");
-    equal(one(element, "term-label").textContent, "Terminal", "the label");
-    equal(one(element, "term-close").getAttribute("aria-label"), "Close Panel", "the close button's label");
-    equal(one(element, "term-close").textContent, "\u00d7", "the close button's glyph");
-    equal(one(element, "term-running").hidden, true, "no marker while nothing runs");
-    const scroll = one(element, "term-scrollback");
-    equal(scroll.getAttribute("role"), "log", "the output's role");
-    const entry = one(element, "term-entry-line");
-    same(scroll.children[scroll.children.length - 1], entry, "the prompt line is the last line");
-    equal(entry.children[0].textContent, "user@rscode:/$ ", "the prompt");
-    same(entry.children[1], one(element, "term-entry"), "the input is inside the prompt line");
-    equal(rows(element).length, 0, "an empty scrollback");
+await check("ESC[A to ESC[D are the arrows", () => {
+    equal(tokens("\x1b[A"), [{ kind: "up" }], "up");
+    equal(tokens("\x1b[B"), [{ kind: "down" }], "down");
+    equal(tokens("\x1b[C"), [{ kind: "right" }], "right");
+    equal(tokens("\x1b[D"), [{ kind: "left" }], "left");
 });
 
-await check("open shows the panel and focuses the entry, and close gives the focus back", () => {
-    const { doc, element, textarea, terminal, input } = platform();
-    terminal.open();
-    equal(element.hidden, false, "shown");
-    equal(terminal.isOpen(), true, "isOpen");
-    same(doc.activeElement, input(), "the entry has the focus");
-    terminal.close();
-    equal(element.hidden, true, "hidden");
-    equal(terminal.isOpen(), false, "isOpen after close");
-    equal(textarea.focusCount, 1, "the textarea got the focus back");
-    same(doc.activeElement, textarea, "and it is the active element");
+await check("ESC[H and ESC[1~ are home, ESC[F and ESC[4~ are end, ESC[3~ deletes forward", () => {
+    equal(tokens("\x1b[H"), [{ kind: "home" }], "ESC[H");
+    equal(tokens("\x1b[1~"), [{ kind: "home" }], "ESC[1~");
+    equal(tokens("\x1b[F"), [{ kind: "end" }], "ESC[F");
+    equal(tokens("\x1b[4~"), [{ kind: "end" }], "ESC[4~");
+    equal(tokens("\x1b[3~"), [{ kind: "delete" }], "ESC[3~");
 });
 
-await check("open twice does not overwrite the element close() restores", () => {
-    const { doc, element, textarea, terminal } = platform();
-    const other = doc.createElement("div");
-    terminal.open();
-    doc.activeElement = other;
-    terminal.open();
-    terminal.close();
-    equal(textarea.focusCount, 1, "the first element, once");
-    equal(other.focusCount, 0, "the second was never recorded");
+await check("the application-mode arrows mean the same as the normal ones", () => {
+    equal(tokens("\x1bOA"), [{ kind: "up" }], "up");
+    equal(tokens("\x1bOB"), [{ kind: "down" }], "down");
+    equal(tokens("\x1bOC"), [{ kind: "right" }], "right");
+    equal(tokens("\x1bOD"), [{ kind: "left" }], "left");
 });
 
-await check("close twice is safe, and toggle is open then close", () => {
-    const { element, terminal } = platform();
-    terminal.close();
-    equal(element.hidden, false, "a close with nothing open changes nothing");
-    terminal.toggle();
-    equal(element.hidden, false, "toggle opened");
-    terminal.toggle();
-    equal(element.hidden, true, "toggle closed");
+await check("the control bytes are the chords a terminal owns", () => {
+    const kinds = (byte) => tokens(Uint8Array.of(byte));
+    equal(kinds(0x03), [{ kind: "interrupt" }], "Ctrl+C");
+    equal(kinds(0x04), [{ kind: "eof" }], "Ctrl+D");
+    equal(kinds(0x09), [{ kind: "tab" }], "Tab");
+    equal(kinds(0x0a), [{ kind: "enter" }], "LF is Enter");
+    equal(kinds(0x0c), [{ kind: "clear" }], "Ctrl+L");
+    equal(kinds(0x0d), [{ kind: "enter" }], "CR is Enter");
+    equal(kinds(0x08), [{ kind: "backspace" }], "Ctrl+H is Backspace");
+    equal(kinds(0x15), [{ kind: "kill" }], "Ctrl+U");
+    equal(kinds(0x7f), [{ kind: "backspace" }], "DEL is Backspace");
 });
 
-await check("the close button closes the panel", () => {
-    const { element, terminal } = platform();
-    terminal.open();
-    fire(one(element, "term-close"), "click");
-    equal(terminal.isOpen(), false, "closed");
-    equal(element.hidden, true, "hidden");
+await check("a byte this editor does not act on is not a token", () => {
+    equal(tokens(Uint8Array.of(0x01)), [], "Ctrl+A");
+    equal(tokens(Uint8Array.of(0x05)), [], "Ctrl+E");
+    equal(tokens(Uint8Array.of(0x1a)), [], "Ctrl+Z");
 });
 
-await check("a missing engine and shell answers one line and leaves the panel usable", async () => {
-    const { element, terminal, input } = platform({ engine: null, shell: null });
-    const said = lines(element);
-    equal(said.length, 1, "one line");
-    ok(said[0].includes("no engine or shell"), `the line names both: ${said[0]}`);
-    equal(kinds(element), ["err"], "in the error colour");
-    fire(input(), "keydown", { key: "Enter" });
+await check("an unrecognised sequence is dropped whole, never typed into the line", () => {
+    equal(tokens("\x1b[99z"), [], "an unknown CSI");
+    equal(tokens("\x1b[1;5A"), [], "a modified arrow");
+    equal(tokens("\x1b[200~"), [], "the bracketed paste opening");
+    equal(tokens("\x1b[201~"), [], "and its close");
+    equal(tokens("\x1bOZ"), [], "an unknown application sequence");
+    equal(tokens("\x1b[99zab"), [{ kind: "text", text: "ab" }], "and what follows it still arrives");
+    equal(tokens("\x1b"), [], "a bare Escape");
+    equal(tokens("\x1b[3"), [], "a truncated CSI");
+});
+
+/* ---------------------------------------------------------------- the columns of a line */
+
+await check("columns counts a wide character as the two cells the grid draws it in", () => {
+    equal(columns(""), 0, "nothing");
+    equal(columns("abc"), 3, "ascii");
+    equal(columns("日本語"), 6, "CJK");
+    equal(columns("a日b"), 4, "mixed");
+});
+
+/* ---------------------------------------------------------------- the editor */
+
+await check("start writes the first prompt in green, once", () => {
+    const { editor, out } = build();
+    editor.start();
+    equal(out.text(), PROMPT, "the prompt");
+    equal(PROMPT, "\x1b[32muser@rscode:/$ \x1b[0m", "green, then reset");
+    editor.start();
+    equal(out.text(), PROMPT, "a second start writes nothing");
+});
+
+await check("a typed line echoes as it is typed", () => {
+    const { editor, out } = build();
+    editor.start();
+    out.clear();
+    press(editor, "ls");
+    equal(out.text(), "ls", "the echo");
+    press(editor, " -la");
+    equal(out.text(), "ls -la", "and the rest of it");
+});
+
+await check("Enter runs the line through the shell and puts the prompt back", async () => {
+    const shell = fakeShell({
+        run(line, io) {
+            io.onStdout("/home/user\n");
+            return Promise.resolve({ code: 0 });
+        },
+    });
+    const { editor, out, codes } = build({ shell });
+    editor.start();
+    press(editor, "pwd");
+    out.clear();
+    press(editor, "\r");
+    equal(shell.calls.length, 1, "one command");
+    equal(shell.calls[0].line, "pwd", "what was typed");
     await tick();
-    equal(terminal.busy(), false, "never busy");
-    equal(lines(element).length, 3, "the echo and the same line again");
-    terminal.open();
-    equal(terminal.isOpen(), true, "still openable");
+    equal(out.text(), `\r\n/home/user\r\n${PROMPT}`, "the echo's newline, the output, the next prompt");
+    equal(codes, [0], "the code the workbench reads");
 });
 
-await check("a shell with no engine answers one line and runs nothing", async () => {
-    const shell = fakeShell();
-    const { element, input } = platform({ engine: null, shell });
-    ok(lines(element)[0].includes("no engine"), `the line: ${lines(element)[0]}`);
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    equal(shell.calls.length, 0, "no run");
-});
-
-await check("Enter echoes the command, runs it once, and draws what it wrote", async () => {
+await check("a command's output arrives as bytes, LF turned into CRLF by the editor", async () => {
     const shell = fakeShell({
         run(line, io) {
             io.onStdout("one\ntwo\n");
-            io.onStderr("bad\n");
-            return Promise.resolve({ code: 0 });
+            io.onStderr("sh: nope: not found\n");
+            return Promise.resolve({ code: 127 });
         },
     });
-    const { element, terminal, input } = platform({ shell });
-    terminal.open();
-    input().value = "ls -l";
-    fire(input(), "keydown", { key: "Enter" });
+    const { editor, out, codes } = build({ shell });
+    editor.start();
+    press(editor, "nope");
+    out.clear();
+    press(editor, "\r");
     await tick();
-    equal(shell.calls.length, 1, "one run");
-    equal(shell.calls[0].line, "ls -l", "the line that ran");
-    equal(lines(element), ["user@rscode:/$ ls -l", "one", "two", "bad"], "the scrollback");
-    equal(kinds(element), ["cmd", "out", "out", "err"], "the colours");
-    equal(input().value, "", "the entry is cleared");
-    equal(terminal.busy(), false, "settled");
+    equal(out.text(), `\r\none\r\ntwo\r\nsh: nope: not found\r\n${PROMPT}`, "both streams, every line at column 0");
+    equal(codes, [127], "the failing code");
 });
 
-await check("an empty Enter still echoes the prompt and runs the empty line", async () => {
-    const shell = fakeShell();
-    const { element, input } = platform({ shell });
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    equal(shell.calls.length, 1, "one run");
-    equal(shell.calls[0].line, "", "the empty line");
-    equal(lines(element), ["user@rscode:/$ "], "the echo");
-});
-
-await check("output is drawn a line at a time as it is produced, and a half line waits", async () => {
-    let settle = null;
-    let io = null;
-    const shell = fakeShell({
-        run(line, stdio) {
-            io = stdio;
-            return new Promise((resolve) => {
-                settle = resolve;
-            });
-        },
-    });
-    const { element, terminal, input } = platform({ shell });
-    terminal.open();
-    input().value = "find";
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    io.onStdout("a\nb");
-    equal(lines(element), ["user@rscode:/$ find", "a"], "the complete line only");
-    settle({ code: 0 });
-    await tick();
-    equal(lines(element), ["user@rscode:/$ find", "a", "b"], "the half line is flushed at the end");
-    equal(terminal.busy(), false, "settled");
-});
-
-await check("while a command runs the entry is disabled, the marker shows, and a second Enter queues nothing", async () => {
-    let settle = null;
-    const shell = fakeShell({
-        run() {
-            return new Promise((resolve) => {
-                settle = resolve;
-            });
-        },
-    });
-    const { element, terminal, input } = platform({ shell });
-    terminal.open();
-    input().value = "du";
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    equal(terminal.busy(), true, "busy");
-    equal(input().disabled, true, "the entry is disabled");
-    equal(one(element, "term-running").hidden, false, "the marker shows");
-    fire(input(), "keydown", { key: "Enter" });
-    equal(shell.calls.length, 1, "the second Enter queued nothing");
-    equal(input().disabled, true, "and did not start a second command");
-    settle({ code: 0 });
-    await tick();
-    equal(input().disabled, false, "the entry comes back");
-    equal(one(element, "term-running").hidden, true, "the marker goes");
-    equal(terminal.busy(), false, "not busy");
-});
-
-await check("Ctrl+C during a run drops the rest of its output and marks the line", async () => {
-    let settle = null;
-    let io = null;
-    const shell = fakeShell({
-        run(line, stdio) {
-            io = stdio;
-            return new Promise((resolve) => {
-                settle = resolve;
-            });
-        },
-    });
-    const { element, terminal, input } = platform({ shell });
-    terminal.open();
-    input().value = "cat big";
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    io.onStdout("first\n");
-    fire(one(element, "term-entry"), "keydown", { key: "c", ctrlKey: true });
-    io.onStdout("dropped\n");
-    io.onStderr("dropped too\n");
-    settle({ code: 0 });
-    await tick();
-    equal(lines(element), ["user@rscode:/$ cat big^C", "first"], "only what arrived before the cancel");
-    equal(input().disabled, false, "the entry came back");
-});
-
-await check("Ctrl+C on an idle panel clears the line, or prints ^C", () => {
-    const { element, input } = platform();
-    input().value = "half typed";
-    fire(input(), "keydown", { key: "c", ctrlKey: true });
-    equal(input().value, "", "the line is gone");
-    equal(lines(element), ["user@rscode:/$ half typed^C"], "echoed with ^C");
-    fire(input(), "keydown", { key: "c", ctrlKey: true });
-    equal(lines(element)[1], "user@rscode:/$ ^C", "an empty line prints ^C alone");
-});
-
-await check("Ctrl+L clears the scrollback and keeps the history", async () => {
+await check("a \r of an applet's own is a progress bar and is left alone", async () => {
     const shell = fakeShell({
         run(line, io) {
-            io.onStdout("one\ntwo\n");
+            io.onStdout("50%\r100%\n");
             return Promise.resolve({ code: 0 });
         },
     });
-    const { element, input } = platform({ shell });
-    input().value = "ls";
-    fire(input(), "keydown", { key: "Enter" });
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "x");
+    out.clear();
+    press(editor, "\r");
     await tick();
-    equal(lines(element).length, 3, "the output is there");
-    fire(input(), "keydown", { key: "l", ctrlKey: true });
-    equal(lines(element), [], "cleared");
-    equal(one(element, "term-entry-line").children[0].textContent, "user@rscode:/$ ", "the prompt line stays");
-    fire(input(), "keydown", { key: "ArrowUp" });
-    equal(input().value, "ls", "the history is kept");
+    equal(out.text(), `\r\n50%\r100%\r\n${PROMPT}`, "one line redrawn");
 });
 
-await check("Up and Down walk the history and come back to the draft", async () => {
-    const shell = fakeShell();
-    const { element, input } = platform({ shell });
-    for (const command of ["one", "two"]) {
-        input().value = command;
-        fire(input(), "keydown", { key: "Enter" });
-        await tick();
-    }
-    equal(shell.history, [], "the shell's own history is read, never written");
-    input().value = "typing";
-    fire(input(), "keydown", { key: "ArrowUp" });
-    equal(input().value, "two", "the newest");
-    fire(input(), "keydown", { key: "ArrowUp" });
-    equal(input().value, "one", "older");
-    fire(input(), "keydown", { key: "ArrowDown" });
-    equal(input().value, "two", "newer");
-    fire(input(), "keydown", { key: "ArrowDown" });
-    equal(input().value, "typing", "the draft");
-    equal(input().selectionStart, 6, "the caret is after it");
-});
-
-await check("Tab goes through shell.complete and writes what it answers", () => {
-    const shell = fakeShell({ complete: () => ({ from: 0, options: ["src/"] }) });
-    const { element, input } = platform({ shell });
-    input().value = "s";
-    input().selectionStart = 1;
-    fire(input(), "keydown", { key: "Tab" });
-    equal(input().value, "src/", "completed");
-    equal(input().selectionStart, 4, "the caret is after the completion");
-    equal(lines(element), [], "nothing listed");
-});
-
-await check("Tab lists the options when there is nothing to extend", () => {
-    const shell = fakeShell({ complete: () => ({ from: 0, options: ["cat", "dog"] }) });
-    const { element, input } = platform({ shell });
-    input().value = "c";
-    input().selectionStart = 1;
-    fire(input(), "keydown", { key: "Tab" });
-    equal(input().value, "c", "the line is untouched");
-    equal(lines(element), ["cat  dog"], "listed");
-});
-
-await check("Escape and Ctrl+D close; Ctrl+D on a typed line does not", () => {
-    const first = platform();
-    first.terminal.open();
-    fire(first.input(), "keydown", { key: "Escape" });
-    equal(first.terminal.isOpen(), false, "escape closed it");
-    const second = platform();
-    second.terminal.open();
-    fire(second.input(), "keydown", { key: "d", ctrlKey: true });
-    equal(second.terminal.isOpen(), false, "ctrl+d on an empty line");
-    const third = platform();
-    third.terminal.open();
-    third.input().value = "ls";
-    fire(third.input(), "keydown", { key: "d", ctrlKey: true });
-    equal(third.terminal.isOpen(), true, "ctrl+d on a typed line");
-});
-
-await check("Enter on the close button presses the button, not a command", async () => {
-    const shell = fakeShell();
-    const { element, terminal } = platform({ shell });
-    terminal.open();
-    fire(one(element, "term-close"), "keydown", { key: "Enter" });
+await check("Enter on an empty line still reaches the shell, and records no history", async () => {
+    const { editor, shell, out } = build({ shellOptions: { history: ["ls"] } });
+    editor.start();
+    out.clear();
+    press(editor, "\r");
+    equal(shell.calls.length, 1, "the empty line ran");
+    equal(shell.calls[0].line, "", "with nothing in it");
     await tick();
-    equal(shell.calls.length, 0, "no command ran");
-    equal(terminal.isOpen(), true, "the panel is still open");
+    press(editor, "\x1b[A");
+    endsWith(out.text(), `${PROMPT}ls`, "Up still reaches the one entry there was");
 });
 
-await check("a key that is not the panel's is left to the browser", () => {
-    const { element, input } = platform();
-    const event = fire(input(), "keydown", { key: "a" });
-    equal(event.defaultPrevented, false, "not prevented");
-    const copy = fire(input(), "keydown", { key: "c", ctrlKey: true, shiftKey: true });
-    equal(copy.defaultPrevented, false, "a copy is not prevented");
-    equal(lines(element), [], "nothing was drawn");
+await check("Up and Down walk the history, and Down past the newest comes back to the draft", async () => {
+    const { editor, out } = build({ shellOptions: { history: ["ls", "pwd"] } });
+    editor.start();
+    press(editor, "pd");
+    out.clear();
+    press(editor, "\x1b[A");
+    equal(out.text(), `\r\x1b[K${PROMPT}pwd`, "the newest, redrawn");
+    out.clear();
+    press(editor, "\x1b[A");
+    equal(out.text(), `\r\x1b[K${PROMPT}ls`, "older");
+    out.clear();
+    press(editor, "\x1b[B");
+    equal(out.text(), `\r\x1b[K${PROMPT}pwd`, "newer");
+    out.clear();
+    press(editor, "\x1b[B");
+    equal(out.text(), `\r\x1b[K${PROMPT}pd`, "the draft that was in the line");
 });
 
-await check("an IME's Enter does not run a command", async () => {
-    const shell = fakeShell();
-    const { input } = platform({ shell });
-    fire(input(), "keydown", { key: "Enter", isComposing: true });
+await check("Tab completes against the shell and redraws the line with the caret at the end", async () => {
+    const shell = fakeShell({ complete: () => ({ from: 0, options: ["ls"] }) });
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "l");
+    out.clear();
+    press(editor, "\t");
+    equal(shell.completions.length, 1, "the shell was asked");
+    equal(shell.completions[0], { line: "l", cursor: 1 }, "with the line and the caret");
+    equal(out.text(), `\r\x1b[K${PROMPT}ls`, "extended");
+    press(editor, "\r");
     await tick();
-    equal(shell.calls.length, 0, "no run");
+    equal(shell.calls[0].line, "ls", "and Enter runs the completed line");
 });
 
-await check("a command that rejects answers one error line and leaves the panel usable", async () => {
-    let fail = true;
+await check("a Tab with several options extends to their common prefix, and lists them when it cannot", async () => {
+    const shell = fakeShell({ complete: () => ({ from: 0, options: ["lib.a", "lib.b"] }) });
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "l");
+    out.clear();
+    press(editor, "\t");
+    equal(out.text(), `\r\x1b[K${PROMPT}lib.`, "the common prefix, not a choice");
+    out.clear();
+    press(editor, "\t");
+    equal(out.text(), `\r\nlib.a  lib.b\r\n\r\x1b[K${PROMPT}lib.`, "the listing goes above the line, which is redrawn under it");
+});
+
+await check("a completion that throws leaves the line as typed", () => {
     const shell = fakeShell({
-        run() {
-            return fail ? Promise.reject(new Error("the engine trapped")) : Promise.resolve({ code: 0 });
+        complete() {
+            throw new Error("no window");
         },
     });
-    const { element, terminal, input } = platform({ shell });
-    terminal.open();
-    input().value = "grep";
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    equal(kinds(element), ["cmd", "err"], "the echo and the error");
-    ok(lines(element)[1].includes("the engine trapped"), `the reason: ${lines(element)[1]}`);
-    equal(terminal.busy(), false, "not busy");
-    equal(input().disabled, false, "the entry came back");
-    fail = false;
-    input().value = "ls";
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    equal(shell.calls.length, 2, "it ran again");
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "l");
+    out.clear();
+    press(editor, "\t");
+    equal(out.text(), "", "nothing written");
 });
 
-await check("while a command runs, only Enter is taken from the browser", () => {
-    equal(keyDecision({ ...plain, key: "Enter", busy: true }), { kind: "busy" }, "enter");
-    equal(keyDecision({ ...plain, key: "Enter", busy: true, shift: true }), { kind: "busy" }, "shift+enter");
-    equal(keyDecision({ ...plain, key: "F5", busy: true }), { kind: "ignore" }, "a reload is still the browser's");
-    equal(keyDecision({ ...plain, key: "f", ctrl: true, busy: true }), { kind: "ignore" }, "a find too");
-    equal(keyDecision({ ...plain, key: "ArrowUp", busy: true }), { kind: "ignore" }, "and the scrollback scrolls");
+await check("Ctrl+C throws the line away and shows ^C where the caret was", () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "ls -la");
+    out.clear();
+    press(editor, Uint8Array.of(0x03));
+    equal(out.text(), `\x1b[K^C\r\n${PROMPT}`, "the line goes, ^C stays, a fresh prompt");
+    press(editor, "pwd");
+    endsWith(out.text(), `${PROMPT}pwd`, "and the next line starts empty");
 });
 
-await check("a shell whose run throws before it returns is reported, not thrown", async () => {
-    const shell = fakeShell({
-        run() {
-            throw new Error("no module");
-        },
-    });
-    const { element, input } = platform({ shell });
-    input().value = "ls";
-    fire(input(), "keydown", { key: "Enter" });
+await check("Backspace deletes back, and redraws the line from its first column", () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "ab");
+    out.clear();
+    press(editor, Uint8Array.of(0x7f));
+    equal(out.text(), `\r\x1b[K${PROMPT}a`, "the line, the prompt, and the erased cell");
+    out.clear();
+    press(editor, Uint8Array.of(0x7f));
+    press(editor, Uint8Array.of(0x7f));
+    equal(out.text(), `\r\x1b[K${PROMPT}`, "an empty line is a Backspace too many, which does nothing");
+});
+
+await check("Left, Right, Home and End move the caret, and typing lands where it is", async () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "ac");
+    out.clear();
+    press(editor, "\x1b[D");
+    equal(out.text(), `\r\x1b[K${PROMPT}ac\x1b[1D`, "left of the c");
+    out.clear();
+    press(editor, "b");
+    equal(out.text(), `\r\x1b[K${PROMPT}abc\x1b[1D`, "typed into the middle, with the caret after the b");
+    out.clear();
+    press(editor, "\x1b[H");
+    equal(out.text(), `\r\x1b[K${PROMPT}abc\x1b[3D`, "home");
+    out.clear();
+    press(editor, "\x1b[1~");
+    equal(out.text(), "", "home again, so nothing moves");
+    press(editor, "\x1b[C");
+    press(editor, "\x1b[F");
+    out.clear();
+    press(editor, "\x1b[4~");
+    equal(out.text(), "", "end again, so nothing moves");
+    press(editor, "\r");
     await tick();
-    equal(kinds(element), ["cmd", "err"], "the error line");
-    ok(lines(element)[1].includes("no module"), `the reason: ${lines(element)[1]}`);
+    equal(editor.busy(), false, "and the line that ran is the edited one");
 });
 
-await check("the prompt follows the shell's cwd after a command", async () => {
-    const shell = fakeShell({
-        run() {
-            shell.cwd = "/src/deep";
-            return Promise.resolve({ code: 0 });
-        },
-    });
-    const { element, input } = platform({ shell });
-    input().value = "cd src/deep";
-    fire(input(), "keydown", { key: "Enter" });
-    await tick();
-    equal(one(element, "term-entry-line").children[0].textContent, "user@rscode:/src/deep$ ", "the new prompt");
-    equal(lines(element)[0], "user@rscode:/$ cd src/deep", "the echo kept the old one");
+await check("Delete removes the character under the caret", () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "abc");
+    press(editor, "\x1b[H");
+    out.clear();
+    press(editor, "\x1b[3~");
+    equal(out.text(), `\r\x1b[K${PROMPT}bc\x1b[2D`, "the a went, the caret stayed at the start of the line");
 });
 
-await check("the log fits the cap, and drops the oldest lines with it", async () => {
+await check("Ctrl+U kills the line from the caret back", () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "one two");
+    press(editor, "\x1b[D");
+    out.clear();
+    press(editor, Uint8Array.of(0x15));
+    equal(out.text(), `\r\x1b[K${PROMPT}o\x1b[1D`, "from the caret back, as a shell's kill does");
+});
+
+await check("Ctrl+L writes the clear sequence and the line again", () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "ls");
+    out.clear();
+    press(editor, Uint8Array.of(0x0c));
+    equal(out.text(), `${CLEAR}\r\x1b[K${PROMPT}ls`, "the screen and the scrollback's visible part, then the line");
+    equal(CLEAR, "\x1b[2J\x1b[H", "and that is the sequence");
+});
+
+await check("the shell's own clear erases through the editor, and the next prompt is drawn on a blank screen", async () => {
     const shell = fakeShell({
         run(line, io) {
-            const many = [];
-            for (let index = 0; index < SCROLLBACK_LINES + 1; index += 1) {
-                many.push(`line ${index + 1}`);
+            if (typeof io.onClear === "function") {
+                io.onClear();
             }
-            io.onStdout(`${many.join("\n")}\n`);
             return Promise.resolve({ code: 0 });
         },
     });
-    const { element, input } = platform({ shell });
-    input().value = "yes";
-    fire(input(), "keydown", { key: "Enter" });
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "clear");
+    out.clear();
+    press(editor, "\r");
     await tick();
-    const drawn = lines(element);
-    equal(drawn.length, SCROLLBACK_LINES, "the cap");
-    equal(drawn[0], "line 2", "the oldest line went");
-    equal(drawn[drawn.length - 1], `line ${SCROLLBACK_LINES + 1}`, "the newest is last");
+    equal(out.text(), `\r\n${CLEAR}${PROMPT}`, "the clear, then the next prompt on it");
 });
 
-await check("mount never throws, whatever it is handed", () => {
-    for (const handed of [undefined, {}, { element: null }, { element: { ownerDocument: null } }]) {
-        const terminal = mount(handed);
-        terminal.open();
-        terminal.close();
-        terminal.toggle();
-        terminal.focus();
-        equal(terminal.isOpen(), false, "closed");
-        equal(terminal.busy(), false, "idle");
-    }
+await check("a key this editor does not know changes nothing at all", async () => {
+    const { editor, shell, out } = build();
+    editor.start();
+    press(editor, "ab");
+    out.clear();
+    press(editor, "\x1b[99z");
+    press(editor, "\x1b[1;5A");
+    press(editor, "\x1b[200~");
+    press(editor, "\x1b");
+    press(editor, Uint8Array.of(0x01));
+    equal(out.text(), "", "nothing written");
+    press(editor, "\r");
+    await tick();
+    equal(shell.calls[0].line, "ab", "and the line is exactly what was typed");
 });
 
-await check("a host with no document gets a terminal that answers and does nothing", () => {
-    const terminal = mount({ element: { ownerDocument: null }, engine: {}, shell: fakeShell() });
-    terminal.open();
-    equal(terminal.isOpen(), false, "nothing to open");
+await check("a second Enter cannot start a second command, and no other key reaches the line", async () => {
+    const pending = deferred();
+    const shell = fakeShell({ run: () => pending.promise });
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "sleep 9\r");
+    equal(editor.busy(), true, "a command is running");
+    out.clear();
+    press(editor, "\r");
+    press(editor, "x");
+    press(editor, Uint8Array.of(0x7f));
+    press(editor, "\t");
+    press(editor, "\x1b[A");
+    equal(out.text(), "", "nothing written while it runs");
+    equal(shell.calls.length, 1, "and nothing run");
+    pending.settle({ code: 3 });
+    await tick();
+    equal(editor.busy(), false, "the command finished");
+    endsWith(out.text(), PROMPT, "and the prompt is back");
 });
 
-/* ---------------------------------------------------------------- the result */
+await check("Ctrl+C while a command runs stops listening, and the prompt returns when it settles", async () => {
+    const pending = deferred();
+    let streams = null;
+    const shell = fakeShell({
+        run(line, io) {
+            streams = io;
+            return pending.promise;
+        },
+    });
+    const { editor, out, codes } = build({ shell });
+    editor.start();
+    press(editor, "cat big\r");
+    out.clear();
+    press(editor, Uint8Array.of(0x03));
+    equal(out.text(), "\x1b[K^C", "^C where the caret was, and no prompt yet");
+    equal(editor.busy(), true, "the instance is still running");
+    streams.onStdout("a line nobody asked for\n");
+    equal(out.text(), "\x1b[K^C", "the abandoned command's output is dropped");
+    press(editor, "\r");
+    equal(shell.calls.length, 1, "and a second Enter still cannot queue a command");
+    pending.settle({ code: 130 });
+    await tick();
+    equal(out.text(), `\x1b[K^C\r\n${PROMPT}`, "the line ends and the prompt comes back");
+    equal(codes, [130], "the code the workbench reads");
+});
 
-const total = passed + failures.length;
-if (failures.length === 0) {
-    console.log(`test-terminal: ${passed} of ${total} checks passed`);
-} else {
-    console.log(`test-terminal: ${passed} of ${total} checks passed, ${failures.length} failed`);
-    for (const failure of failures) {
-        console.error(`  ${failure}`);
-    }
+await check("a shell that throws becomes one line and a code, and the prompt comes back", async () => {
+    const shell = fakeShell({ run: () => Promise.reject(new Error("the module trapped")) });
+    const { editor, out, codes } = build({ shell });
+    editor.start();
+    press(editor, "ls");
+    out.clear();
+    press(editor, "\r");
+    await tick();
+    equal(out.text(), `\r\nrscode: ls did not run: the module trapped\r\n${PROMPT}`, "a message, not a page error");
+    equal(codes, [0], "and the command is over");
+});
+
+await check("output is dropped for a command that was cancelled before it wrote", async () => {
+    const pending = deferred();
+    let streams = null;
+    const shell = fakeShell({
+        run(line, io) {
+            streams = io;
+            return pending.promise;
+        },
+    });
+    const { editor, out } = build({ shell });
+    editor.start();
+    press(editor, "find /\r");
+    out.clear();
+    streams.onStdout("before\n");
+    press(editor, Uint8Array.of(0x03));
+    streams.onStderr("after\n");
+    equal(out.text(), `before\r\n\x1b[K^C`, "what came before the interrupt stays, what came after does not");
+    pending.settle({ code: 0 });
+    await tick();
+});
+
+await check("Ctrl+D on an empty line runs the terminal's own exit, and the shell's exit is reported", async () => {
+    const shell = fakeShell({
+        run(line) {
+            if (line === "exit") {
+                shell.exited = true;
+                shell.exitCode = 7;
+            }
+            return Promise.resolve({ code: 7 });
+        },
+    });
+    const { editor, out, codes } = build({ shell });
+    editor.start();
+    out.clear();
+    press(editor, Uint8Array.of(0x04));
+    await tick();
+    equal(shell.calls[0].line, "exit", "the shell's own command");
+    equal(codes, [7], "the exit code, which is how the workbench learns to close the view");
+    equal(out.text(), "\r\n", "and no prompt after a shell that exited");
+});
+
+await check("Ctrl+D on a line with something in it does nothing", async () => {
+    const { editor, shell, out } = build();
+    editor.start();
+    press(editor, "ls");
+    out.clear();
+    press(editor, Uint8Array.of(0x04));
+    equal(out.text(), "", "nothing written");
+    equal(shell.calls.length, 0, "and nothing ran");
+});
+
+await check("a paste lands in the line as one line, and is dropped while a command runs", async () => {
+    const pending = deferred();
+    const shell = fakeShell({ run: () => pending.promise });
+    const { editor, out } = build({ shell });
+    editor.start();
+    out.clear();
+    editor.paste("one\ntwo\r\nthree");
+    equal(out.text(), "one two three", "a newline in a paste would be a second command");
+    out.clear();
+    press(editor, "\r");
+    editor.paste("ignored");
+    equal(out.text(), "\r\n", "nothing lands while it runs");
+    pending.settle({ code: 0 });
+    await tick();
+    editor.paste("");
+    equal(editor.busy(), false, "and an empty paste is nothing");
+});
+
+await check("a wide character moves the caret by the cells the grid draws it in", () => {
+    const { editor, out } = build();
+    editor.start();
+    press(editor, "日本");
+    out.clear();
+    press(editor, "\x1b[D");
+    equal(out.text(), `\r\x1b[K${PROMPT}日本\x1b[2D`, "two cells, not one");
+});
+
+await check("a page with no shell still shows a prompt and says so", async () => {
+    const { editor, out, codes } = build({ engine: null, shell: null });
+    editor.start();
+    const said = out.text();
+    ok(said.includes("rscode: the terminal has no engine or shell"), `the message: ${JSON.stringify(said)}`);
+    endsWith(said, PROMPT, "and a prompt to make the reason visible");
+    out.clear();
+    press(editor, "ls\r");
+    await tick();
+    ok(out.text().includes("so no command can run."), "Enter says it again rather than throwing");
+    equal(codes, [0], "and reports the command as over");
+});
+
+await check("the editor's line is its own: the shell's history array is not written to", async () => {
+    const shared = ["ls"];
+    const { editor } = build({ shellOptions: { history: shared } });
+    editor.start();
+    press(editor, "pwd\r");
+    await tick();
+    equal(shared, ["ls"], "the shell keeps its own copy of the truth");
+});
+
+/* ---------------------------------------------------------------- the count */
+
+process.stdout.write(`\n${passed} passed, ${failures.length} failed\n`);
+for (const failure of failures) {
+    process.stdout.write(`FAIL ${failure}\n`);
 }
-process.exit(failures.length === 0 ? 0 : 1);
+if (failures.length > 0) {
+    process.exit(1);
+}
