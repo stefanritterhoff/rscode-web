@@ -15,7 +15,7 @@ mod support;
 
 use onig_wasm::{Captures, Regex, RegexOptions, Region, SearchOptions, Syntax};
 
-use support::refuses_naming;
+use support::{agree, agree_find, refuses_naming};
 
 /// The text a grammar is tokenized as is one line plus its newline (`grammar.rs` `tokenize_line`), so `$` is the end of
 /// the line rather than of the text: `rust.tmLanguage.json`'s line comment is `(//).*$` and it is a whole line's colour.
@@ -175,44 +175,66 @@ fn an_escaped_angle_bracket_is_the_character() {
     assert_eq!(Regex::new(r"[^\<\>]+").expect("compiles").find("<a>"), Some((1, 2)));
 }
 
-/// A lookaround cannot be honoured: 13,469 patterns of 71 grammars, among them `rust.tmLanguage.json`'s block comments
-/// and half its operators and two thirds of `javascript.tmLanguage.json`'s rules. The refusal names the construct, and
-/// `rule.rs`'s rewrite of `\z` into `$(?!\n)(?<!\n)` is refused the same way (11 patterns of 8 grammars).
+/// A lookaround runs on engine 2 and answers what Oniguruma answers: 13,469 patterns of 71 grammars, among them
+/// `rust.tmLanguage.json`'s block comments and half its operators and two thirds of `javascript.tmLanguage.json`'s
+/// rules. `rule.rs`'s rewrite of `\z` into `$(?!\n)(?<!\n)` (11 patterns of 8 grammars) is the last case here.
+///
+/// The invariants are Oniguruma's own answers, because a lookaround that matches somewhere else is a colour on the
+/// wrong text: `tests/differential.rs` holds all ~6,600 engine-2 patterns to this over the grammars' own fixtures, and
+/// this file holds the four shapes to it one at a time.
 #[test]
-fn lookaround_is_refused_by_name() {
-    refuses_naming(r"(?<=\W)case(?!\w)", "(?<=..)");
-    refuses_naming(r"[^*]++(?!/)", "a possessive quantifier");
-    refuses_naming(r"(?=\s)", "(?=..)");
-    refuses_naming(r"(?<![\w$])\$", "(?<!..)");
-    refuses_naming(r"$(?!\n)(?<!\n)", "(?!..)");
+fn lookaround_agrees_with_oniguruma() {
+    assert_eq!(Regex::new(r"(?<=\W)case(?!\w)").expect("compiles").find("switch case break"), Some((7, 11)));
+    agree(r"(?<=\W)case(?!\w)", "switch case break\n");
+    agree(r"(?=\s)", "a b\n");
+    agree(r"(?<![\w$])\$", "a $b\n");
+    agree(r"$(?!\n)(?<!\n)", "a\nb\n");
+    // A lookbehind is satisfied by a newline, including at the very end of a text that ends in one, where `^` is not.
+    agree(r"(?<=\n)", "a\nb\n");
 }
 
-/// An atomic group (516 patterns of 24 grammars) and a possessive quantifier (1,673 of 34) cannot be honoured: `regex`
-/// backtracks into both. `cpp.tmLanguage.json`'s whitespace-and-comment prefix is an atomic group around a possessive
-/// quantifier.
+/// An atomic group runs on engine 2 - 516 patterns of 24 grammars, `cpp.tmLanguage.json`'s whitespace-and-comment prefix
+/// among them - and answers what Oniguruma answers, which is the point of an atomic group: no backtracking into it.
 #[test]
-fn atomic_groups_and_possessive_quantifiers_are_refused_by_name() {
-    refuses_naming(r"(?>(a+))b", "(?>..)");
+fn an_atomic_group_agrees_with_oniguruma() {
+    agree(r"(?>(a+))b", "aaab\n");
+    agree(r"(?>a*)b", "aaab\n");
+}
+
+/// A possessive quantifier is still refused by name, and it is the one construct this crate refuses that engine 2 could
+/// in fact run: `fancy-regex` reads `a++` as an atomic group around `a+`, which is Oniguruma's meaning. It is refused
+/// where it is because the 1,545 patterns that carry one are also where a backtracking search does the most work, and a
+/// named refusal cannot paint the wrong text. `tests/inventory.rs` reports the headroom the decision gives up.
+#[test]
+fn a_possessive_quantifier_is_refused_by_name() {
     refuses_naming(r"[^*]++(\*/)", "a possessive quantifier");
     refuses_naming(r"\s*+(\S+)", "a possessive quantifier");
+    refuses_naming(r"[^*]++(?!/)", "a possessive quantifier");
 }
 
-/// A backreference cannot be honoured: 442 patterns of 35 grammars, `(\w)\1` in an `end` pattern being the commonest once
+/// A backreference runs on engine 2: 442 patterns of 35 grammars, `(\w)\1` in an `end` pattern being the commonest once
 /// `rule.rs` has not already replaced it with the text of the capture.
 #[test]
-fn backreferences_are_refused_by_name() {
-    refuses_naming(r"(\w)\1", "\\1");
+fn a_backreference_agrees_with_oniguruma() {
+    agree(r"(\w)\1", "aabb\n");
+    agree(r#"(['"])(\w+)\1"#, "say 'hi' now\n");
 }
 
-/// The rest of the dialect that cannot be honoured, with its count in the 83 built-in grammar files.
+/// The rest of the dialect, split the way the engines split it. `\K`, `\Z` and the absent operator `(?~..)` run on
+/// engine 2; `\X`, a conditional and a subexpression call are refused by name.
 #[test]
-fn the_rest_are_refused_by_name() {
-    refuses_naming(r"a\Kb", "\\K"); // 2 patterns of 2 grammars
+fn the_rest_are_refused_or_run_by_name() {
+    // Runs on engine 2, against Oniguruma's own answers.
+    // `\K` keeps only what follows it, and the region is what a tokenizer reads. `onig_search`'s *return value* is the
+    // start before `\K` where this crate answers the start after it - a difference with no reader, since
+    // `vscode-textmate` reads `captureIndices` and not the search's return, and 2 patterns of 2 grammars use `\K`.
+    agree_find(r"a\Kb", "ab\n"); // 2 patterns of 2 grammars
+    agree(r"(\w+)\Z", "one two\n"); // 629 patterns of 5 grammars, cpp's `(?:\A|\Z)` among them
+    agree(r"\G(?=(?~\*/)$)", "x\n"); // 2 patterns of csharp.tmLanguage.json
+    // Refused by name, because neither engine can run it.
     refuses_naming(r"\X", "\\X"); // 0
-    refuses_naming(r"(\w+)\Z", "\\Z"); // 629 patterns of 5 grammars, cpp's `(?:\A|\Z)` among them
-    refuses_naming(r"\G(?=(?~\*/)$)", "(?~"); // 2 patterns of csharp.tmLanguage.json
     refuses_naming(r"(?(<chomp>)|x)", "(?("); // 3 patterns of 3 yaml grammars
-    refuses_naming(r"\g<1>", "\\g<"); // 248 patterns of 18 grammars
+    refuses_naming(r"\g<1>", "\\g<"); // a subexpression call, refused for its capture numbering
 }
 
 /// `search_with_options` answers where the match *starts*, as `onig_search` does; the end is `region.pos(0)`.
@@ -245,8 +267,16 @@ fn foreach_name_reports_the_groups_a_name_labels() {
         0
     );
     assert_eq!(names, vec![("foo".to_owned(), vec![1u32]), ("bar".to_owned(), vec![2u32])]);
-    // Two groups on one name is a pattern `regex` refuses: absent rather than one of the two.
-    assert!(Regex::new("(?<bar>l+)(?<bar>o)").is_err());
+    // Two groups on one name is a pattern `regex` refuses and engine 2 answers, the way Oniguruma does: the name
+    // carries both indices rather than one of them.
+    let mut both = Vec::new();
+    Regex::new("(?<bar>l+)(?<bar>o)")
+        .expect("engine 2 keeps a name on two groups")
+        .foreach_name(|name, groups| {
+            both.push((name.to_owned(), groups.to_vec()));
+            true
+        });
+    assert_eq!(both, vec![("bar".to_owned(), vec![1u32, 2u32])]);
 }
 
 /// The iterators the call sites use: one match per `(start, end)`, an empty match advancing instead of repeating.

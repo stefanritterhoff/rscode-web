@@ -25,6 +25,10 @@ pub struct Found {
 
 /// What real Oniguruma answers for `pattern` searched over `text` from `from` to `to`.
 ///
+/// The syntax is `Syntax::default()`, which is Oniguruma's own default and what `crates/textmate`'s `rule.rs` asks for
+/// (`Regex::with_options(source, REGEX_OPTION_CAPTURE_GROUP, Syntax::default())`). Asking for `perl_ng()` here instead
+/// counted 554 of the built-in grammars' patterns as unrunnable that Oniguruma runs.
+///
 /// `None` for a pattern Oniguruma itself refuses - a test then has nothing to compare against and says so - and
 /// `Some(Err(..))` for a pattern it refuses at search time (its backtracking limit), which both engines read as no
 /// match.
@@ -33,7 +37,7 @@ pub fn oniguruma(pattern: &str, options: RegexOptions) -> Option<Result<onig::Re
     if options == RegexOptions::REGEX_OPTION_IGNORECASE {
         flags = flags | onig::RegexOptions::REGEX_OPTION_IGNORECASE;
     }
-    match onig::Regex::with_options(pattern, flags, onig::Syntax::perl_ng()) {
+    match onig::Regex::with_options(pattern, flags, onig::Syntax::default()) {
         Ok(regex) => Some(Ok(regex)),
         Err(error) => {
             let _ = error;
@@ -247,4 +251,99 @@ fn collect_plist(text: &str) -> Vec<(String, String)> {
         out.push((key.to_string(), source));
     }
     out
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The text: upstream's own colouring fixtures, so a grammar's patterns are run over text a grammar sees.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The file suffixes each extension's `package.json` claims, keyed by the extension folder's name - what decides
+/// whether a colouring fixture is *that* grammar's own text.
+pub fn languages(extensions: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut all = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(extensions).expect("the extensions folder").flatten() {
+        let folder = entry.path();
+        let manifest = folder.join("package.json");
+        if !manifest.is_file() {
+            continue;
+        }
+        let name = folder.file_name().expect("a folder name").to_string_lossy().into_owned();
+        let Ok(text) = std::fs::read(&manifest) else { continue };
+        let Ok(document) = serde_json::from_slice::<serde_json::Value>(&text) else { continue };
+        let Some(languages) = document["contributes"]["languages"].as_array() else { continue };
+        let mut suffixes = Vec::new();
+        for language in languages {
+            let Some(claimed) = language["extensions"].as_array() else { continue };
+            for suffix in claimed {
+                if let Some(suffix) = suffix.as_str() {
+                    suffixes.push(suffix.to_ascii_lowercase());
+                }
+            }
+        }
+        all.insert(name, suffixes);
+    }
+    all
+}
+
+/// The 109 files `vscode-colorize-tests` tokenizes, by name: upstream's own fixtures, one per language shape, and the
+/// text a grammar's patterns are meant to be run over rather than text invented here.
+pub fn colorize_fixtures(root: &Path) -> Vec<(String, String)> {
+    let folder = root.join("extensions/vscode-colorize-tests/test/colorize-fixtures");
+    let Ok(entries) = std::fs::read_dir(&folder) else { return Vec::new() };
+    let mut fixtures: Vec<(String, String)> = entries
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let text = std::fs::read(entry.path()).ok()?;
+            Some((name, String::from_utf8_lossy(&text).into_owned()))
+        })
+        .collect();
+    fixtures.sort();
+    fixtures
+}
+
+/// The checkout `$VSCODE_SRC` names, else `upstream/`: the root `vscode_extensions` is one folder under.
+pub fn vscode_root() -> Option<PathBuf> {
+    let root = match std::env::var_os("VSCODE_SRC") {
+        Some(root) => PathBuf::from(root),
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../upstream"),
+    };
+    root.join("extensions").is_dir().then_some(root)
+}
+
+/// The lines of `text` a tokenizer would see - `grammar.rs` hands the engine one line - sampled evenly, at most
+/// `most` of them, each cut to [`LINE`] bytes.
+///
+/// Evenly rather than the first `most`, because a fixture's first lines are its header and a grammar's rules are
+/// exercised by its body: the point is coverage of the shapes in a file, not of its beginning.
+pub fn sample_lines(text: &str, most: usize) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let step = lines.len().div_ceil(most).max(1);
+    let mut out: Vec<String> = Vec::new();
+    for line in lines.iter().step_by(step).take(most) {
+        let mut line = line.to_string();
+        line.push('\n');
+        out.push(line);
+    }
+    out
+}
+
+/// How long a line a search compares over. A grammar's own line is shorter; this bounds a pathological fixture line
+/// so the differential test's cost stays a function of the pattern count.
+pub const LINE: usize = 200;
+
+/// `text`'s first [`LINE`] bytes, cut on a character boundary.
+pub fn clamp(text: &str) -> String {
+    if text.len() <= LINE {
+        return text.to_string();
+    }
+    let mut end = LINE;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
 }

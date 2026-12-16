@@ -6,13 +6,17 @@
 //! is a rule a grammar loses on the page, and the test prints them by the construct the refusal names - which is the
 //! table the crate's doc comment and `web/decisions.md` quote.
 //!
+//! The split the test reports is three numbers, because the crate is three engines in one: how many patterns run on
+//! `regex`, how many the backtracking engine takes instead, and how many are refused by name. A pattern that moves
+//! from the third number to the second is a grammar rule that colours and did not.
+//!
 //! `cargo test -p onig-wasm --test inventory -- --nocapture` prints it.
 
 mod support;
 
 use std::collections::BTreeMap;
 
-use onig_wasm::{Regex, RegexOptions, Syntax};
+use onig_wasm::{Engine, Regex, RegexOptions, Syntax};
 
 use support::{grammar_files, patterns, vscode_extensions};
 
@@ -24,21 +28,37 @@ fn the_built_in_grammars_pattern_by_pattern() {
     };
     let grammars = grammar_files(&extensions);
     let patterns = patterns(&grammars);
-    let mut compiled = 0;
+    let mut fast = 0;
+    let mut fancy = 0;
     let mut refused = 0;
     let mut oniguruma_refused = 0;
+    // Patterns this crate runs and Oniguruma does not: upstream's `vscode-oniguruma` drops those rules, so running them
+    // is a difference from VS Code. Counted rather than left implicit, because "compiles" is not the same claim as
+    // "colour as VS Code does" and this is the one place the two can part.
+    let mut oniguruma_would_refuse = 0;
     // The construct a refusal names, by grammar, for the table.
     let mut reasons: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
     let mut per_grammar: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for pattern in &patterns {
         let counts = per_grammar.entry(pattern.grammar.clone()).or_default();
         counts.0 += 1;
+        // The oracle is the engine `crates/textmate`'s `rule.rs` asks for: `Syntax::default()`, which is Oniguruma's own
+        // default (Ruby) syntax. Asking for `perl_ng()` here counted 554 patterns as unrunnable that Oniguruma runs.
+        let oracle = onig::Regex::with_options(&pattern.source, onig::RegexOptions::REGEX_OPTION_NONE, onig::Syntax::default());
         // What this crate's `crates/textmate` asks for: `REGEX_OPTION_CAPTURE_GROUP`, Perl-NG syntax.
         match Regex::with_options(&pattern.source, RegexOptions::REGEX_OPTION_CAPTURE_GROUP, Syntax::default()) {
-            Ok(_) => compiled += 1,
+            Ok(regex) => {
+                if oracle.is_err() {
+                    oniguruma_would_refuse += 1;
+                }
+                match regex.engine() {
+                    Engine::Fast => fast += 1,
+                    Engine::Fancy => fancy += 1,
+                }
+            }
             Err(error) => {
                 // Oniguruma itself refuses a pattern neither engine can run: then nothing is lost.
-                if onig::Regex::with_options(&pattern.source, onig::RegexOptions::REGEX_OPTION_NONE, onig::Syntax::perl_ng()).is_err() {
+                if oracle.is_err() {
                     oniguruma_refused += 1;
                     continue;
                 }
@@ -54,7 +74,11 @@ fn the_built_in_grammars_pattern_by_pattern() {
             }
         }
     }
-    println!("\n{} grammar files, {} patterns: {compiled} compiled, {refused} refused, {oniguruma_refused} refused by Oniguruma too", grammars.len(), patterns.len());
+    println!(
+        "\n{} grammar files, {} patterns: {fast} on regex, {fancy} on fancy-regex, {refused} refused, {oniguruma_refused} refused by Oniguruma too, {oniguruma_would_refuse} run here but refused by Oniguruma",
+        grammars.len(),
+        patterns.len()
+    );
     if !reasons.is_empty() {
         let mut rows: Vec<(&String, &(usize, Vec<String>))> = reasons.iter().collect();
         rows.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
