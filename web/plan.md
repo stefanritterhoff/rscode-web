@@ -276,6 +276,72 @@ module is under 13.3 MB gzipped, and CI fails if the artifact loses its grammars
 **Done when** opening any of the 22 colours at least 93% of its rules, first load does not change, and
 adding a 23rd is a JSON file and a name.
 
+### Tier 2.5 - a terminal, and the guests behind it (1-2 weeks)
+
+The owner's call: **ferrite is the guest that ships**, unkernel and waarm64 are options that are fetched
+if someone wants them. That split is also what keeps the terminal working in both target browsers -
+ferrite needs nothing special, unkernel needs JSPI and therefore a recent browser, and a terminal that
+is blank on an older Firefox is not one of the two browsers we promised.
+
+| guest | what it is | download (gzipped) | guest RAM | needs |
+|---|---|---:|---:|---|
+| **ferrite** + coreutils, bundled | a `no_std` x86_64 Linux-ABI kernel in wasm, plus uutils coreutils built for `wasm32-wasip1` through its WASI preview1 host | `ferrite.wasm` 893 KB + `coreutils.wasm` 3.5 MB = **4.4 MB** | small | nothing |
+| **unkernel** + Alpine, optional | real Linux 7.3 kernel compiled to wasm with a real MMU, unmodified aarch64 user space through `kwemu` | 3.9 MB + 3.9 MB = **~7.8 MB** | 48 MiB | **JSPI**, and `MIT AND GPL-2.0-only` |
+| same, Debian | the 74.2 MB `debian.erofs` root - GNU coreutils, bash, perl, apt | **~78 MB** | more | JSPI |
+| **waarm64**, optional | a whole AArch64 *machine*: UEFI, virtio, PLINTH, Vulkan over WebGPU | **unmeasured** - it publishes nothing; you build the core from nightly Rust and supply a distro image (Alpine ~50 MB, Debian ~350 MB) | multi-GiB | a build of your own |
+
+How it fits together, and what it costs:
+
+- **The guest trait, not a guest.** Ferrite is `run(line) -> {out, err, code}` over a file bridge;
+  unkernel and waarm64 are *boot a machine, attach a console, mount a folder*. The terminal view must
+  only know "a console and a runner", or the second guest is a rewrite.
+- **The expensive part is the editor side, not the guest.** `terminal` and `terminal_view` are gated
+  struct fields with ~535 use-sites, and `ghostty_vt` - the port's own terminal core - is C, the same
+  wall as Oniguruma. Either build it with a libc shim or put a Rust VT crate behind the same interface.
+  **Probe that first**: no VT parser, no terminal, and everything below is moot.
+- **Ferrite already has the command loop.** Its `wasi.js` exports `runCommand(kernel, line, modules,
+  opts)`, `kernelPrint`/`kernelPut`, and `readKernelFile`/`writeKernelFile`/`removeKernelFile`. Ship
+  `coreutils.wasm` (the multicall, `argv[0]` dispatch) rather than the seven single-tool modules: they
+  are 17.9 MB together against 10.2 MB for the multicall, because each carries its own copy of std.
+- **Alpine is not a bare box: its whole userland is BusyBox.** The 3.9 MB root carries one 798 KiB
+  multicall binary with **304 applets** - `ls cp mv rm mkdir find grep sed awk cut sort uniq wc head
+  tail tr tee xargs tar gzip unzip less vi ps top kill mount df du stat diff md5sum sha256sum env
+  printf seq timeout nohup` and so on - plus `apk` (248 KiB) and musl. What it lacks is GNU: no `bash`
+  (only `ash`), no `zip`, no `grep -P`, no `jq`, `perl`, `python`, `git`, `curl` or `man`, and most
+  tools take fewer flags than their GNU cousins. But `apk add` reaches the real Alpine mirrors through
+  the Wisp proxy and writes into an **overlay root over a persistent ext4 disk in OPFS**, so the 3.9 MB
+  is a floor, not a ceiling - `apk add python3` is 3.4 s, `htop` installs on demand, and a command that
+  is not installed gets its package installed for it. Debian's 74 MB buys nothing this cannot fetch.
+- **The guest trait has a second, already-shipped implementation.** unkernel's SDK is `vm.exec("uname",
+  ["-a"]) -> {stdout, stderr, exitCode}`, `vm.spawn(file, args, {pty})`, `vm.mount("/work", ...)` and
+  `commands: { name: fn }`, which publishes a host function as a guest binary - so the trait ferrite
+  needs for `runCommand` is the shape a real guest already speaks, and the editor can hand its own verbs
+  (`open`, `format`, `git`) to the shell without a second shell.
+- **The shell is ours, host-side.** `|`, `>`, `&&`, `;`, `cd` need no kernel support when the host owns
+  both ends - it can run one applet with the next's stdin. What it cannot do is background jobs, or
+  interrupt a running applet: a wasm call cannot be trapped mid-flight, so `Ctrl+C` lands between
+  commands. That boundary is exactly what an optional real-Linux guest buys.
+- **Do not build `grep` or `find` for the terminal.** They are separate uutils projects anyway, and the
+  port already has ripgrep's engine in `crates/search` and the walk in `files::browser`. A terminal
+  `grep` would duplicate a better implementation, slower, in a sandbox.
+- **The cwd has to be the editor's folder**, or the terminal is a toy. Verify that `fd_readdir`,
+  `mkdir` and `unlink` reach the workspace before calling it useful - ferrite's `wasmfs` grew a real
+  tree for exactly this, and the earlier limits (a flat 512 KiB arena, `fd_readdir` as `ENOSYS`) are
+  what to check against.
+
+Two blockers to name up front. **`spawn` needs cross-origin isolation**: ferrite builds a child
+instance with `new WebAssembly.Instance` inside a host call, which Chrome allows above 8 MB only behind
+COOP/COEP, and `coreutils.wasm` is 10 MB - **GitHub Pages cannot send those headers**, so a shell that
+forks children does not work on the current host. Commands and host-side pipes do. And **unkernel needs
+JSPI**, which is why it is the optional guest and not the shipped one: its own support table
+(`github.com/pithings/unkernel`) reads Chrome/Edge 137+, Firefox 153+, Safari 27+, so it is not
+Chrome-only, but it is recent-only and anything older is told what it is missing. Check our two
+browsers before offering it - on paper both pass, on paper is not the same as on the page.
+
+The Debian row is the one the BusyBox bullet deletes: with `apk` working there is nothing a 74 MB root
+buys that a 3.9 MB one cannot fetch, so Debian stays in the table only as the way to prove the guest
+is a real machine.
+
 ### Tier 3 - where "easy porting" ends (weeks each)
 
 1. **Search at scale** (1 week). Today's walk is one synchronous pass, fine for a folder and not for a
@@ -310,8 +376,9 @@ than an editor, and a page has no business claiming one.
 - **4 GB is the wasm memory ceiling** and a fat-LTO release build wants more than this sandbox has. Fine
   today; the C++ grammar's 54 MB would be 80-100 MB in a tab and a pathological future grammar could be
   worse.
-- **GitHub Pages serves gzip, no brotli, and no headers.** So the 29% that brotli is worth needs a host
-  change, and `COOP`/`COEP` - if threads are ever wanted - are impossible there.
+- **GitHub Pages serves gzip, no brotli, and no headers.** That now blocks two separate things: the 29%
+  brotli is worth, and ferrite's `spawn` path, which needs `COOP`/`COEP` because it instantiates a 10 MB
+  child synchronously. Any serious terminal or a smaller first load both want the same change of host.
 
 ## Ferrite
 
