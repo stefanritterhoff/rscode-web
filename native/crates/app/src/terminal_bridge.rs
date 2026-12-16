@@ -57,11 +57,6 @@ pub fn set_notify(notify: Rc<dyn Fn()>) {
     NOTIFY.with(|slot| *slot.borrow_mut() = Some(notify));
 }
 
-/// Drops the handler a window registered, so a closed window is not woken by a late write.
-pub fn clear_notify() {
-    NOTIFY.with(|slot| *slot.borrow_mut() = None);
-}
-
 /// Runs the registered handler, if there is one: the borrow is taken and dropped before the call, so a handler that
 /// itself writes into this module does not meet its own `RefCell`.
 fn notify() {

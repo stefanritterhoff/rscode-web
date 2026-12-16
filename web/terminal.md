@@ -103,6 +103,8 @@ module's exports, `globalThis.rscode.term.key` and `.paste` are the page's, and 
 builds the pair once. `rscode_term_rows/cols` are the module's own business - the workbench knows its
 panel's size and resizes the engine itself.
 
+`rscode_toggle_terminal` is the one name the seam needs beyond those four, and only because the chord cannot be a keybinding: `Ctrl+\`` is `Backquote` on a US board and *shifted* `Equal` on a German one, so the workbench's matcher never produces the chord it binds, and the page is the only side that sees the raw event. The page matches every spelling a board emits (`Backquote`, `Equal`, `` ` ``, `´`, `Dead`) and asks Rust, which sets a flag for the next frame to take with `take_toggle()`; that frame flips the panel's `Terminal` tab through `Workbench::toggle_terminal`, the same method the command palette entry and `workbench.action.terminal.toggleTerminal` run.
+
 ## What the shim answers, and what it declines
 
 Every preview1 import is answered; none traps. The ones that cannot be honest are answered with the
@@ -159,12 +161,13 @@ it already was: `web/app/terminal.js`, which keeps the prompt, the echo, the his
 it had as a panel - and stops drawing. It writes bytes into the terminal instead, and reads keystrokes out
 of it.
 
-That bridge is two directions and four names:
+That bridge is two directions, four names and one ask:
 
 ```js
 // The page calls these, exported from the module (wasm-bindgen, `crates/app/src/terminal_bridge.rs`).
 rscode_term_write(bytes: Uint8Array)   // feed the VT: output, prompt, echo - everything on screen
 rscode_term_done(code: number)         // a command finished; the caret goes back to the prompt
+rscode_toggle_terminal()               // the page's Ctrl+`: show or hide the panel's Terminal tab
 
 // Rust calls these, on the object the page published (like `globalThis.rscode.fs`).
 globalThis.rscode.term.key(bytes: Uint8Array)   // one keystroke, already encoded to what a terminal sends
@@ -183,3 +186,5 @@ that knows about application-cursor mode and modifiers.
 **What is the page's still.** The shell, the prompt's text - `user@rscode:/path$` - the history, the
 completion, and knowing when a command is running. Those are the parts N19 built and tested, and they did
 not change except for where they write.
+
+**Where it is drawn.** Not in the page at all: the grid is `crates/app/src/workbench/terminal_view_web.rs`, a `PanelView` registered under the `terminal` id, so it is the panel's default container and `Ctrl+J` shows it like any other. Rows are read from the engine on `Term::damage`, shaped once and cached, and repainted from that cache when the damage is `Damage::None`; the palette is rebuilt from the theme and handed to the engine with `set_palette` when its fingerprint changes. The label the crate reads is a `Cell` and not a glyph-bearing cell, so a combining mark that the engine attaches to a cell is dropped on the way to the screen.
