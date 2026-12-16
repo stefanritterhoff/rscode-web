@@ -40,7 +40,8 @@ rscode's documents still govern what is being ported and are not restated here: 
 - the shim is two engines: 8,868 of 17,387 patterns compile, lookaround's 13,469 are refused by name and
   their rules dropped - which is why `rust` has no block comments and `js`/`ts`/`css` lose half their
   colours (N13)
-- next, in the order under "The order": the shim's dialect, then the find widget's `Escape`, then N6
+- next, in the order under "The order": the shim's dialect, then the find widget's `Escape`, then N6;
+  and everything past v1 - five tiers, three of them days rather than weeks - is under "After v1"
 
 ## The goal
 
@@ -218,6 +219,99 @@ Written down because it is otherwise only in a conversation. Each line says why 
 6. **N6 searching the folder.** After the probe, so the decision has evidence.
 7. **The phone budget pass, then ferrite as a product.** Both are large and both want the editor
    settled first; the phone pass is the one that changes a number a user feels.
+
+## After v1
+
+v1 is the sentence in "The goal": open a folder, edit, save, colour it, search it, one URL, Chrome and
+Firefox. Closing it is Tier 0, and it is close - four of those five already work. The tiers after it are
+ordered by what they unlock, not by what is easiest, and each says what it costs at the pace this has
+gone. Estimates past Tier 2 are guesses; the sizes in Tiers 0-2 are the ones this branch has been
+hitting.
+
+### Tier 0 - close v1 (2-3 days)
+
+| work | why it is here | size |
+|---|---|---|
+| Compile a grammar on first use of its language, cached | every later language decision depends on it: eagerly compiling all 51 is 4.7 s and 673 MB, one at a time is 2 MB for Rust | 0.5 d |
+| N13: `fancy-regex` as the shim's second engine | Rust goes from 78 of 103 rules to **103**, block comments and operators included, and the fleet to 93.5% | 1 d |
+| N13's conformance pass against the Oniguruma oracle | compiling is not matching; `constructs.rs` already knows how to ask | 0.5 d |
+| N6: find in files, a Rust walk over `files::browser` | the only v1 bullet never started, needs no new decision | 1 d |
+| N9's residue: the find widget's first `Escape` | one small fix in a file nobody has open | 0.1 d |
+| Assert the artifact in CI: grep the module for `source.rust` | two releases published a page with no languages because nothing looked inside the artifact | 0.1 d |
+| Gate the 946,596 bytes of JSON schema a page cannot use | 160,346 gzipped and not one byte of it is read | 0.1 d |
+| `panic = "abort"`, one run to see if it moves | independent of the names, which stay (`decisions.md`) | 0.1 d |
+| Take folding, multi-cursor and the minimap from "the same modules" to "it does that" | `README-web.md` says they have not each been checked; they are claimed, not shown | 0.5 d |
+
+**Done when** a Rust repository opens, colours completely, searches, saves and survives a reload, the
+module is under 13.3 MB gzipped, and CI fails if the artifact loses its grammars.
+
+### Tier 1 - what a page needs that the desktop got for free (3-4 days)
+
+- **OPFS for `user_data`** (0.5 d). Until it exists a reload loses the recent list, window geometry and
+  untitled workspaces; `decisions.md` says so. It is a decision before it is work, and a small one.
+- **Watching the folder** (1 d). A page has no inotify. Polling the open folder on window focus is the
+  honest version, and it is what makes a file edited outside the tab show up.
+- **A service worker and content-hashed assets** (0.5 d). Pages revalidates every ten minutes; a hash
+  plus a runtime cache makes a repeat visit free and the page work offline, which `README-web.md` already
+  claims. `vscode.dev` does exactly this.
+- **Clipboard on Firefox** (0.5 d). `writeText` needs a user gesture; the copy path must be checked in
+  Firefox rather than assumed from Chromium.
+- **IME and accessibility** (1 d). Composition events and `accesskit` are the two places a page behaves
+  differently from a desktop, and the owner's call that visuals outrank accessibility (`decisions.md`)
+  makes this a polish item rather than a blocker.
+- **A benchmark that runs** (1 d). `globalThis.rscode.metrics` already reports startup; a page that
+  charts it, plus a `bench.mjs`, turns "2,052 ms to a drawn frame" from a claim into a trend.
+
+### Tier 2 - the language fleet (2-3 days)
+
+- **N16: grammars fetched, not bundled** (1.5 d). The manifest stays in the module; the text moves out
+  under content-hashed names; the negative-cache trap in `Registry::grammar` is the thing to get right.
+- **Prefetch by folder contents** (0.5 d) so the round trip is invisible: when a folder opens, look at
+  the extensions it holds and fetch those grammars in the background.
+- **Widen `LANGUAGES` to the ~22 common languages** (0.5 d), with the 8 KB rule budget that drops the 25
+  monsters - including C++'s 282,084-byte rule, which is what OOMs fancy 0.21.
+- **The 51-grammar fleet behind a flag** (0.5 d) for anyone who wants the long tail (C++, LaTeX, Verilog).
+  With grammars fetched, a language nobody opens costs nothing, which is the whole argument for N16.
+
+**Done when** opening any of the 22 colours at least 93% of its rules, first load does not change, and
+adding a 23rd is a JSON file and a name.
+
+### Tier 3 - where "easy porting" ends (weeks each)
+
+1. **Search at scale** (1 week). Today's walk is one synchronous pass, fine for a folder and not for a
+   repository. Chunking it across frames needs no threads; ripgrep through a process needs Tier 3.3.
+2. **The extension host** (weeks to months, the single biggest item). `crates/exthost` is already a wasm
+   crate with its transport gated out; what is missing is a `Worker` to host it, the `main_thread_*`
+   half (~1,800 lines) and a decision about *which* extensions ship in a page with no marketplace. This
+   is the difference between an editor that looks like VS Code and one you can extend.
+3. **The ferrite seam** (1 week for the probe, then per consumer). One adapter between
+   `globalThis.rscode.fs` and WASI preview1 gives the page a *process* - the thing `vscode.dev`
+   structurally cannot have. It unlocks `git`, `rg`, LSP servers and a shell, none of which are expressible
+   in a page today. WASI preview1 has no spawn and no pty, so an applet is one-shot with argv and stdio.
+4. **The terminal** (weeks). Depends on 3 for a pty and on `ghostty_vt` compiling for wasm, which is C
+   the same way Oniguruma is.
+5. **A language server** (weeks). Either `exthost`'s TypeScript one (so 2 first) or a native client over
+   ferrite's process (so 3 first). Until one exists the editor has colours and no completion, which is
+   the widest gap left against `vscode.dev`.
+6. **Debug, notebooks, webviews, SCM** (months; each is a consumer of 2 and/or 3). `debug` and `scm` need
+   a process, `notebooks` and `webviews` need the extension host.
+
+### Not ported, on purpose
+
+Remote, tunnels, Codespaces, settings sync, updates, telemetry, authentication, chat and agents, a second
+instance. `decisions.md` carries the reasons; the short version is that each of them is a service rather
+than an editor, and a page has no business claiming one.
+
+### What could stop all of it
+
+- **`gpui_web` is one vendor's crate.** Every frame the port draws goes through it, and the port's own
+  fix to it (the `InputHandler` trait) was an upstream patch. If `longbridge/gpui-fast` stalls, the
+  window does not build.
+- **4 GB is the wasm memory ceiling** and a fat-LTO release build wants more than this sandbox has. Fine
+  today; the C++ grammar's 54 MB would be 80-100 MB in a tab and a pathological future grammar could be
+  worse.
+- **GitHub Pages serves gzip, no brotli, and no headers.** So the 29% that brotli is worth needs a host
+  change, and `COOP`/`COEP` - if threads are ever wanted - are impossible there.
 
 ## Ferrite
 
