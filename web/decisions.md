@@ -388,3 +388,30 @@ Two traps this decision creates, both written down in N16 so they are not discov
 `Registry` that caches `None` as "this language has no grammar" will never colour anything whose
 fetch landed late, and GitHub Pages' `max-age=600` makes an unhashed grammar re-download every ten
 minutes, so the URL carries the content's hash.
+
+## Debug information stays in the served module
+
+The name section is a quarter of the published module by weight - 10,403,414 raw bytes, 1,366,160
+gzipped, 647,183 once brotli is in front of it - and `fmt` machinery is another 2.4% of the code
+section. Both were measured and both stay.
+
+Not because they are free, but because of what they buy. The names are what a panic prints instead of
+`wasm-function[4123]`, and they are also the only thing that makes a wasm profile readable - Firefox
+Profiler and Chrome's wasm debugging symbolicate by them, so stripping the served module would cost the
+perf work the same stroke. The panic messages are this port's own sentences (`"the compiled-in language
+contributions do not parse"`, `"VSCODE_SRC {}: no extensions folder to compile the languages in from"`),
+several of which did the diagnosing in a single line. Together they are about 1% of the transfer for the
+whole of the ability to find out what broke.
+
+And the shape of `fmt` argues against attacking it anyway: 432,408 bytes over 2,015 functions, and it is
+mostly other people's `Display` impls - jiff's date errors (24,306 bytes for one), naga's shader
+validators, `core::fmt::float` - so cutting this port's own `format!` sites would not move it much.
+`panic_immediate_abort` would take perhaps half of that and cost every message; it also needs
+`-Z build-std` on nightly, which the pinned 1.100.0 toolchain is not.
+
+`panic = "abort"` is the exception and is not the same trade: it removes unwinding tables for a
+mechanism wasm32 does not have, keeps the names, and keeps the messages. It is one line in
+`[profile.release]` and one CI run to find out whether it moves anything at all.
+
+So the bundle's remaining levers are brotli (a hosting decision), the 946,596 bytes of JSON schema a
+page cannot use (`web/plan.md`), and possibly the image/SVG stack - not the debug information.
