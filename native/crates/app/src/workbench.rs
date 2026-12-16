@@ -840,6 +840,42 @@ impl Render for Workbench {
     }
 }
 
+/// A page's stores, opened from its data folder before the window's first frame, and the recently opened list
+/// read back from them.
+///
+/// The paths are upstream's, under the one home a page has - `crate::AppState::user_data`, which the page's boot
+/// sets to the folder the page holds (`files::browser::root()`, `main.rs`) - so the default profile's
+/// `User/globalStorage/state.vscdb` (`exthost::main_thread_storage::MainThreadStorage::open`), the folder's
+/// `User/workspaceStorage/<id>/state.vscdb` (`workspace_storage` of the same file) and the application-shared
+/// `sharedStorage/state.vscdb` the recently opened list lives in - which `main.rs` keeps in
+/// `~/.vscode-gpui-shared` on a host, a folder a page has no equivalent of, so the page's home stands in for it.
+///
+/// `storage` reads and writes the files through `files::fs`, installed first, because `std::fs` answers
+/// `Unsupported` on `wasm32-unknown-unknown` and would leave every store in memory - which is why a reload used
+/// to lose the recently opened list and the view state (`web/decisions.md`, "A page's data folder is the folder
+/// it opened").
+///
+/// The application storage is the profile's, as it is on a host in the default profile (`main.rs`), and the
+/// workspace storage is in memory when the page has no folder - a window without a workspace, which keeps none.
+#[cfg(target_family = "wasm")]
+fn page_stores(workspace: Option<&Workspace>, cx: &Context<Workbench>) -> (Arc<Mutex<Storage>>, Arc<Mutex<Storage>>, Arc<Mutex<Storage>>, Arc<Mutex<Storage>>, crate::recently_opened::RecentlyOpened) {
+    /// `files::fs::write` as the store's writer: it makes the file's folders on the way, as `FileService.writeFile`
+    /// does, which a page's write has to because the folder of a store - `User/globalStorage` - is new the first time.
+    fn page_write(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+        files::fs::write(path, contents)
+    }
+    storage::page::use_file_system(files::fs::read, page_write);
+    let user_data = cx.global::<crate::AppState>().user_data.clone();
+    let profile = Arc::new(Mutex::new(Storage::open(&user_data.join("User/globalStorage/state.vscdb"))));
+    let workspace_storage = match workspace {
+        Some(workspace) => Storage::open(&user_data.join("User/workspaceStorage").join(exthost::session::workspace_id(workspace)).join("state.vscdb")),
+        None => Storage::in_memory(),
+    };
+    let shared = Arc::new(Mutex::new(Storage::open(&user_data.join("sharedStorage/state.vscdb"))));
+    let recently_opened = crate::recently_opened::load(&mut shared.lock().unwrap());
+    (profile.clone(), profile, Arc::new(Mutex::new(workspace_storage)), shared, recently_opened)
+}
+
 impl Workbench {
     pub fn new(theme: Theme, app_root: PathBuf, workspace: Option<Workspace>, languages: Languages, settings: Arc<Mutex<Settings>>, host: HostSync, cx: &mut Context<Self>) -> Self {
         // The OS the workbench follows, before anything asks: the platform's answer in a page, a no-op on a host,
@@ -853,6 +889,20 @@ impl Workbench {
         if let Some(workspace) = &workspace {
             configuration::load_page_settings(&settings, workspace);
         }
+        // The stores, before anything reads one: a host's are `main.rs`'s to open - it has the profile folders, and
+        // `open_window` replaces these before the first frame - while a page has no profile and opens them from its
+        // data folder here (`page_stores`), so the recently opened list the menu bar draws is the one the last page
+        // left.
+        #[cfg(not(target_family = "wasm"))]
+        let (profile_storage, application_storage, workspace_storage, shared_storage, recently_opened) = (
+            Arc::new(Mutex::new(Storage::in_memory())),
+            Arc::new(Mutex::new(Storage::in_memory())),
+            Arc::new(Mutex::new(Storage::in_memory())),
+            Arc::new(Mutex::new(Storage::in_memory())),
+            crate::recently_opened::RecentlyOpened::default(),
+        );
+        #[cfg(target_family = "wasm")]
+        let (profile_storage, application_storage, workspace_storage, shared_storage, recently_opened) = page_stores(workspace.as_ref(), cx);
         let accessibility = accessibility::AccessibilityState::new(&app_root, cx);
         let mut workbench = Workbench {
             theme,
@@ -1042,9 +1092,9 @@ impl Workbench {
             menubar_update: None,
             menubar_focus: Default::default(),
             host_model_release: None,
-            profile_storage: Arc::new(Mutex::new(Storage::in_memory())),
-            application_storage: Arc::new(Mutex::new(Storage::in_memory())),
-            workspace_storage: Arc::new(Mutex::new(Storage::in_memory())),
+            profile_storage,
+            application_storage,
+            workspace_storage,
             user_data_profiles: Default::default(),
             icon_select: Default::default(),
             appearance: None,
@@ -1070,8 +1120,8 @@ impl Workbench {
             workspace_trust: Default::default(),
             resource_to_compare: None,
             clipboard_compare_count: 0,
-            shared_storage: Arc::new(Mutex::new(Storage::in_memory())),
-            recently_opened: Default::default(),
+            shared_storage,
+            recently_opened,
             dialogs: Vec::new(),
             lifecycle: Default::default(),
             text_file_editor_tracker: Default::default(),

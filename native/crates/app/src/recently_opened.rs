@@ -103,6 +103,21 @@ pub fn load(shared: &mut Storage) -> RecentlyOpened {
     recent
 }
 
+/// `addRecentlyOpened` for a window's workspace: its workspace file, else its folder's URI as `IRecentFolder` has it,
+/// and nothing for an untitled workspace - workspacesHistoryMainService.ts does not remember those. The entry
+/// `addRecentlyOpened` of `main.rs` stores for the workspace a window was opened on, named here so that the folder a
+/// page enters is remembered through the same rule as the folder a host starts on.
+pub fn workspace_entry(workspace: &Workspace) -> Option<Value> {
+    if workspace.file.as_deref().is_some_and(config::workspace::is_untitled_workspace) {
+        return None;
+    }
+    Some(match &workspace.file {
+        Some(file) => entry(Kind::Workspace, file, None),
+        // `IRecentFolder.folderUri`: the folder's `uri` as `URI.toString()`.
+        None => json!({ "folderUri": workspace.folders[0].uri().to_string(false) }),
+    })
+}
+
 /// `addRecentlyOpened`: the new entries first, then the stored ones not among them, at most 500 of each.
 pub fn add(shared: &mut Storage, entries: Vec<Value>) {
     let mut added = RecentlyOpened::default();

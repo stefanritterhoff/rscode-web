@@ -412,16 +412,18 @@ impl Workbench {
             let change = self.settings.lock().unwrap().update_workspace_trust(self.workspace_trust.is_trusted());
             self.configuration_changed(&change, before, cx);
         }
-        // workspacesHistoryMainService.ts: entering a workspace adds it to the recently opened.
-        // The recent list is written to the user data folder, which a page answers `/rscode` and cannot write
-        // (`web/decisions.md`).
-        #[cfg(not(target_family = "wasm"))]
-        crate::add_recently_opened(&mut self.shared_storage.lock().unwrap(), Some(&workspace), std::iter::empty());
+        // workspacesHistoryMainService.ts: entering a workspace adds it to the recently opened. A host's `main.rs`
+        // keeps that list in `~/.vscode-gpui-shared` and a page keeps it in its data folder, written through
+        // `files::fs` (`crate::workbench::page_stores`), so the folder entered here is an entry the next reload reads
+        // back and the menu bar's Open Recent lists after this frame (`web/decisions.md`).
+        if let Some(entry) = crate::recently_opened::workspace_entry(&workspace) {
+            crate::recently_opened::add(&mut self.shared_storage.lock().unwrap(), vec![entry]);
+        }
+        #[cfg(target_family = "wasm")]
+        self.recently_opened_changed(window, cx);
         // A page spawns no extension host process, so an entered workspace has none to start on it.
         #[cfg(not(target_family = "wasm"))]
         self.start_extension_hosts(window, cx);
-        #[cfg(target_family = "wasm")]
-        let _ = window;
     }
 
     /// `windowCommands.ts` `SET_ROOT_FOLDER_COMMAND_ID`, for a page: the folder a dialog picked becomes this window's
