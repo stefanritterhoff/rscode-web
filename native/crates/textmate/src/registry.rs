@@ -22,10 +22,12 @@ struct Definition {
 
 /// The text of a grammar file by its path: `TMGrammarFactory`'s `ITMGrammarFactoryHost.readFile`, which the factory
 /// hands vscode-textmate's `Registry` as `loadGrammar`. A desktop answers it from the extension's folder with
-/// `std::fs`; a browser has no folder to read, so it is given the text the build compiled in - and a grammar file it
-/// was not given is a grammar that does not load.
+/// `std::fs`; a browser has no folder to read, so it is answered from the page's cache - which the page fills with a
+/// fetch the first time a language is opened - and a grammar file the page does not hold is a grammar that does not
+/// load yet. `Cow` rather than `&'static str` because that text is owned: the module carries the language metadata and
+/// no grammar body at all (`web/plan.md`, N17).
 #[cfg(target_family = "wasm")]
-pub type GrammarFiles = fn(&Path) -> Option<&'static str>;
+pub type GrammarFiles = fn(&Path) -> Option<Cow<'static, str>>;
 
 #[derive(Default)]
 pub struct Registry {
@@ -50,15 +52,14 @@ impl Registry {
         self.grammars.get_mut().clear();
     }
 
-    /// `ITMGrammarFactoryHost.readFile` for one grammar: borrowed from the module in a browser, read from the disk on a
+    /// `ITMGrammarFactoryHost.readFile` for one grammar: from the page's cache in a browser, read from the disk on a
     /// desktop.
     fn read_file(&self, path: &Path) -> Result<Cow<'static, str>, String> {
         #[cfg(target_family = "wasm")]
         {
             self.files
                 .and_then(|files| files(path))
-                .map(Cow::Borrowed)
-                .ok_or_else(|| format!("{} is not compiled into this module", path.display()))
+                .ok_or_else(|| format!("{} is not in the page's grammar files yet", path.display()))
         }
         #[cfg(not(target_family = "wasm"))]
         {
@@ -132,6 +133,10 @@ impl Registry {
 
     /// `createGrammar`: the grammar of a language with its contribution's settings; `None` when no
     /// grammar is contributed for it or its file does not load.
+    ///
+    /// A `None` is cached, as `SyncRegistry._grammars` caches it, which is right for a grammar that does not parse and
+    /// wrong for one whose file has not arrived: a browser asks this only once the page holds the language's files
+    /// (`crate::languages::Languages::grammar_in_page`), so absence never becomes that `None` (`web/plan.md`, N16).
     pub fn grammar(&self, language: &str) -> Option<Rc<Grammar>> {
         if let Some(grammar) = self.grammars.borrow().get(language) {
             return grammar.clone();
