@@ -6,3 +6,4 @@ pub mod query;
 pub mod ripgrep;
 pub mod search_paths;
 pub mod text_search;
+pub mod walk;
