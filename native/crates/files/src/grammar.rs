@@ -58,14 +58,16 @@ pub fn request(language: &str) -> bool {
 }
 
 thread_local! {
-    /// The handler a language's arrival wakes: `Workbench::new` arms it, `rscode_grammar_ready` calls it.
-    static ARRIVED: RefCell<Option<Box<dyn Fn(&str)>>> = const { RefCell::new(None) };
+    /// The handlers a language's arrival wakes: `Workbench::new` adds one per window, `rscode_grammar_ready` calls
+    /// them all - a second window must not take the first one's wake-up with it, and a dropped workbench's handler
+    /// stays harmless because it only sends into a channel nobody reads.
+    static ARRIVED: RefCell<Vec<Box<dyn Fn(&str)>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Arms the answer to a fetch that landed: `handler` is called once per language, with the language, on the page's
-/// thread. One handler, as one workbench re-tokenizes the documents of that language.
+/// Adds the answer to a fetch that landed: `handler` is called once per language, with the language, on the page's
+/// thread. One handler per window, and each re-tokenizes the documents of that language.
 pub fn on_arrival(handler: Box<dyn Fn(&str)>) {
-    ARRIVED.with(|arrived| *arrived.borrow_mut() = Some(handler));
+    ARRIVED.with(|arrived| arrived.borrow_mut().push(handler));
 }
 
 /// The page's word that a language's files are all in its cache - the one function this module exports for the page
@@ -74,7 +76,7 @@ pub fn on_arrival(handler: Box<dyn Fn(&str)>) {
 #[wasm_bindgen]
 pub fn rscode_grammar_ready(language: &str) {
     ARRIVED.with(|arrived| {
-        if let Some(handler) = arrived.borrow().as_ref() {
+        for handler in arrived.borrow().iter() {
             handler(language);
         }
     });
