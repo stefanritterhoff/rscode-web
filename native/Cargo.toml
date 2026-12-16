@@ -27,6 +27,11 @@ todo = "deny"
 unimplemented = "deny"
 
 [workspace.dependencies]
+# The terminal's engine (`web/decisions.md`): the terminal model from Alacritty, which builds for wasm from
+# master - crates.io 0.26.0 predates alacritty#9101, so the pin is a commit, like `gpui-fast` and
+# `libghostty-rs` above.
+alacritty_terminal = { git = "https://github.com/alacritty/alacritty", package = "alacritty_terminal" }
+terminal = { path = "crates/terminal" }
 anyhow = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }

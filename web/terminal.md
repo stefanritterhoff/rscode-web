@@ -17,20 +17,25 @@ terminal is used for over an open folder - `ls`, `cat`, `grep -rn`, `sed`, `wc`,
 `head`, `du`, `tree`, `xargs` apart - and it is why there is no PTY, no job control and no signal
 handling: nothing here outlives one command.
 
-## The four halves
+## The parts
 
 ```
-busybox.wasm          wasm32-wasip1, built by web/tools/build-busybox.sh
+busybox.wasm            wasm32-wasip1, built by web/tools/build-busybox.sh
       ^ imports wasi_snapshot_preview1
-web/app/wasi.js       the preview1 shim, and the runner: one instance per command
-web/app/wasi-tree.js  the shim's Tree over the page's tree, writes through the page's queue
+web/app/wasi.js         the preview1 shim, and the runner: one instance per command
+web/app/wasi-tree.js    the shim's Tree over the folder the page has open
       ^ exports createEngine / run over a Tree
-web/app/shell.js      the shell: quotes, globs, variables, pipes, redirects, builtins
-      ^ exports createShell
-web/app/terminal.js   the panel: scrollback, prompt, input, history, completion
-      ^ exports mount
-web/app/index.html    two lines: build the Tree, mount the panel
+web/app/shell.js        the shell: quotes, globs, variables, pipes, redirects, builtins
+web/app/terminal.js     the line editor: prompt, echo, history, completion - and no DOM at all
+      ^ globalThis.rscode.term.run / .key, answered by rscode_term_write
+crates/terminal         the VT engine (alacritty_terminal) and the keystroke-to-bytes table
+crates/app              terminal_view: the grid, drawn by GPUI, in the workbench's bottom panel part
 ```
+
+The split is by who owns the screen, and after N20 that is one side only: **the page writes every byte
+that reaches the grid** - the prompt, the echo of what was typed, and each command's output - and the Rust
+side interprets them. Nothing in Rust draws a prompt of its own, so there is one owner of the terminal's
+contents and the scrollback is one stream.
 
 ## The contracts
 
@@ -81,10 +86,22 @@ listed itself yet, and that means "run it and let the engine answer" - which is 
 engine returns `undefined` rather than `[]` before busybox's `--list` has run.
 
 ```js
-// web/app/terminal.js
-export function mount({ element, engine, shell, tree }) -> Terminal
-// Terminal: { open(), close(), toggle(), focus(), isOpen(), busy() }
+// web/app/terminal.js - no DOM, no element: it owns the line and writes bytes
+export function createLineEditor({ engine, shell, tree, write, done }) -> LineEditor
+//   write(bytes: Uint8Array | string)   what reaches the grid: prompt, echo, output
+//   done(code: number)                  a command finished
+// LineEditor: {
+//   key(bytes),        // a keystroke, already encoded by crates/terminal/src/keys.rs
+//   paste(text),       // a paste from the browser
+//   start(),           // write the first prompt
+//   busy(),            // a command is running
+// }
 ```
+
+The four bridge names above are the whole seam: `rscode_term_write` and `rscode_term_done` are the
+module's exports, `globalThis.rscode.term.key` and `.paste` are the page's, and `web/app/index.html`
+builds the pair once. `rscode_term_rows/cols` are the module's own business - the workbench knows its
+panel's size and resizes the engine itself.
 
 ## What the shim answers, and what it declines
 
@@ -127,11 +144,42 @@ here because both are the first things a reader will type: `$(...)` is a second 
 `createShell` can run one, so it is a small gap, not a missing design; job control needs a process
 model preview1 does not have, and it is not coming.
 
-## Why the panel is DOM and not GPUI
+## Where the terminal is drawn, and who owns the line
 
-`ghostty_vt` does not compile for wasm (11 of 13 crates check; it and `treesitter` do not), and the
-workbench's terminal module is behind the v1 fence with it. A terminal drawn by the port therefore
-costs porting that module plus a VT engine, which `web/plan.md` prices in weeks. The panel here is
-the page's own, in the page shell the pickers and the grammar fetch already live in, and it is
-`globalThis.rscode.term` - one object - so the day the workbench draws its own panel, the engine,
-the shim and the shell stay and the surface is what is replaced.
+**The engine is `alacritty_terminal`, from git master**, compiled into `app.wasm`: the reasoning, the
+measurements and the two claims that turned out wrong are in `web/decisions.md`. The short version is that
+Ghostty's engine has a better wasm artifact and cannot be called from our Rust (for wasm it is a standalone
+module, not a static library), while `alacritty_terminal` is a library that happens to build for wasm from
+master - so cells are borrowed per frame rather than copied, and `Term::damage` means only what changed is
+drawn again.
+
+**There is still no pty, and that decides the seam.** WASI preview1 has no pty and the applet is one-shot,
+so nothing echoes input for us and there is no readline in the guest. The line editor therefore stays where
+it already was: `web/app/terminal.js`, which keeps the prompt, the echo, the history ring and the completion
+it had as a panel - and stops drawing. It writes bytes into the terminal instead, and reads keystrokes out
+of it.
+
+That bridge is two directions and four names:
+
+```js
+// The page calls these, exported from the module (wasm-bindgen, `crates/app/src/terminal_bridge.rs`).
+rscode_term_write(bytes: Uint8Array)   // feed the VT: output, prompt, echo - everything on screen
+rscode_term_done(code: number)         // a command finished; the caret goes back to the prompt
+
+// Rust calls these, on the object the page published (like `globalThis.rscode.fs`).
+globalThis.rscode.term.key(bytes: Uint8Array)   // one keystroke, already encoded to what a terminal sends
+globalThis.rscode.term.paste(text: string)      // a paste, whether or not the terminal is in bracketed mode
+```
+
+A keystroke travels out and comes back as bytes, which looks like a detour and is what keeps the echo
+honest: the same path handles backspace, ctrl-c's `^C`, a command that switches to the alternate screen and
+one that redraws a progress bar with `\r`.
+
+**What moved into Rust.** Interpreting the stream: SGR colour, cursor motion, erase, scroll regions,
+alternate screen, wide and combining characters, bracketed paste, mouse reporting modes, resize reflow,
+scrollback, `Term::damage` for redrawing, and the keystroke-to-bytes table (`crates/terminal/src/keys.rs`)
+that knows about application-cursor mode and modifiers.
+
+**What is the page's still.** The shell, the prompt's text - `user@rscode:/path$` - the history, the
+completion, and knowing when a command is running. Those are the parts N19 built and tested, and they did
+not change except for where they write.

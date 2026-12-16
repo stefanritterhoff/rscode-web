@@ -12,6 +12,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+terminal.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -68,6 +69,10 @@ gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
 # instead of a blank canvas. `default-features = false` is the single-threaded browser platform,
 # matching the workspace's `gpui_platform` (`web/plan.md`, stage S3).
 [target.'cfg(target_family = "wasm")'.dependencies]
+# The terminal's bridge: the two exports the page calls to write bytes into the grid
+# (`crates/app/src/terminal_bridge.rs`, `web/terminal.md`). `app` had none before, which is why the
+# file-system seam's export lives in `files`.
+wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"
 # Oniguruma's API over the `regex` crate: `crate::onig_wasm` re-exports it, so the call sites that already say
 # `use crate::onig_wasm as onig;` on wasm are unchanged.

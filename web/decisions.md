@@ -1,5 +1,54 @@
 # Decisions
 
+## The terminal's engine is `alacritty_terminal` from git master, chosen by measurement after two of this file's own claims were found wrong
+
+The owner's call, and it is the engine behind the terminal he was talking to us from. N20 puts the engine
+inside `app.wasm` and has GPUI draw its grid, which is the difference between N19's terminal - a `<div>`
+over the code - and one the workbench lays out. Three claims were checked before it was chosen, and two of
+them were wrong in this file:
+
+- **"`ghostty_vt` is C the same way Oniguruma is, so the terminal is weeks."** Wrong about the engine.
+  Ghostty's `libghostty-vt` builds for wasm and is **tier 1 upstream**: `wasm32-freestanding`, built and
+  tested in CI, `wasm32-wasi` only tier 3, and every release publishes `ghostty-vt.wasm` (1,275,288 bytes,
+  382,747 gzipped) and `ghostty-vt-small.wasm` (875,339 / 311,985) - both **zero imports**, 219 exported C
+  functions including a key-event API. Wrong about *this tree* as well: what does not build is the wrapper,
+  `crates/ghostty_vt`'s `libghostty-rs`, whose `build.rs` names no wasm target. But the claim that decided
+  it is a different one, found in `src/build/GhosttyLibVt.zig`: for a wasm target Ghostty emits a
+  **standalone module** (`initWasm` -> `addExecutable`, entry disabled, exported table, a 128 KB stack), not
+  a static library. There is no `libghostty-vt.a` for wasm to link into our module, so the port's Rust
+  cannot call it: ghostty means a second instance, a JS bridge and a per-frame copy of the grid into GPUI,
+  which is the DOM seam again with extra steps.
+- **"`alacritty_terminal` does not build for wasm; it pulls `polling` and `home`."** True of the release I
+  probed, false of the crate. crates.io 0.26.0 was published 2026-04-06; `alacritty#9101` "allow using the
+  terminal model in browser WASM" merged 2026-11-06, and it is what puts `tty`, `thread` and `event_loop`
+  behind `cfg(not(target_family = "wasm"))` and the pty dependencies under
+  `[target.'cfg(not(target_family = "wasm"))'.dependencies]`. On master (`0.26.1-dev`) it checks clean for
+  `wasm32-unknown-unknown` - confirmed here, not inferred. So the price is a git pin, which this tree
+  already pays for `gpui-fast` and `libghostty-rs`.
+- The rest of the field, probed the same way: `vt100` 0.16 and `avt` 0.15 check clean and are the small
+  options; `termwiz` 0.23 does not (`getrandom`'s backend first, then `mac_address`'s `os` module and
+  `uuid`'s randomness feature). None of them is wrong, they are less complete.
+
+**What decided it was not one number but the shape of the cost.** The metrics that matter are where the
+engine lives (compiled in, or a second module behind a bridge), gzipped bytes added to the load, resident
+memory with scrollback, parse throughput, the per-frame path to the renderer, VT fidelity against
+VS Code's terminal, key-to-byte coverage, pin and release health, testability without a browser, and what a
+truncated sequence does. `alacritty_terminal` is compiled in - so cells are borrowed rather than copied every
+frame, and `Term::damage` means only what changed is redrawn - it carries alt-screen, OSC 8 and OSC 52,
+bracketed paste, mouse reporting, the kitty keyboard protocol, resize reflow, `Selection` and `vi_mode`, and
+it can be unit-tested on the host with no browser at all. Ghostty wins the fidelity row by construction and
+loses the one row that is architectural.
+
+**What this costs, named now.** The pin is a commit, not a version. `regex-automata` comes with it, so the
+gzipped cost needs measuring rather than assuming. Scrollback is the memory knob - ten thousand lines at 200
+columns is tens of megabytes, so a page caps it. `Selection`, `vi_mode` and scrollback *search* exist in the
+engine but the search UI does not, and vi mode has no binding in the port. Keys are ours to encode: the
+crate is the terminal model, not Alacritty's keymap. And **there is no pty**, so nothing echoes input for us:
+the page's shell keeps the line editing, history and completion it already had in `web/app/terminal.js`,
+which becomes a byte pump - it writes the prompt and the echo into the terminal as bytes and reads
+keystrokes out - and `\r`, `ESC[K`, colour and the cursor stop being text that leaks into a `<div>`.
+
+
 ## The terminal is BusyBox and a shim we own, and the shell in it is ours because preview1 has no fork
 
 The owner's call, taken against the plan's recorded one: a terminal in the page ships **BusyBox compiled to
