@@ -7,10 +7,10 @@ Two things are measured here, and they are not the same thing. The crate table i
 <!-- headline:begin -->
 - editor capabilities in a browser tab: **96%** (113 of 118 points)
 - crates that check for `wasm32-unknown-unknown`: **11 of 13**
-- the port's own page (`web/app/dist`) after `wasm-bindgen`: 41,524,548 bytes, 13,107,299 bytes gzipped, inside the 15 MB the plan allows
+- the port's own page (`web/app/dist`) after `wasm-bindgen`: 41,638,169 bytes, 13,122,290 bytes gzipped, inside the 15 MB the plan allows
 <!-- headline:end -->
 
-The weight above is the last run of the `Web` workflow, not a local build: `web/app/dist` is not tracked, so `status.mjs` on a tree nobody has built says `not built`, which is a missing build and not a smaller page. That figure is also a build **without the grammars** - CI's sparse checkout was missing `extensions/rust` and `extensions/markdown-basics` until `emit_languages` learned to fail on a folder it names (`web/env.md`) - so the next run is this one plus 113,099 bytes of compiled-in grammars, and it is the first deploy of this branch that opens a Rust file as anything but Plain Text.
+The weight above is the last run of the `Web` workflow, not a local build: `web/app/dist` is not tracked, so `status.mjs` on a tree nobody has built says `not built`, which is a missing build and not a smaller page. That build is the first one that carries the grammars - 113,621 bytes more than the run before it - and the published module was checked for `source.rust` and `text.html.markdown` by content rather than assumed (`web/env.md`).
 
 The capability table is the one part a script cannot decide: the points are a judgement about how much of a browser editor each row is worth, so they are written by hand and only the totals are computed. Raising a row's earned points is the definition of progress; adding a row means the definition changed, which is worth a sentence in the commit.
 

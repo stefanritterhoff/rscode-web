@@ -30,7 +30,7 @@ The branch that carries the port is `web`. `main` mirrors upstream rscode and ta
 
 ## What works today
 
-The port boots in a tab. `web/app/` serves `native/crates/app` built for `wasm32-unknown-unknown`, and what it draws is the workbench's own window - the menu bar with its command center, the activity bar and the view containers with their codicons, the explorer with a real folder and its Seti file icons, a tab with the file's text, the gutter, the breadcrumbs, the panels, the status bar - at 41,524,548 bytes after `wasm-bindgen`, 13,107,299 gzipped, inside the 15 MB the plan allows - the last run of the `Web` workflow, which is the only place a release build happens.
+The port boots in a tab. `web/app/` serves `native/crates/app` built for `wasm32-unknown-unknown`, and what it draws is the workbench's own window - the menu bar with its command center, the activity bar and the view containers with their codicons, the explorer with a real folder and its Seti file icons, a tab with the file's text, the gutter, the breadcrumbs, the panels, the status bar - at 41,638,169 bytes after `wasm-bindgen`, 13,122,290 gzipped, inside the 15 MB the plan allows - the last run of the `Web` workflow, which is the only place a release build happens.
 
 A folder opens: `showDirectoryPicker()` where the browser has one, the origin private file system otherwise, walked once at boot and published to the crate as a synchronous file system (`files::browser`, `files::fs`). Typing, every editing key, undo and redo, `Ctrl+S` writing back through the page's folder, find and replace, `Ctrl+B`, the command palette with its modes, tabs and split groups, the menus, the settings editor, the keybindings editor, selection by pointer and by keyboard, the wheel and the scrollbar, the context menu, `Alt` mnemonics, chord sequences and IME composition all work.
 
@@ -91,7 +91,7 @@ Legend: **yes**; **partial**, with the gap named; **no**.
 | Telemetry | yes, on | yes, Microsoft's | no - removed | no |
 | Updates | yes | served | yes - own signed feed | no - a reload is the update |
 | Offline | yes | partial | yes | yes - the module is cached, nothing is fetched |
-| First load | an installer | served, nothing to install | an installer | 13,107,299 bytes gzipped, 2.0 s to a drawn frame |
+| First load | an installer | served, nothing to install | an installer | 13,122,290 bytes gzipped, 2.0 s to a drawn frame |
 
 The editor row is the desktop's editor code taking the same branches in the page: the probes behind `8e2d3fd` covered typing, every editing key, undo and redo, save, find and replace, selection, scroll, the menus, the palette, chords and IME; folding, multi-cursor and the minimap come from the same modules and have not each been probed.
 
@@ -125,12 +125,14 @@ Measured on the pinned toolchain with `gpui_web` built without its default `mult
 
 | Measurement | Value |
 |---|---|
-| the port after `wasm-bindgen`, raw | 41,524,548 bytes |
-| the port after `wasm-bindgen`, gzip | 13,107,299 bytes, against a 15,000,000 ceiling |
+| the port after `wasm-bindgen`, raw | 41,638,169 bytes |
+| the port after `wasm-bindgen`, gzip | 13,122,290 bytes, against a 15,000,000 ceiling |
 | ready to type | 2,052 ms to a drawn frame |
 | backend | WebGL2 |
 | console errors | none |
 
-Those are the last `Web` workflow's numbers, and they are a build **without the grammars**: CI's sparse VS Code checkout was missing `extensions/rust` and `extensions/markdown-basics`, so `crates/app/build.rs` skipped both folders and the module registered no language at all - every file opened as Plain Text while the source said otherwise (`web/env.md`). A missing folder the build script names now fails the build; the next run's figure is this one plus 113,099 bytes, and it is the first deploy that colours Rust.
+Those are the last `Web` workflow's numbers, and they are the first build that carries the grammars: CI's sparse VS Code checkout had been missing `extensions/rust` and `extensions/markdown-basics` since N5, so the module registered no language and every file opened as Plain Text while the source said otherwise. A folder the build script names but cannot find now fails the build instead of being skipped (`web/env.md`), and the published module was checked for `source.rust` by content.
+
+Measured on that module, the bundle's remaining levers are brotli (-29%, a hosting decision, since Pages serves gzip only), 946 KB of JSON schema a page has no use for, and possibly the image/SVG stack. Debug information stays: the name section is a quarter of the file and `fmt` is 2.4% of its code, and both were weighed against what they buy (`web/decisions.md`).
 
 `wasm-opt` is measured and deliberately not used: `-Oz` buys 1.3 MB gzipped and drops the name section, and with it the Rust frames a panic prints. `web/status.md` carries the current numbers, and `web/tools/status.mjs` regenerates them from the code.
