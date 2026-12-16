@@ -1,5 +1,76 @@
 # Decisions
 
+## The terminal is BusyBox and a shim we own, and the shell in it is ours because preview1 has no fork
+
+The owner's call, taken against the plan's recorded one: a terminal in the page ships **BusyBox compiled to
+`wasm32-wasip1` behind a WASI preview1 host written in JavaScript**, and ferrite is not in the path to it.
+`web/plan.md`'s own third row under "The same BusyBox, three hosts, three prices" is what the call was made
+on - 169,171 bytes gzipped of guest against 1,083,000 for ferrite hosting the identical shell - and the
+property it buys is the one that makes the terminal an editor feature rather than a toy: the shim binds to
+the folder `files::browser` already published, so `ls` is the folder the explorer lists.
+
+**The cost is the parser, and it is not avoidable by choosing a better guest.** WASI preview1 has no `fork`,
+no `exec` and no `spawn`. BusyBox's `ash` parses a line and then forks for every word that is not a builtin,
+so on any preview1 host it is a parser that cannot reach its own applets. `web/app/shell.js` is therefore the
+shell: quotes, escapes, `$VAR`/`${VAR}`/`$?`/`$PWD`, `;`/`&&`/`||`, pipes, `<`/`>`/`>>`/`2>`/`2>&1`, globs,
+`~`, and the builtins preview1 forces on us - `cd`, `pwd`, `exit`, `export`, `unset`, `help`, `history`,
+`clear` - because a page has neither `chdir` nor an environment. A pipeline runs its stages one after another
+and holds each stage's stdout whole: a real pipe pair needs two threads, and a wasm instance cannot be
+preempted. `$(...)`, `for`, functions, `xargs` and `find -exec` are what that decision costs, and they are
+written down in `web/terminal.md` rather than discovered.
+
+**The module is one file and 34 imports, all `wasi_snapshot_preview1`.** `web/tools/build-busybox.sh` builds
+BusyBox 1.36.1 with wasi-sdk 27.0 from pinned versions and sha256 digests, on a config of 207 options on and
+820 off: **290,635 bytes raw, 139,816 gzipped, 86 applets, initial memory 2 pages**, no `name` section, and
+byte-identical across two runs. The alternative the same research found - `breeze833/busybox-wasi`, 373,818
+bytes for 72 applets - was not used and its config was only a reference, because its build imports 15
+`env.__host_*` functions so that *its* `ash` can fork in-process. A module that imports `env.*` cannot be
+instantiated by a preview1 host at all, so the two designs are not interchangeable: `ash` or our shell, and
+the guest's import list is what decides which.
+
+**wasi-libc will not link a stock BusyBox**, and this is the part that would have looked like a five-minute
+job and was not: it leaves out some thirty functions `libbb` calls unconditionally. The build script writes
+their declarations and definitions into its own temporary build directory - `pipe`/`dup`/`dup2`, `fork`/
+`vfork`/`exec*`, `socket*`, `tcgetattr`, `wait`, the uid/gid family - answering `ENOSYS`, `ENOTTY` or 0 as
+each one is honest, and patches `include/platform.h` with a `__wasi__` block for three headers wasi-libc
+does not carry. Nothing of that lands in the tree; it is the build's own scaffolding.
+
+**What the config costs, measured by running it rather than read off the Kconfig.** `gzip`, `gunzip` and
+`zcat` are built and cannot run: BusyBox duplicates a descriptor even for `gzip file`, and preview1 can only
+*move* one, so they answer `can't duplicate file descriptor: Function not implemented`. `df` prints a header
+and no rows, because preview1 carries no filesystem statistics. `chmod`, `mkdir -m` and `cp -p` are
+decorative: no permission bits exist, so `ls -l`'s mode column is dashes and `du` reports 0 for everything.
+`find -exec`, `xargs` and `tar -z` are compiled out on purpose - they fork.
+
+**The four halves are `web/terminal.md`'s, and they are checked as a stack as well as one by one.** `node
+web/tools/test-busybox.mjs` proves the module runs ten applets under node's own `wasi` host; `test-wasi.mjs`
+drives 34 ABI facts against a bound memory; `test-shell.mjs` runs 50 grammar cases against a fake engine;
+`test-terminal.mjs` checks the panel's model over a fake element; and `test-terminal-e2e.mjs` is the one
+that proves they fit - a Tree over a fake page folder, the real module, the real shell, 26 checks including
+`grep -rn`, a pipeline, a redirect that reaches the page's write queue, `cd` and an absolute path, `$?`, and
+`yes` stopped by the 8 MiB output cap. Three integration faults were found by that last check and by
+nothing else, which is the argument for having it: `--list` arrives on **fd 2** and as an option of the
+`busybox` applet rather than an applet name, and an absolute path at a non-root cwd is resolved against the
+cwd because wasi-libc hands over `a.txt` for both `a.txt` and `/a.txt`.
+
+**The panel is the page's, and that is a decision with an expiry date.** `ghostty_vt` does not compile for
+wasm - 11 of 13 crates check, and it and `treesitter` are the two that do not - and the workbench's terminal
+module is behind the v1 fence with it, so a terminal drawn by the port is that module plus a VT engine, which
+`web/plan.md` prices in weeks. What ships instead is a DOM panel in the page shell the pickers and the
+grammar fetch already live in, styled to the workbench's own numbers, and published as `globalThis.rscode.term`
+
+- one object - so the day the workbench draws its own panel the engine, the shim and the shell stay and the
+surface is what is replaced. `Ctrl+\`` is taken in the capture phase on `window` and never reaches the
+workbench, because the command it resolves to is not registered in a page.
+
+**What this does not fix, named so the next row is not a surprise.** A file the terminal creates reaches the
+page's write queue and the browser's disk, but `files::browser` read the tree once at boot, so the explorer
+does not list it and `Ctrl+P` does not find it until the page is reloaded - that wants a `rscode_fs_changed`
+export calling `files::browser::register` with the page's current entries, which is a small Rust change and
+the first follow-up. Nothing the terminal writes is in the module's cache either, so an open editor's dirty
+buffer can overwrite it.
+
+
 ## A grammar is fetched when its language is opened, and the module keeps only what it must answer from the first frame
 
 N17 is in, and the two extensions `emit_languages` named are gone as a concept: every folder that contributes a language or a grammar is taken (the same `SKIPPED` list), its grammar files are copied to `OUT_DIR/grammars/<extension>/<path>`, and `OUT_DIR/grammars/manifest.json` maps a language id to the files a page fetches when that language is opened. The reason the list existed - a grammar whose dialect the `crates/onig-wasm` shim could not run would be a promise the build could not keep - went with `fancy-regex`, which compiles 15,487 of the tree's 17,387 patterns.

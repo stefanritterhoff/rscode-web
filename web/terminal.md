@@ -69,10 +69,16 @@ export interface Tree {
 // web/app/shell.js
 export function createShell({ engine, tree, env, cwd }) -> Shell
 // Shell.run(line, io) -> Promise<{ code }>
-//   io: { onStdout(text), onStderr(text), stdin? }
+//   io: { onStdout(text), onStderr(text), stdin?, onClear? }
 // Shell.complete(line, cursor) -> { from, options: string[] }   // Tab
 // Shell.cwd, Shell.env, Shell.history: string[]
+// Shell.exited, Shell.exitCode   // the user typed `exit`; `{ code }` cannot say it
 ```
+
+`engine.applets` is read live and is authoritative when it is an array: a name it does not hold
+answers `sh: <name>: not found` with 127 and no `run` call. It is `undefined` while the module has not
+listed itself yet, and that means "run it and let the engine answer" - which is why the page's lazy
+engine returns `undefined` rather than `[]` before busybox's `--list` has run.
 
 ```js
 // web/app/terminal.js
@@ -92,6 +98,23 @@ behaviour written here rather than a `panic!`:
   signal.
 - `proc_exit` is the only way out; a module that traps is reported as a trap with its exit code.
 - No `sock_*`: no `wget`, no `nc`. A page has its own network and it is not a raw socket.
+- A file the page could not decode - not UTF-8, or over its one-megabyte text limit - has no bytes to
+  hand over, so `read` answers `EIO` rather than emptiness. That is why `grep -r` over a folder holding an
+  image finds its matches and still exits 2, naming the file: the honest reading of a file whose content
+  the page does not have, and the reason the exit code is not the thing to check there.
+
+Two things the guest cannot say, and what the shim does about each:
+
+- **Whether a path is absolute, or relative to the cwd.** wasi-libc strips the preopen prefix off an
+  absolute path, so `a.txt` and `/a.txt` both arrive at `path_open` as `a.txt`. The shim reads that as being
+  under the shell's cwd, which is what makes `cd src; cat a.txt` right, and falls back to the tree's root
+  when the cwd reading names nothing and the root reading does - which is what makes `cd src; cat /a.txt`
+  right. Where both exist the cwd reading wins, so an absolute path to a file that exists under the cwd
+  *and* at the root reads the one under the cwd. preview1 has no `chdir` either, so `cd` is the shell's own
+  state and every applet starts at the root of what it was handed.
+- **`--list`, which is not an applet's name** but an option of busybox's own multiplexer: it runs as
+  `["busybox", "--list"]`, and as `argv[0]` it answers `-list: applet not found`. It arrives on **fd 2**,
+  because busybox opens with `dup2(1, 2)` and `dup` is `ENOSYS` here. The engine reads both streams.
 
 ## What is not in it
 
