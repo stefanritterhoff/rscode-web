@@ -307,7 +307,7 @@ impl Workbench {
         if keystroke.key == "escape" && self.content_hover_focused(window) {
             self.hide_content_hover(cx);
         }
-        if self.content_hover_stop_key_down(keystroke, window, cx) || self.workbench_hover_key_down(keystroke, window, cx) {
+        if self.content_hover_stop_key_down(keystroke, window, cx) || self.workbench_hover_key_down(keystroke, &resolution, window, cx) {
             cx.stop_propagation();
             return;
         }

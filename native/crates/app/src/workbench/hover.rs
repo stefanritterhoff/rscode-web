@@ -533,17 +533,19 @@ impl Workbench {
         Some((self.list_widget_focused_hover(window)?, false))
     }
 
-    /// A key in the focused hover: hoverWidget.ts's Escape hides it; a trapFocus hover keeps Tab and Shift+Tab, which
-    /// move through the container and its links (`addFocusTrap`), and Enter or Space opens the focused link.
-    /// True when handled.
-    pub(super) fn workbench_hover_key_down(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// A key in the focused hover: hoverService.ts `_keyDown`'s `hideOnKeyDown` hides it on Escape - unless the
+    /// keybinding service resolved the key, where `_keyDown` returns before the hiding
+    /// (`softDispatch(event, target).kind !== ResultKind.NoMatchingKb`), so a bound key runs its command and the hover
+    /// neither hides nor keeps it. A trapFocus hover keeps Tab and Shift+Tab, which move through the container and its
+    /// links (`addFocusTrap`), and Enter or Space opens the focused link. True when handled.
+    pub(super) fn workbench_hover_key_down(&mut self, keystroke: &gpui::Keystroke, resolution: &crate::keybindings::Resolution, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.workbench_hover_focus.is_focused(window) {
             return false;
         }
         let Some(shown) = self.hovers.shown.as_mut() else { return false };
         let modifiers = keystroke.modifiers;
         match keystroke.key.as_str() {
-            "escape" => self.hide_hover_on_key_down(window, cx),
+            "escape" if *resolution == crate::keybindings::Resolution::NoMatchingKb => self.hide_hover_on_key_down(window, cx),
             "tab" if shown.trap_focus && !(modifiers.control || modifiers.platform || modifiers.alt) => {
                 let links = hover_link_hrefs(shown).len();
                 shown.focused_link = next_tab_stop(shown.focused_link, links, modifiers.shift);

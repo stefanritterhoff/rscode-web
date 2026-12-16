@@ -207,6 +207,38 @@ fn clicks_cancel_pending_hovers_and_alt_locks_a_shown_one(cx: &mut TestAppContex
     assert_eq!(shown(&workbench, cx), None, "releasing Alt away from the hover hides it");
 }
 
+/// hoverService.ts `_keyDown`: the hover's key listener asks the keybinding service first and, on a key it resolved,
+/// returns before hiding anything (`softDispatch(event, target).kind !== ResultKind.NoMatchingKb`). A hover the focus
+/// reached therefore never spends a keystroke a command owns - the find widget's Escape was the measurement, where the
+/// first press hid the hover and left the widget open and the second closed it.
+#[gpui::test]
+fn a_focused_hover_leaves_a_resolved_key_to_its_command(cx: &mut TestAppContext) {
+    let (workbench, cx) = open_workbench("hover-resolved-key", cx);
+    let dir = std::env::temp_dir().join(format!("code-gpui-hover-resolved-key-{}", std::process::id()));
+    let hover = |cx: &mut gpui::VisualTestContext| {
+        workbench.update_in(cx, |workbench, window, _| (workbench.hovers.shown_text().map(str::to_owned), workbench.workbench_hover_focus.is_focused(window)))
+    };
+    // A managed hover with the focus, as `workbench.action.showHover` gives one.
+    workbench.update_in(cx, |workbench, window, cx| {
+        let bounds = Bounds { origin: point(px(100.), px(100.)), size: size(px(50.), px(20.)) };
+        workbench.show_managed_hover("target", super::HoverContent::Text("Some docs".into()), HoverOptions::instant(), bounds, window, cx);
+        window.focus(&workbench.workbench_hover_focus, cx);
+    });
+    assert_eq!(hover(cx), (Some("Some docs".to_owned()), true));
+
+    // Escape bound to a command: the command's key, and the hover stays where it is.
+    std::fs::write(dir.join("keybindings.json"), r#"[{ "key": "escape", "command": "notifications.hideToasts" }]"#).unwrap();
+    workbench.update(cx, |workbench, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("keybindings.json")));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(hover(cx), (Some("Some docs".to_owned()), true), "a resolved key runs its command and leaves the hover alone");
+
+    // Bound to nothing, Escape is the hover's own listener's: hoverWidget.ts hides it and the focus goes back.
+    std::fs::remove_file(dir.join("keybindings.json")).unwrap();
+    workbench.update(cx, |workbench, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("keybindings.json")));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(hover(cx), (None, false));
+}
+
 /// The remote indicator (remoteIndicator.ts, `status.host`) is not in the status bar: workbench/contrib/remote is
 /// removed by decision (port/notes.md). Problems is the first visible item, its label at the 12px inset without margin.
 #[gpui::test]
