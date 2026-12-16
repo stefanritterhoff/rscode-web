@@ -285,7 +285,7 @@ is blank on an older Firefox is not one of the two browsers we promised.
 
 | guest | what it is | download (gzipped) | guest RAM | needs |
 |---|---|---:|---:|---|
-| **ferrite** + coreutils, bundled | a `no_std` x86_64 Linux-ABI kernel in wasm, plus uutils coreutils built for `wasm32-wasip1` through its WASI preview1 host | `ferrite.wasm` 893 KB + `coreutils.wasm` 3.5 MB = **4.4 MB** | small | nothing |
+| **ferrite** + coreutils, bundled | a `no_std` x86_64 Linux-ABI kernel in wasm, plus uutils coreutils built for `wasm32-wasip1` through its WASI preview1 host | `ferrite.wasm` 913,829 B + `coreutils.wasm` 3,669,298 B = **4,583,127** | small | nothing |
 | **unkernel** + Alpine, optional | real Linux 7.3 kernel compiled to wasm with a real MMU, unmodified aarch64 user space through `kwemu` | 3.9 MB + 3.9 MB = **~7.8 MB** | 48 MiB | **JSPI**, and `MIT AND GPL-2.0-only` |
 | same, Debian | the 74.2 MB `debian.erofs` root - GNU coreutils, bash, perl, apt | **~78 MB** | more | JSPI |
 | **waarm64**, optional | a whole AArch64 *machine*: UEFI, virtio, PLINTH, Vulkan over WebGPU | **unmeasured** - it publishes nothing; you build the core from nightly Rust and supply a distro image (Alpine ~50 MB, Debian ~350 MB) | multi-GiB | a build of your own |
@@ -347,6 +347,26 @@ How it fits together, and what it costs:
   no-op), five are `-1` (`sock_*`). The hook is `wasiImpl`: pipes live at fd >= 500, so
   `fd_read`/`fd_write`/`fd_close`/`fd_fdstat_get`/`poll_oneoff` check the pipe table first and delegate
   the rest - exactly what upstream's `wrapWasiPipes` does.
+- **The same BusyBox, three hosts, three prices.** The guest is byte-identical however it is hosted -
+  373,818 B, 169,171 B gzipped - so the only question is what else ships beside it. All figures
+  `gzip -9`, same tool:
+
+  | how the shell is hosted | guest bytes, gzipped | what we write | cwd is the editor's folder |
+  |---|---:|---|---|
+  | busybox + our own WASI shim | 169,171 + ~15,000 JS = **~184,000** | the 28 WASI calls ferrite already wrote, plus the 15 `env` shims | **yes**, for free - the shim binds to `files::FileSystem` directly |
+  | busybox + ferrite | 169,171 + 913,829 = **1,083,000** | the 15 `env` shims only | not yet: ferrite's files live in its own tree, so a mount or a copy-in/copy-out has to be built |
+  | coreutils + ferrite (today's row above) | 3,669,298 + 913,829 = **4,583,127** | nothing more | not yet, same reason |
+
+  Read the middle row carefully: **ferrite costs 5x the shell it hosts**, and what it buys is 663 lines
+  of MIT `wasi.js` - the 38 WASI calls over kernel exports, including the `fd_readdir` cookie loop -
+  which is code we could vendor and back with the editor's own `FileSystem` instead of with 913 KB of
+  kernel image. That is the cheapest total: reuse the code, not the binary. The reason to keep ferrite in
+  the chain is the thing it is actually for - an optional real machine later - not the terminal.
+- **WASI filestat has no mode, so some applets are decorative.** `writeFilestat` in ferrite's `wasi.js`
+  sends ino, kind, nlink and size, because that is all `fd_filestat_get` returns. So `chmod`, `chown` and
+  the permission column of `ls -l` cannot work on any WASI Preview 1 host, ferrite or ours. Turning those
+  applets on in the config is not the same as making them work; `ls -l` will show zeroes where the mode
+  goes. Worth knowing before promising "BusyBox's 304 applets".
 - **The spike that settles it, in one day.** Instantiate `busybox.wasm` in ferrite's page with the 15
   stubs and run `ls`, `cat`, `grep`; then add `pipe`/`dup`/`dup2` and try `echo hi | wc -l` and
   `x=$(printf '3\n1\n2\n' | sort)`. If those work, the terminal has its tool surface and three bullets
