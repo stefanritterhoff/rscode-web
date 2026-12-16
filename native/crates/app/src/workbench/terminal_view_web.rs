@@ -1,11 +1,18 @@
-//! The terminal's grid in the workbench's panel part (`web/terminal.md`, `web/plan.md` N20): `alacritty_terminal`
-//! inside `app.wasm`, its cells drawn by GPUI.
+//! The terminal's grid (`web/terminal.md`, `web/plan.md` N20 and N21): `alacritty_terminal` inside `app.wasm`, its
+//! cells drawn by GPUI, and the two hosts that place it - the panel's `Terminal` view and an editor-area tab.
 //!
 //! The page writes every byte that reaches this grid - the prompt, the echo of what was typed, each command's output -
 //! and nothing here writes one of its own: the view interprets the stream (colour, cursor motion, erase, scroll regions,
 //! the alternate screen, scrollback) and forwards keystrokes to the page's line editor through
 //! `crate::terminal_bridge`. A browser has no pty, so this is not `terminal_view.rs`, which draws a pty's `ghostty_vt`
 //! terminal on the desktops: `workbench.rs` names one module per target and both are `terminal_view`.
+//!
+//! There is one grid and one shell behind it: `crate::terminal_bridge` is a singleton, with one queue, one engine and one
+//! `web/app/terminal.js` line editor holding the shell's cwd and history. So the grid is not copied per host - the same
+//! `TerminalView` is drawn by whichever host holds it ([`TerminalLocation`]), and moving the terminal between the panel
+//! and an editor-area tab (`terminal_editor.rs`, `terminal_editor_web.rs` in a page) only changes that, leaving the
+//! engine, the scrollback and the shell's state untouched. A host owns where the grid sits and whether it is visible;
+//! the grid owns the engine, the rows, the cell metrics, the palette, the focus and the keys.
 //!
 //! What the engine does and what is left here (`crates/terminal`): the engine resolves every cell's colour through the
 //! palette and flattens the flags into a `Style`, so this file supplies the palette, swaps `inverse` once per cell and
@@ -27,7 +34,7 @@ use crate::terminal_bridge;
 use terminal::keys::{self, Key};
 use terminal::{Damage, Palette, Rgb, Size as Cells, Terminal};
 
-/// The grid a page starts with, before the panel has been laid out once.
+/// The grid a page starts with, before its host has been laid out once.
 const START_COLUMNS: usize = 80;
 const START_ROWS: usize = 24;
 /// The scrollback a page keeps: `web/decisions.md` calls it the memory knob, so it is capped rather than guessed.
@@ -37,6 +44,16 @@ const CURSOR_BEAM_WIDTH: f32 = 2.;
 const CURSOR_UNDERLINE_HEIGHT: f32 = 2.;
 /// A decoration's thickness (`underline` and `strikeout`), as xterm draws them.
 const DECORATION_THICKNESS: f32 = 1.;
+
+/// Where the page's one terminal is drawn: `TerminalLocation` of `platform/terminal/common/terminal.ts`, without the
+/// panes a browser cannot run. `Panel` is the bottom panel's `Terminal` view (`terminal.contribution.ts`), `Editor` the
+/// editor-area tab `menuId.TerminalTabContext`'s "Move Terminal into Editor Area" opens (`terminalService.ts`
+/// `moveToEditor`). One terminal, so this is a property of the grid rather than of each instance.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum TerminalLocation {
+    Panel,
+    Editor,
+}
 
 /// The monospace cell the grid is laid out in: the editor font's advance and the `editor.lineHeight` it is drawn at.
 #[derive(Clone, PartialEq)]
@@ -79,8 +96,8 @@ impl CellMetrics {
         }
     }
 
-    /// The columns and rows a panel of this size fits, as `web/terminal.md` states them: `width / advance` and
-    /// `height / line height`, rounded down and never below one.
+    /// The columns and rows the rect the host gave (- a panel's body, an editor's tab) fits, as `web/terminal.md` states
+    /// them: `width / advance` and `height / line height`, rounded down and never below one.
     fn grid_size(&self, bounds: Bounds<Pixels>) -> (usize, usize) {
         let columns = (f64::from(bounds.size.width) / f64::from(self.width)).floor().max(1.);
         let rows = (f64::from(bounds.size.height) / f64::from(self.height)).floor().max(1.);
@@ -130,25 +147,27 @@ struct Span {
     color: Rgba,
 }
 
-/// The terminal's grid and the state the panel needs to draw it: the engine, the size it was last given, the cell it
-/// was last laid out in, and the rows drawn since.
+/// The terminal's grid and the state it needs to draw: the engine, the size it was last given, the cell it was last laid
+/// out in, and the rows drawn since. One per page, drawn by whichever host holds it.
 pub(super) struct TerminalView {
     /// The engine: the grid, the scrollback, the modes and the damage (`crates/terminal`).
     engine: Terminal,
-    /// The panel's size in cells, as the engine last heard it.
+    /// Which host draws this grid, and so whether it is on screen at all.
+    location: TerminalLocation,
+    /// The size in cells, as the engine last heard it.
     size: Cells,
-    /// The cell the panel was last laid out in; the grid is read from scratch when it changes.
+    /// The cell the grid was last laid out in; the rows are read from scratch when it changes.
     metrics: Option<CellMetrics>,
     /// The rows as last drawn, one per viewport line.
     rows: Vec<Row>,
     /// A fingerprint of the palette the rows were drawn in, so a theme switch redraws them.
     palette: Option<u64>,
-    /// The panel element's focus: the keys reach the grid only through it.
+    /// The grid element's focus: the keys reach it only through it, and it is the same handle in both hosts.
     focus: FocusHandle,
     /// The fraction of a line a pixel-precise wheel has not scrolled yet.
     carry: f32,
-    /// The page's Ctrl+grave opened the panel and had no window to focus the grid with: the next frame that has one
-    /// takes it.
+    /// The page's Ctrl+grave, a move or a toggle asked for the focus with no window to give it: the next frame that has
+    /// one takes it.
     wants_focus: bool,
 }
 
@@ -160,14 +179,20 @@ impl TerminalView {
         cx.spawn(async move |workbench, cx| {
             while woken.next().await.is_some() {
                 // The page's chord is taken here rather than in the frame that drains its bytes, because the grid's
-                // paint only runs while the panel shows, and the chord is what opens it. `rscode_term_done`'s code is
-                // taken and dropped for the same reason the queue is emptied: the grid draws no running indicator, and
-                // a code left behind would be read as the next command's.
+                // paint only runs while a host draws it, and the chord is what brings it back. `rscode_term_done`'s
+                // code is taken and dropped for the same reason the queue is emptied: the grid draws no running
+                // indicator, and a code left behind would be read as the next command's.
                 let _finished = terminal_bridge::take_finished();
                 let toggle = terminal_bridge::take_toggle();
                 let _ = workbench.update(cx, |workbench, cx| {
                     if toggle {
                         workbench.toggle_terminal(cx);
+                    }
+                    // The engine reads what the page wrote even while no host draws the grid - the panel hidden, or the
+                    // tab in a group that is not the one on screen - so the page's queue stays bounded and the
+                    // scrollback holds what arrived meanwhile.
+                    if let Some(terminal) = workbench.terminal.as_mut() {
+                        terminal.drain();
                     }
                     cx.notify();
                 });
@@ -179,6 +204,7 @@ impl TerminalView {
         }));
         TerminalView {
             engine: Terminal::new(Cells { cols: START_COLUMNS, rows: START_ROWS }, HISTORY),
+            location: TerminalLocation::Panel,
             size: Cells { cols: START_COLUMNS, rows: START_ROWS },
             metrics: None,
             rows: Vec::new(),
@@ -187,6 +213,21 @@ impl TerminalView {
             carry: 0.,
             wants_focus: false,
         }
+    }
+
+    /// Where the grid is drawn, which its two hosts and the chord both follow.
+    pub(super) fn drawn_at(&self) -> TerminalLocation {
+        self.location
+    }
+
+    /// Puts the grid under the other host: the whole of a move, and the only thing it changes about the terminal.
+    pub(super) fn draw_at(&mut self, location: TerminalLocation) {
+        self.location = location;
+    }
+
+    /// The grid's focus, which the editor-area host takes for its body (`TerminalEditor.focus`).
+    pub(super) fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     /// What the page has written since the last frame, into the engine. Output that arrives while the viewport sits at
@@ -202,8 +243,8 @@ impl TerminalView {
         }
     }
 
-    /// The grid for this frame: the engine is sized from the panel's rectangle and the measured cell, and every row
-    /// the engine's damage names is read again - all of them after a `Damage::Full` or a resize, none on `Damage::None`.
+    /// The grid for this frame: the engine is sized from the rect the host gave and the measured cell, and every row the
+    /// engine's damage names is read again - all of them after a `Damage::Full` or a resize, none on `Damage::None`.
     fn layout(&mut self, bounds: Bounds<Pixels>, font_info: EditorFont, palette: Palette, window: &Window) {
         self.drain();
         let measured = CellMetrics::measure(window, font_info);
@@ -227,7 +268,7 @@ impl TerminalView {
             Damage::None => Vec::new(),
             Damage::Full => (0..rows).collect(),
             // Both ends inclusive, and neither trusted to be inside this frame's viewport: the engine reports the
-            // grid's lines, which a resize can leave past the last row the panel now has.
+            // grid's lines, which a resize can leave past the last row the host now has.
             Damage::Lines { first, last } => (first..=last).filter(|row| *row < rows).collect(),
         };
         self.engine.reset_damage();
@@ -242,7 +283,8 @@ impl TerminalView {
         }
     }
 
-    /// The grid, its cell backgrounds, the caret under the character at its position, and the rows' text and rules.
+    /// The grid, its cell backgrounds, the caret under the character at its position, and the rows' text and rules, in
+    /// the rect the host gave.
     fn paint(&mut self, bounds: Bounds<Pixels>, font_info: EditorFont, palette: Palette, cursor: Rgba, window: &mut Window) {
         let background = rgba_of(palette.background);
         self.layout(bounds, font_info, palette, window);
@@ -360,13 +402,14 @@ impl TerminalView {
 }
 
 impl Workbench {
-    /// terminal.contribution.ts registers the Terminal view container in the panel, as `isDefault`. In a page it is
-    /// the one the grid draws: the panel's own splitter, tab and `Ctrl+J` are the workbench's, and nothing here is an
-    /// overlay (`web/terminal.md`).
+    /// terminal.contribution.ts registers the Terminal view container in the panel, as `isDefault`. In a page it is the
+    /// one the grid draws, and the grid draws it while the terminal is the panel's: a container whose view is elsewhere
+    /// hides its tab, as `hideIfEmpty` leaves it upstream. The panel's own splitter, tab and `Ctrl+J` are the
+    /// workbench's, and nothing here is an overlay (`web/terminal.md`).
     pub(super) fn register_terminal_panel_view(&mut self, cx: &mut Context<Self>) {
-        self.panel.terminal = Some(TerminalView::new(cx));
+        self.terminal = Some(TerminalView::new(cx));
         self.commands.register("workbench.action.terminal.paste", |workbench, _, _, cx| {
-            if let Some(view) = workbench.panel.terminal.as_mut() {
+            if let Some(view) = workbench.terminal.as_mut() {
                 view.paste(cx);
             }
             Outcome::done()
@@ -378,38 +421,79 @@ impl Workbench {
             title: "Terminal",
             open: |workbench, window, cx| {
                 workbench.open_panel_view(TERMINAL_VIEW_ID, cx);
-                if let Some(view) = workbench.panel.terminal.as_ref() {
+                if let Some(view) = workbench.terminal.as_ref() {
                     window.focus(&view.focus, cx);
                 }
                 cx.notify();
             },
             render: |workbench, _window, cx| workbench.terminal_panel_body(cx).into_any_element(),
             actions: |_, _, _| div().into_any_element(),
-            visible: |_| true,
+            visible: |workbench| workbench.terminal_in_panel(),
             badge: |_| None,
         });
     }
 
-    /// `workbench.action.terminal.toggleTerminal`, and the page's Ctrl+grave through `terminal_bridge::take_toggle`:
-    /// the panel shows its `Terminal` tab, or hides. The grid takes the focus when it opens, which the caller with a
-    /// window does at once and the one without leaves to the next frame.
+    /// Whether the one terminal is the panel's, which its tab and its body both follow. Before its container registers
+    /// there is no grid and no editor tab either, and the panel is the answer nothing shows.
+    pub(super) fn terminal_in_panel(&self) -> bool {
+        self.terminal.as_ref().is_none_or(|terminal| terminal.location == TerminalLocation::Panel)
+    }
+
+    /// Asks the grid to take the focus on the next frame that draws it. Both hosts draw the same handle, so a move or a
+    /// chord takes the focus with it and the keys keep reach the shell.
+    pub(super) fn focus_terminal(&mut self, cx: &mut Context<Self>) {
+        if let Some(terminal) = self.terminal.as_mut() {
+            terminal.wants_focus = true;
+        }
+        cx.notify();
+    }
+
+    /// `workbench.action.terminal.toggleTerminal`, and the page's Ctrl+grave through `terminal_bridge::take_toggle`.
+    ///
+    /// terminal.contribution.ts makes this the Terminal container's open command: it shows the panel's terminal or hides
+    /// the panel, and `TerminalViewPane._initializeTerminal` starts a panel terminal when the panel has none. A page
+    /// starts no second shell, so with the one terminal in the editor area the chord does what upstream's pane does
+    /// there - puts the terminal in front of the user - without a move: the terminal's tab comes forward and its grid
+    /// takes the focus, and the terminal stays where it was put. The panel's half is unchanged: it shows its `Terminal`
+    /// tab, or hides.
     pub(super) fn toggle_terminal(&mut self, cx: &mut Context<Self>) -> Outcome {
+        if !self.terminal_in_panel() {
+            match self.terminal_editor_tab() {
+                Some((group, index)) => {
+                    self.activate_group(group);
+                    self.editors.activate(index);
+                    self.focus_terminal(cx);
+                }
+                // The editor area's tab is gone but the grid still counts itself its - a close that ran no editors'
+                // sync - so the panel takes the terminal back rather than leaving it drawn nowhere.
+                None => return self.move_terminal_to_panel(cx),
+            }
+            return Outcome::done();
+        }
         match self.panel_view_visible(TERMINAL_VIEW_ID) {
             true => self.close_panel_view(TERMINAL_VIEW_ID, cx),
             false => {
                 self.open_panel_view(TERMINAL_VIEW_ID, cx);
-                if let Some(view) = self.panel.terminal.as_mut() {
-                    view.wants_focus = true;
-                }
-                cx.notify();
+                self.focus_terminal(cx);
             }
         }
         Outcome::done()
     }
 
-    /// The Terminal view's body: the grid, the focus its keys need, the wheel, and the paste its context menu offers.
+    /// The Terminal view's body: the grid, which owns the focus its keys need, the wheel and the paste its context menu
+    /// offers. It is empty while the terminal lives in the editor area - the panel has no grid to draw then.
     pub(super) fn terminal_panel_body(&mut self, cx: &mut Context<Self>) -> Div {
-        let Some(focus) = self.panel.terminal.as_ref().map(|view| view.focus.clone()) else {
+        match self.terminal_in_panel() {
+            true => self.terminal_grid(cx),
+            false => div().size_full(),
+        }
+    }
+
+    /// The grid element both hosts place: it fills the rect it is given, tracks the focus the keys arrive through,
+    /// sends each keystroke to the engine, scrolls the scrollback, focuses and opens its menu on a click, and paints
+    /// itself into that rect. A host adds only the frame around it.
+    pub(super) fn terminal_grid(&self, cx: &mut Context<Self>) -> Div {
+        let Some(focus) = self.terminal.as_ref().map(|view| view.focus.clone()) else {
             return div().size_full();
         };
         let entity = cx.entity();
@@ -420,13 +504,13 @@ impl Workbench {
             .track_focus(&focus)
             .cursor_text()
             .on_key_down(cx.listener(|workbench, event: &KeyDownEvent, _window, cx| {
-                let Some(view) = workbench.panel.terminal.as_mut() else { return };
+                let Some(view) = workbench.terminal.as_mut() else { return };
                 if view.key_down(event, cx) {
                     cx.stop_propagation();
                 }
             }))
             .on_scroll(cx.listener(|workbench, event: &ScrollEvent, _window, cx| {
-                if let Some(view) = workbench.panel.terminal.as_mut() {
+                if let Some(view) = workbench.terminal.as_mut() {
                     view.wheel(event, cx);
                 }
             }))
@@ -441,13 +525,13 @@ impl Workbench {
             .child(canvas(|_, _, _| (), move |bounds, _, window, cx| entity.update(cx, |workbench, cx| workbench.paint_terminal(bounds, window, cx))).size_full())
     }
 
-    /// Paints one frame of the grid: the theme's palette and the editor font are the workbench's, and the engine, the
-    /// rows and the damage are the view's.
+    /// Paints one frame of the grid in the rect the drawn host gave it: the theme's palette and the editor font are the
+    /// workbench's, and the engine, the rows and the damage are the view's.
     fn paint_terminal(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let font_info = self.global_editor_font_info();
         let palette = self.terminal_palette();
         let cursor = self.theme.color("terminalCursor.foreground").unwrap_or_else(|| rgba_of(palette.cursor));
-        if let Some(view) = self.panel.terminal.as_mut() {
+        if let Some(view) = self.terminal.as_mut() {
             if std::mem::take(&mut view.wants_focus) {
                 window.focus(&view.focus, cx);
             }
@@ -479,7 +563,7 @@ impl Workbench {
 
     /// The terminal's context menu: its paste, which is the one item the page's line editor can take today.
     fn terminal_context_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = self.panel.terminal.as_ref() {
+        if let Some(view) = self.terminal.as_ref() {
             window.focus(&view.focus, cx);
         }
         let paste = MenuAction::Command { id: "workbench.action.terminal.paste".to_owned(), title: "Paste".to_owned(), enabled: true, checked: false, alt: None };

@@ -419,6 +419,24 @@ impl Workbench {
             .map(|(location, label)| command(&format!("{MOVE_CONTAINER_PREFIX}{}", location_code(location)), label.into()))
             .collect();
         actions.push(MenuAction::Separator);
+        // A page draws its one terminal as the panel's container itself, with no tab strip of its own, so the row of
+        // terminalMenus.ts's `TerminalTabContext` that moves the terminal into the editor area is offered beside the
+        // container's items. A row whose command this build does not register is not offered, which leaves the
+        // container's other terminal rows with the commands the desktops have.
+        #[cfg(target_family = "wasm")]
+        if part == Part::Panel && container == super::view_ids::TERMINAL_VIEW_ID && self.terminal_in_panel() {
+            let rows: Vec<MenuAction> = menu_actions(&self.menus, MenuId::TerminalTabContext, &context)
+                .into_iter()
+                .filter(|action| match action {
+                    MenuAction::Command { id, .. } => self.commands.get(id).is_some(),
+                    _ => false,
+                })
+                .collect();
+            if !rows.is_empty() {
+                actions.extend(rows);
+                actions.push(MenuAction::Separator);
+            }
+        }
         actions.push(MenuAction::Submenu { title: "Move To".into(), actions: moves, checked: false });
         if default != current || self.view_to_reset(container).is_some() {
             actions.push(command(RESET_LOCATION, "Reset Location".into()));

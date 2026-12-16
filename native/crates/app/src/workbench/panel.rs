@@ -95,10 +95,6 @@ pub(super) struct Panel {
     pub(super) bar_insert: Option<(&'static str, &'static str, bool)>,
     /// The same for the line at a bar's end: leaving an item does not clear it.
     pub(super) bar_end_insert: Option<(&'static str, String, bool)>,
-    /// The Terminal view's grid, once its container registered (`terminal_view.rs`, `web/terminal.md`): in a page the
-    /// terminal is the panel's own view, so its engine and the rows it draws live here rather than in an overlay.
-    #[cfg(target_family = "wasm")]
-    pub(super) terminal: Option<super::terminal_view::TerminalView>,
 }
 
 /// A part title's action bars (actionbar.ts), one tab stop each: the composite bar's tabs and the global actions.
@@ -392,7 +388,8 @@ impl Workbench {
     }
 
     /// The part's last active view, else its default: Terminal in the panel (terminal.contribution.ts registers it
-    /// with `isDefault`), the first container in the secondary side bar.
+    /// with `isDefault`), the first container in the secondary side bar. `getActivePaneComposite` answers with a view
+    /// the part shows, which is why a page's terminal is not the panel's while it lives in the editor area.
     pub(super) fn active_container_in(&self, part: Part) -> Option<&'static str> {
         let (active, key) = match part {
             Part::AuxiliaryBar => (self.panel.auxiliary_active, ACTIVE_AUXILIARY_BAR_KEY),
@@ -401,11 +398,19 @@ impl Workbench {
         let stored = self.workspace_storage.lock().unwrap().get(key).map(str::to_owned);
         let id = active.map(str::to_owned).or(stored);
         let containers = self.part_containers(part);
-        let default = match part {
-            Part::AuxiliaryBar => containers.first(),
-            _ => containers.iter().find(|tab| Some(tab.id) == default_view_container(Part::Panel)),
-        };
-        containers.iter().find(|tab| Some(tab.id) == id.as_deref()).or(default).map(|tab| tab.id)
+        let shown = |tab: &CompositeTab| self.panel.views.iter().find(|view| view.id == tab.id).is_none_or(|view| (view.visible)(self));
+        match part {
+            Part::AuxiliaryBar => containers.iter().find(|tab| Some(tab.id) == id.as_deref()).or_else(|| containers.first()).map(|tab| tab.id),
+            _ => {
+                let default = containers.iter().find(|tab| Some(tab.id) == default_view_container(Part::Panel) && shown(tab));
+                containers
+                    .iter()
+                    .find(|tab| Some(tab.id) == id.as_deref() && shown(tab))
+                    .or(default)
+                    .or_else(|| containers.iter().find(|tab| shown(tab)))
+                    .map(|tab| tab.id)
+            }
+        }
     }
 
     /// panelpart.css: a left, right or top panel turns its split and maximize icons to face the editor.

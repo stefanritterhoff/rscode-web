@@ -188,6 +188,11 @@ pub(crate) mod opener;
 mod terminal_host;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod terminal_editor;
+/// The page's terminal as an editor-area tab, under the same module name: one resource whose body is the grid the
+/// panel's `Terminal` view also draws, because a browser has one shell and no second one to open (`web/terminal.md`).
+#[cfg(target_family = "wasm")]
+#[path = "workbench/terminal_editor_web.rs"]
+pub(crate) mod terminal_editor;
 #[cfg(not(target_family = "wasm"))]
 mod external_terminal;
 #[cfg(not(target_family = "wasm"))]
@@ -455,6 +460,10 @@ pub struct Workbench {
     /// A page has no pty to feed a terminal (`web/plan.md`, out of scope for v1).
     #[cfg(not(target_family = "wasm"))]
     terminal_view: terminal_view::TerminalView,
+    /// The page's one terminal, drawn by whichever host holds it: the panel's `Terminal` view, or the editor-area tab
+    /// (`crates/app/src/workbench/terminal_view_web.rs`, `web/terminal.md`).
+    #[cfg(target_family = "wasm")]
+    terminal: Option<terminal_view::TerminalView>,
     tasks: task_service::TaskService,
     /// The status bar message and the task that hides it.
     status_message: Option<(String, Task<()>)>,
@@ -967,6 +976,8 @@ impl Workbench {
             output_view: output_view::OutputView::new(cx),
             #[cfg(not(target_family = "wasm"))]
             terminal_view: terminal_view::TerminalView::new(cx),
+            #[cfg(target_family = "wasm")]
+            terminal: None,
             tasks: Default::default(),
             status_message: None,
             scrollbars: Default::default(),
@@ -1267,9 +1278,12 @@ impl Workbench {
         workbench.register_test_results_panel_view();
         #[cfg(not(target_family = "wasm"))]
         workbench.register_terminal_panel_view();
-        // The same container in a page, where the panel's grid is the page's shell (`web/terminal.md`).
+        // The same container in a page, where the panel's grid is the page's shell, and the terminal's editor-area tab
+        // (`web/terminal.md`).
         #[cfg(target_family = "wasm")]
         workbench.register_terminal_panel_view(cx);
+        #[cfg(target_family = "wasm")]
+        workbench.register_terminal_editor_actions();
         // mainThreadComments.ts registers the Comments container at order 10, after the others.
         workbench.register_comments_panel_view();
         workbench.register_refactor_preview();
@@ -1490,6 +1504,8 @@ impl Workbench {
         self.drop_closed_playground();
         #[cfg(not(target_family = "wasm"))]
         self.sync_terminal_editors(cx);
+        #[cfg(target_family = "wasm")]
+        self.sync_terminal_editor(cx);
         self.sync_preferences_editors(cx);
         self.load_search_editor_widget();
         self.find_editor_changed();
