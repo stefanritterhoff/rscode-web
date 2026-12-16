@@ -27,7 +27,8 @@
 //
 // Outside the frozen contract in `web/terminal.md`, `createShell` also answers `shell.exited` and
 // `shell.exitCode`: the `exit` builtin has to tell the panel to stop prompting, and `run()` resolving
-// with `{ code }` cannot carry that on its own.
+// with `{ code }` cannot carry that on its own. And an empty line - or one that is only a comment -
+// changes nothing: `run()` answers the `$?` it found, as sh does, rather than a fresh zero.
 
 const BUILTINS = ["cd", "pwd", "exit", "export", "unset", "help", "history", "clear"];
 const BUILTIN_SET = new Set(BUILTINS);

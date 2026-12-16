@@ -546,6 +546,14 @@ test("a comment line does nothing at all", async (t) => {
   eq(r.stderr, "", "nothing said");
 });
 
+test("an empty line leaves $? where it was", async (t) => {
+  await t.sh("false");
+  const r = await t.sh("   ");
+  eq(r.code, 1, "the code the shell already had");
+  eq(r.argv, [], "nothing ran");
+  eq(t.shell.history.length, 1, "and nothing was added to the history");
+});
+
 test("a pipeline with a missing stage is a syntax error", async (t) => {
   const s = await makeSession();
   const r = await s.sh("echo hi |");
