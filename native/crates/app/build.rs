@@ -1,13 +1,17 @@
 //! The NLS index: every `localize`/`localize2` call of src/vs with literal key and message, as
 //! `module\tkey\tmessage` lines (the message's escapes kept), for the display language (src/nls.rs).
 //! The built-in extensions' `contributes.languages` and `contributes.grammars` and the files they name, for the
-//! wasm build (`src/languages/web.rs`), which has no extension folder to read them from.
+//! wasm build (`src/languages/web.rs`), which has no extension folder to read them from: as metadata compiled into the
+//! module, and as the grammar bodies a page fetches (`src/languages/assets.rs`).
 //! The binary's own Info.plist, for a run outside RSCode.app (`cargo run`), and the Dock icons; on Windows the
 //! executable's icon and version resource.
 
 use std::path::Path;
 
 include!("../../vscode_src.rs");
+// Which extension contributes which language, which grammar files and which language configurations: the table both
+// this script writes and `src/languages/assets.rs`'s host test reads, so the two cannot describe different trees.
+include!("src/languages/assets.rs");
 
 fn main() {
     let vscode = emit_vscode_src();
@@ -42,121 +46,77 @@ fn main() {
     }
 }
 
-/// The built-in languages' `contributes.languages` and `contributes.grammars`, and every file those name, for the
-/// wasm build: a page has no extension folder to scan and no file system to read a grammar from, so
-/// `src/languages/web.rs` gets both as data at compile time, the way `web/theme.rs` gets the color theme's files.
+/// The built-in extensions' languages and grammars, for the wasm build: a page has no extension host to scan and no
+/// extension folder to read a grammar out of, so `src/languages/web.rs` gets the metadata at compile time and the
+/// grammar bodies as files it fetches (`web/plan.md`, N17).
 ///
-/// Two extensions, not the fifty-three that contribute a language (`LANGUAGES`): the grammars are the seam where
-/// upstream's Oniguruma rules meet the dialect a browser can run (`crates/onig-wasm`), so a language whose rules that
-/// dialect cannot run opens in the default foreground and would be a promise this build cannot keep. Rust and Markdown
-/// are the ones `web/plan.md`'s N5 row checks by drawing them, and the two files are 110 KB of the 7.0 MB the whole
-/// set weighs compiled in. A third is one name in `LANGUAGES` the day a check draws it.
+/// Every folder that contributes a language or a grammar is taken (`src/languages/assets.rs` `layout`, `SKIPPED`), not
+/// the two `LANGUAGES` this function once named: that list existed because a grammar whose dialect the shim could not
+/// run would be a promise the build could not keep (`crates/onig-wasm`), and with a lookaround-capable engine 15,487 of
+/// the 17,387 built-in patterns compile, so the whole set is worth carrying - fetched, so a language nobody opens costs
+/// nothing.
 ///
 /// What it writes into `OUT_DIR`:
 ///
 /// - `languages.json`, one entry per extension: its id, the folder it would have been scanned from
 ///   (`/extensions/<name>`), and a `description` shaped like the manifest a scan hands `Languages::new`
-///   (`extensionsScannerService.ts` keeps the whole package.json; only `contributes` is read).
-/// - `languages_files.rs`, the file list: one `match` arm per grammar and language configuration, each an
-///   `include_str!` of the file in the VS Code tree. The keys are the paths `textmate`'s `Registry::register` and
-///   `Languages::register` compose at run time - the extension's location joined with the contribution's
-///   `path`/`configuration` - so a lookup needs no normalization on the other side.
+///   (`extensionsScannerService.ts` keeps the whole package.json; only `contributes` is read). Compiled in, because
+///   the language registry has to answer "this is a Rust file" before any grammar exists.
+/// - `languages_files.rs`, the language configurations: one `match` arm per `contributes.languages[].configuration`,
+///   each an `include_str!` of the emitted copy. Compiled in, because `Languages::register` reads it while the window
+///   is built - a file whose grammar has not arrived still brackets, folds and comments.
+/// - `grammars/<extension>/<path>`, a copy of every file those contributions name, and `grammars/manifest.json`,
+///   language id -> the grammar files a page fetches when that language is opened. Copied to `web/app/dist/grammars/`
+///   by `web/tools/build-app.sh`, so a fetch is same-origin and CI publishes it.
 ///
-/// The folders a built-in scan skips are skipped here too (`crates/exthost/src/scan.rs` `REMOVED_BUILTINS` and
-/// `TEST_BUILTINS`), and the folders are taken in name order, so the page registers the languages in the order a
-/// window does. Only the wasm build reads either file, so only it is generated: the desktop keeps its scan and pays
-/// nothing for this.
+/// An input the build names is an error rather than a smaller page: a `REQUIRED` folder the checkout lacks, or a file
+/// a contribution names and the checkout does not have, panics here with the message that names it (`web/env.md`).
 fn emit_languages(vscode: &Path) {
     if std::env::var("CARGO_CFG_TARGET_FAMILY").as_deref() != Ok("wasm") {
         return;
     }
-    // crates/exthost/src/scan.rs `REMOVED_BUILTINS` and `TEST_BUILTINS`: what a built-in scan leaves out.
-    const SKIPPED: [&str; 9] = ["copilot", "github-authentication", "microsoft-authentication", "prompt-basics", "tunnel-forwarding", "vscode-api-tests", "vscode-colorize-tests", "vscode-colorize-perf-tests", "vscode-test-resolver"];
-    // The extensions this build carries, by folder: `extensions/rust` contributes `rust` and `source.rust`,
-    // `extensions/markdown-basics` contributes `markdown` and `text.html.markdown`. A language's folder is not its id
-    // (`markdown-basics`), which is why the folders are what is named. Upstream ships no TOML language
-    // (`extensions/*/package.json` `contributes.languages`), so a `.toml` file is Plain Text in VS Code 1.150 too.
-    const LANGUAGES: [&str; 2] = ["markdown-basics", "rust"];
     let extensions = vscode.join("extensions");
     println!("cargo::rerun-if-changed={}", extensions.display());
-    let Ok(entries) = std::fs::read_dir(&extensions) else {
-        panic!("VSCODE_SRC {}: no extensions folder to compile the languages in from", extensions.display());
-    };
-    let mut folders: Vec<std::path::PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.join("package.json").is_file()).collect();
-    folders.sort();
-    // A sparse checkout that left one of these out is not a smaller build: the filter below skips it, `languages.json`
-    // comes out `[]`, `languages/web.rs` registers plaintext and nothing else, and every file opens as Plain Text - which
-    // reads like a broken tokenizer and is a missing folder. It was one for two releases: CI's sparse set was the
-    // colour theme and the icons from before this function existed, so the module it published carried no languages at
-    // all, and the only sign was an `unreachable expression` warning inside `languages_files.rs`. A build that cannot
-    // register a language it names says so here instead (`web/env.md`).
-    let missing: Vec<String> = LANGUAGES
-        .iter()
-        .filter(|name| !folders.iter().any(|folder| folder.file_name().and_then(|found| found.to_str()) == Some(*name)))
-        .map(|name| format!("extensions/{name}"))
-        .collect();
-    if !missing.is_empty() {
-        panic!(
-            "VSCODE_SRC {}: no {} in the checkout, so this build would register no languages and a page would open every file as Plain Text. The sparse set is `git -C upstream sparse-checkout set src/vs extensions/theme-defaults extensions/theme-seti extensions/rust extensions/markdown-basics` (`web/env.md`)",
-            extensions.display(),
-            missing.join(", ")
-        );
+    let languages = layout(&extensions).unwrap_or_else(|error| panic!("{error}"));
+    for extension in &languages.extensions {
+        println!("cargo::rerun-if-changed={}", extensions.join(extension.location.trim_start_matches("/extensions/")).join("package.json").display());
     }
-    let mut contributions = Vec::new();
-    let mut files = Vec::new();
-    for folder in folders {
-        let name = folder.file_name().unwrap().to_string_lossy().into_owned();
-        if SKIPPED.contains(&name.as_str()) || !LANGUAGES.contains(&name.as_str()) {
-            continue;
-        }
-        println!("cargo::rerun-if-changed={}", folder.join("package.json").display());
-        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("package.json")).unwrap()).unwrap();
-        let contributes = &manifest["contributes"];
-        let (languages, grammars) = (contributes["languages"].as_array(), contributes["grammars"].as_array());
-        if languages.is_none() && grammars.is_none() {
-            continue;
-        }
-        // `extensionsScannerService.ts` names an extension `publisher.name`, and `Languages::new` reports a rejected
-        // contribution under that id.
-        let publisher = manifest["publisher"].as_str().unwrap_or("undefined_publisher");
-        // The folder a page would have scanned it from, under the app root a browser opens (`main.rs`).
-        let location = format!("/extensions/{name}");
-        let mut described = serde_json::Map::new();
-        described.insert("languages".into(), contributes["languages"].clone());
-        described.insert("grammars".into(), contributes["grammars"].clone());
-        contributions.push(serde_json::json!({ "id": format!("{publisher}.{name}"), "location": location, "description": { "contributes": described } }));
-        // `contributes.languages[].configuration` and `contributes.grammars[].path`: the files the two registries read.
-        let mut relative: Vec<&str> = grammars.into_iter().flatten().filter_map(|grammar| grammar["path"].as_str()).collect();
-        relative.extend(languages.into_iter().flatten().filter_map(|language| language["configuration"].as_str()));
-        for path in relative {
-            // The key is the join `textmate::Registry::register` and `Languages::register` do, `./` and all, so the
-            // lookup is by the path those two hand over.
-            let key = format!("{location}/{path}");
-            let file = format!("{location}/{}", path.strip_prefix("./").unwrap_or(path));
-            files.push((key, file));
-        }
-    }
-    files.sort();
-    // One arm per file, not per contribution: several languages of an extension share one configuration file, and an
-    // injection grammar is often the file of the grammar it injects into.
-    files.dedup();
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let grammars = out.join("grammars");
+    // Removed, not merged: a checkout that lost an extension would otherwise keep publishing its grammar files, and
+    // `web/tools/build-app.sh` copies this tree as it stands.
+    let _ = std::fs::remove_dir_all(&grammars);
+    for file in &languages.files {
+        let target = grammars.join(&file.emitted);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::copy(&file.source, &target).unwrap();
+    }
+    std::fs::create_dir_all(&grammars).unwrap();
+    std::fs::write(grammars.join("manifest.json"), serde_json::to_string(&languages.manifest).unwrap()).unwrap();
+    let contributions: Vec<serde_json::Value> = languages
+        .extensions
+        .iter()
+        .map(|extension| serde_json::json!({ "id": extension.id, "location": extension.location, "description": { "contributes": extension.contributes } }))
+        .collect();
     std::fs::write(out.join("languages.json"), serde_json::to_string(&contributions).unwrap()).unwrap();
     let mut list = String::from(
-        "// Generated by crates/app/build.rs from $VSCODE_SRC: the grammar and language configuration files the\n\
-         // built-in extensions contribute, by the key the two registries compose at run time. Do not edit.\n\
-         /// The text of a file a built-in extension contributes, `None` for one this build does not carry.\n\
+        "// Generated by crates/app/build.rs from $VSCODE_SRC: the language configuration files the built-in\n\
+         // extensions contribute, by the key `Languages::register` composes at run time. Do not edit.\n\
+         /// The text of a language configuration a built-in extension contributes, `None` for one this build does\n\
+         /// not carry. The grammars are not here: a page fetches those (`src/languages/web.rs`).\n\
          pub(super) fn text(path: &str) -> Option<&'static str> {\n\
          \x20   let text = match path {\n",
     );
-    for (key, file) in &files {
-        list.push_str(&format!("        {key:?} => include_str!(concat!(env!(\"VSCODE_SRC\"), {file:?})),\n"));
+    for file in languages.files.iter().filter(|file| !file.grammar) {
+        let key = &file.key;
+        list.push_str(&format!("        {key:?} => include_str!(concat!(env!(\"OUT_DIR\"), {emitted:?})),\n", emitted = format!("/grammars/{}", file.emitted)));
     }
     list.push_str(&format!(
         "        _ => return None,\n    }};\n    Some(text)\n}}\n"
     ));
     std::fs::write(out.join("languages_files.rs"), list).unwrap();
 }
+
 
 /// The executable's icon and version resource (resources/win32/code.ico and the VERSIONINFO electron.rc fills):
 /// Explorer, the taskbar and GPUI's window class (gpui_windows `load_icon`, icon id 1) show port/AppIcon.ico,
