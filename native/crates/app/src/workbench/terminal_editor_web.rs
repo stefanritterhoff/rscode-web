@@ -158,10 +158,15 @@ impl Workbench {
     /// edited - `TerminalEditor.focus`, whose focus is its terminal's.
     pub(super) fn terminal_editor_body(&self, _editor: &OpenEditor, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let background = self.theme.color("terminal.background").unwrap_or_else(|| self.color("editor.background"));
-        // A split copies the tab into the new group (`copies_into_split`), and a page has one grid: the active group's
-        // copy draws it, as upstream's one `TerminalInstance` lives in one pane's element, and the other copy is an
-        // empty floor rather than a second viewport resizing the engine against the first.
-        if self.editor_groups.drawing_inactive {
+        // A split copies the tab into the new group (`copies_into_split`), and a page has one grid: the group that holds
+        // the terminal draws it - the copy you last activated, which is the one `terminal_editor_tab` finds first - and
+        // another copy is an empty floor rather than a second viewport resizing the engine against the first.
+        //
+        // The question is which group is drawing, and `self.editors.id` answers it because a group's body is drawn
+        // inside `with_group` (`editor_groups.rs`). `drawing_inactive` is *not* that question: it is set for every
+        // editor while the workbench has no focus at all, so a grid that asked it turned into a bare background the
+        // moment the focus left for the side bar or the menu bar.
+        if self.terminal_editor_tab().is_some_and(|(group, _)| group != self.editors.id) {
             return div().flex_1().min_h_0().flex().bg(background);
         }
         // `TerminalEditor.focus`: the editor's focus is its terminal's.
