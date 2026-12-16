@@ -113,3 +113,26 @@ fn writes_json_stringify_with_four_spaces() {
     service.set_item("a", Some(json!(true)));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\n    \"b\": {\n        \"x\": [\n            1\n        ]\n    },\n    \"a\": true\n}");
 }
+
+/// A page's `storage.json`: the write goes through the file system the page installed (`crate::page`), and it is
+/// one write of the target rather than the host's temporary file and rename, which a browser has neither of. The
+/// pair installed here is `std::fs` over the same file, so the test can read what the page's writer wrote.
+#[test]
+fn a_page_writes_the_target_through_its_own_file_system() {
+    fn page_read(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+    fn page_write(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+        std::fs::write(path, contents)
+    }
+    crate::page::use_file_system(page_read, page_write);
+    let file = storage_file("page");
+    let mut service = FileStorage::open(&file);
+    service.set_item("windowsState", Some(json!({ "openedWindows": [] })));
+    // The target holds it, and no `.vsctmp` was left beside it: the page wrote the file itself.
+    assert!(std::fs::read_to_string(&file).unwrap().contains("openedWindows"));
+    assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
+    // And the next page reads it back, which is what a reload is.
+    let reopened = FileStorage::open(&file);
+    assert_eq!(item(&reopened, "windowsState"), Some(json!({ "openedWindows": [] })));
+}

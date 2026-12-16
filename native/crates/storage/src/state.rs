@@ -1,11 +1,17 @@
 //! platform/state/node/stateService.ts: `FileStorage`, the `storage.json` of the user data folder that main
 //! process services keep their state in (profiles and their associations, the telemetry machine id).
 //! Saves are written at once, as `SaveStrategy.IMMEDIATE`; upstream's delayed strategy only batches them.
+//!
+//! The file is read and written through `crate::page`, which is `std::fs` on a host and the folder the page
+//! published in a browser (`files::fs`, installed by the page's boot), so a page's `storage.json` - the
+//! window geometry `windows_state` keeps in it, the profile state - lands where a reload reads it back.
 
-use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
+
+use crate::page;
 
 pub struct FileStorage {
     path: PathBuf,
@@ -34,14 +40,14 @@ impl FileStorage {
             return;
         }
         self.initialized = true;
-        match fs::read_to_string(&self.path) {
+        match read_to_string(&self.path) {
             Ok(contents) => {
                 if let Ok(Value::Object(storage)) = serde_json::from_str(&contents) {
                     self.storage = storage;
                 }
                 self.last_saved_contents = contents;
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => eprintln!("[state] reading {}: {error}", self.path.display()),
         }
     }
@@ -93,14 +99,28 @@ impl FileStorage {
         if serialized == self.last_saved_contents {
             return;
         }
-        // `writeFile` with `atomic: { postfix: '.vsctmp' }`: a temporary file renamed over the target.
-        let temporary = PathBuf::from(format!("{}.vsctmp", self.path.display()));
-        let written = fs::write(&temporary, &serialized).and_then(|()| fs::rename(&temporary, &self.path));
+        // `writeFile` with `atomic: { postfix: '.vsctmp' }`: a temporary file renamed over the target. A page has
+        // no rename and its write is one operation through the file service, so the target is written and the
+        // temporary file has nothing to buy there.
+        let written = match page::is_installed() {
+            true => page::write(&self.path, serialized.as_bytes()),
+            false => {
+                let temporary = PathBuf::from(format!("{}.vsctmp", self.path.display()));
+                std::fs::write(&temporary, &serialized).and_then(|()| std::fs::rename(&temporary, &self.path))
+            }
+        };
         match written {
             Ok(()) => self.last_saved_contents = serialized,
             Err(error) => eprintln!("[state] writing {}: {error}", self.path.display()),
         }
     }
+}
+
+/// `fs::read_to_string` through the file system the store was given: the bytes as UTF-8, and
+/// `InvalidData` where they are not, as the standard library answers.
+fn read_to_string(path: &Path) -> std::io::Result<String> {
+    let bytes = page::read(path)?;
+    String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
 }
 
 /// `JSON.stringify(value, null, 4)`.

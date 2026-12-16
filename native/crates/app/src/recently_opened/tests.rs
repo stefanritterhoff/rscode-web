@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use storage::Storage;
@@ -73,4 +73,23 @@ fn workspace_entries_carry_the_workspace_id() {
     assert_eq!(kind(&workspace), Some(Kind::Workspace));
     assert_eq!(location(&workspace), "file:///w/project.code-workspace");
     assert_eq!(workspace["workspace"]["id"].as_str().map(str::len), Some(32));
+}
+
+/// `addRecentlyOpened`'s entry for the window's workspace: a folder by its URI, a workspace file by its config path
+/// and id, and nothing for an untitled workspace - the case `main.rs` and `do_enter_workspace` both keep out of the
+/// list, which is why it is one function rather than a second spelling of the rule in each.
+#[test]
+fn a_workspace_is_remembered_by_its_folder_its_file_or_not_at_all() {
+    let workspace = Workspace::open(PathBuf::from("/w/project"));
+    assert_eq!(workspace_entry(&workspace), Some(json!({ "folderUri": "file:///w/project" })));
+
+    let workspace = Workspace { file: Some(PathBuf::from("/w/project.code-workspace")), folders: Vec::new(), transient: false };
+    let entry = workspace_entry(&workspace).expect("a workspace file is remembered");
+    assert_eq!(kind(&entry), Some(Kind::Workspace));
+    assert_eq!(location(&entry), "file:///w/project.code-workspace");
+
+    // workspacesHistoryMainService.ts: an untitled workspace is not stored, and `is_untitled_workspace` reads that
+    // from the file's own path - `<user data>/Workspaces/<id>/workspace.json`.
+    let untitled = PathBuf::from("/user-data/Workspaces/1700000000000/workspace.json");
+    assert_eq!(workspace_entry(&Workspace::open(untitled)), None);
 }
