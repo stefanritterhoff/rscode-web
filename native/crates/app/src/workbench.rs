@@ -1355,6 +1355,26 @@ impl Workbench {
         workbench.register_store_searches(&exthost::stores::Stores::default());
         workbench.customize_theme();
         workbench.editors.set_previews_disabled(workbench.setting("workbench.editor.enablePreview") == false);
+        // The other half of the page's grammar seam (`web/plan.md`, N17): a fetch that lands calls
+        // `files::grammar::rscode_grammar_ready`, which hands the language here, and one task re-tokenizes the
+        // documents of that language. Armed once, before any document opens, so a language fetched by the first file
+        // the page opens is already being waited on.
+        #[cfg(target_family = "wasm")]
+        {
+            let (arrived, mut arrivals) = futures::channel::mpsc::unbounded::<String>();
+            files::grammar::on_arrival(Box::new(move |language| {
+                let _ = arrived.unbounded_send(language.to_string());
+            }));
+            cx.spawn(async move |workbench, cx| {
+                use futures::StreamExt as _;
+                while let Some(language) = arrivals.next().await {
+                    if workbench.update(cx, |workbench, cx| workbench.grammar_arrived(&language, cx)).is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
         workbench
     }
 
