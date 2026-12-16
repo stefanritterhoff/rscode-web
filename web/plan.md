@@ -303,6 +303,15 @@ How it fits together, and what it costs:
   opts)`, `kernelPrint`/`kernelPut`, and `readKernelFile`/`writeKernelFile`/`removeKernelFile`. Ship
   `coreutils.wasm` (the multicall, `argv[0]` dispatch) rather than the seven single-tool modules: they
   are 17.9 MB together against 10.2 MB for the multicall, because each carries its own copy of std.
+- **Why 10 MB for coreutils when BusyBox is 798 KiB.** Not "Rust is fat": `echo.wasm` alone is 738 KB,
+  and 30% of its code is `clap` (a usage formatter, `Usage::write_usage_no_title` is 8,692 bytes),
+  14% is `fluent` + `unic_langid` for translated help - the biggest single body in `echo` is a 26 KB
+  sort comparator for language subtags - and 9.5% is `uucore`. `ls.wasm` is 48% *data*, and 13% of its
+  code is `jiff` with the 8,505-byte IANA time zone list behind it. BusyBox has one hand-written
+  `getopt32`, English `printf`s, libc `strftime` and a few hundred bytes per applet (798 KiB / 304).
+  So the 3.5 MB gzipped is the price of GNU conformance, and the lever is not shrinking it but not
+  shipping it twice: the multicall rather than seven modules, and stripped function names (771 KB of
+  `coreutils.wasm` is the `name` section).
 - **Alpine is not a bare box: its whole userland is BusyBox.** The 3.9 MB root carries one 798 KiB
   multicall binary with **304 applets** - `ls cp mv rm mkdir find grep sed awk cut sort uniq wc head
   tail tr tee xargs tar gzip unzip less vi ps top kill mount df du stat diff md5sum sha256sum env
