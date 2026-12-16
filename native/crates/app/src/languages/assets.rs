@@ -231,7 +231,7 @@ mod tests {
         let layout = layout(&required(&root)).unwrap();
         let alpha: Vec<&str> = layout.manifest["alpha"].iter().map(String::as_str).collect();
         assert_eq!(alpha, ["/extensions/alpha/./syntaxes/alpha.tmLanguage.json", "/extensions/beta/./syntaxes/injection.tmLanguage.json"], "an injection grammar is fetched with the language it injects into, and a configuration is not fetched at all");
-        assert!(layout.manifest.get("beta").is_none(), "beta contributes no grammar of its own, so the page answers `0` for it rather than fetching nothing");
+        assert!(!layout.manifest.contains_key("beta"), "beta contributes no grammar of its own, so the page answers `0` for it rather than fetching nothing");
         assert!(layout.files.iter().any(|file| !file.grammar && file.key.ends_with("language-configuration.json")), "a configuration is still a file the module carries");
         assert_eq!(layout.files.iter().filter(|file| !file.grammar).map(|file| file.emitted.as_str()).collect::<Vec<_>>(), ["alpha/language-configuration.json"]);
         assert_eq!(layout.files.iter().filter(|file| file.grammar).map(|file| file.emitted.as_str()).collect::<Vec<_>>(), ["alpha/syntaxes/alpha.tmLanguage.json", "beta/syntaxes/injection.tmLanguage.json"]);
