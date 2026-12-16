@@ -38,6 +38,11 @@ mod tests;
 const SEARCH_HISTORY_KEY: &str = "workbench.search.history";
 /// `SearchUIState` turns slow after this long (`doSearch`'s slowTimer).
 const SLOW_SEARCH: Duration = Duration::from_secs(2);
+/// What a page waits between the slices of a folder's walk. The executor answers a *ready* task for a zero duration,
+/// so the shortest timer is the one that hands the frame loop back: in a page that is `setTimeout(0)`, a macrotask, so
+/// the results found so far are drawn before the next slice is read.
+#[cfg(target_family = "wasm")]
+const SLICE_YIELD: Duration = Duration::from_nanos(1);
 /// `searchMaxResultsWarning`.
 const LIMIT_HIT_WARNING: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
 /// replaceService.ts `toReplaceResource`: the file's path with the `private` scheme and its scheme in the query.
@@ -960,23 +965,35 @@ impl Workbench {
 
     /// Runs the text search on a background thread; the files it finds, except `skip`, arrive on the receiver.
     pub(super) fn spawn_text_search(&self, query: search::query::Query, skip: Vec<PathBuf>, cx: &mut Context<Self>) -> (Arc<Cancellation>, UnboundedReceiver<(PathBuf, Vec<Value>)>, Task<Result<search::text_search::Complete, String>>) {
+        // `ripgrepTextSearchEngine.ts` runs ripgrep, which a page has no process to start: the walk below replaces the
+        // run and nothing else, so `rg` is the host's alone.
+        #[cfg(not(target_family = "wasm"))]
         let rg = search::ripgrep::rg_path(&self.app_root);
         let cancellation = Arc::new(Cancellation::default());
         let (sender, receiver) = futures::channel::mpsc::unbounded::<(PathBuf, Vec<Value>)>();
         let search_cancellation = cancellation.clone();
-        // A page has no process to run: the text search is ripgrep, and `std::process::Command` answers
-        // `Unsupported` on `wasm32-unknown-unknown`, so the folder is not searched and the input says why rather
-        // than a folder that does exist being reported missing (`web/plan.md`, the search engine).
+        // A page has no process to run: the engine is ripgrep, and `std::process::Command` answers `Unsupported` on
+        // `wasm32-unknown-unknown`, so the folder the page already holds is walked in Rust (`search::walk`) with the
+        // query, the filtering, the grouping and the result values the run above uses. A page is single threaded, so
+        // this is the same executor the run is spawned on and the walk gives the frame loop back between its slices.
         #[cfg(target_family = "wasm")]
-        let search = cx.background_spawn(async move {
-            match query.folder_queries.is_empty() {
-                true => Ok(Default::default()),
-                false => {
-                    let _ = (rg, &search_cancellation, sender, skip);
-                    Err("Searching a folder needs ripgrep, and a page cannot start a process: search the open editors only, or run rscode on the desktop.".to_owned())
+        let search = {
+            let executor = cx.background_executor().clone();
+            cx.background_spawn(async move {
+                if query.folder_queries.is_empty() {
+                    return Ok(Default::default());
                 }
-            }
-        });
+                let mut walk = search::walk::Walk::new(&query)?;
+                while walk.step(&search_cancellation, &mut |path, results| {
+                    if !skip.iter().any(|known| known == path) {
+                        let _ = sender.unbounded_send((path.to_path_buf(), results));
+                    }
+                }) {
+                    executor.timer(SLICE_YIELD).await;
+                }
+                Ok(walk.complete())
+            })
+        };
         #[cfg(not(target_family = "wasm"))]
         let search = cx.background_spawn(async move {
             match query.folder_queries.is_empty() {

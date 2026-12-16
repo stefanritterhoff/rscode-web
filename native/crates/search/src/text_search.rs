@@ -4,14 +4,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use files::glob::{self, ExcludeExpression, Glob, Options};
+use files::glob::{self, ExcludeExpression, ExcludeTreeEvaluator, Glob, Options};
 use serde_json::{Value, json};
 
 use crate::query::{DEFAULT_PREVIEW_OPTIONS, Expression, FolderQuery, PatternInfo, PreviewOptions, Query};
 use crate::ripgrep::{self, Cancellation, anchor_glob, perform_brace_expansion_for_ripgrep};
 
 /// `DEFAULT_MAX_SEARCH_RESULTS`.
-const DEFAULT_MAX_SEARCH_RESULTS: usize = 20000;
+pub(crate) const DEFAULT_MAX_SEARCH_RESULTS: usize = 20000;
 
 const SEARCH_ELIDED_PREFIX: &str = "⟪ ";
 const SEARCH_ELIDED_SUFFIX: &str = " characters skipped ⟫";
@@ -196,23 +196,23 @@ fn search_with_ripgrep(
 
 /// `TextSearchProviderFolderOptionsRipgrep` from `getSearchOptionsForFolder`.
 #[derive(Clone)]
-struct FolderOptions {
+pub(crate) struct FolderOptions {
     folder: std::path::PathBuf,
     includes: Vec<String>,
     excludes: Vec<String>,
-    use_ignore_files_local: bool,
+    pub(crate) use_ignore_files_local: bool,
     use_ignore_files_parent: bool,
     use_ignore_files_global: bool,
     follow_symlinks: bool,
     encoding: String,
-    ignore_glob_case: bool,
+    pub(crate) ignore_glob_case: bool,
     exclude_exceptions: Vec<String>,
     /// Folders of the query inside this one; their files are searched on their own.
     nested_folders: Vec<String>,
 }
 
 impl FolderOptions {
-    fn new(query: &Query, folder_query: &FolderQuery) -> Self {
+    pub(crate) fn new(query: &Query, folder_query: &FolderQuery) -> Self {
         let merged = |global: &Option<Expression>, folder: &Option<Expression>| {
             let mut merged = global.clone().unwrap_or_default();
             merged.extend(folder.clone().unwrap_or_default());
@@ -353,7 +353,7 @@ fn spread_glob_components(glob: &str) -> Vec<String> {
 }
 
 /// `strings.escapeRegExpCharacters`.
-fn escape_reg_exp_characters(value: &str) -> String {
+pub(crate) fn escape_reg_exp_characters(value: &str) -> String {
     let mut escaped = String::new();
     for char in value.chars() {
         if "\\{}*+?|^$.[]()".contains(char) {
@@ -365,7 +365,7 @@ fn escape_reg_exp_characters(value: &str) -> String {
 }
 
 /// `createRegExp(..., { wholeWord: true }).source`: `\b` added on each side that starts or ends with a word character.
-fn whole_word_regexp(pattern: &str, is_reg_exp: bool) -> String {
+pub(crate) fn whole_word_regexp(pattern: &str, is_reg_exp: bool) -> String {
     let mut source = if is_reg_exp { pattern.to_string() } else { escape_reg_exp_characters(pattern) };
     let is_word = |char: Option<char>| char.is_some_and(|char| char.is_ascii_alphanumeric() || char == '_');
     if is_word(source.chars().next()) {
@@ -699,13 +699,13 @@ fn lines_and_last_line_length(text: &str) -> (usize, usize) {
     (lines, utf16_len(last_line))
 }
 
-fn utf16_len(text: &str) -> usize {
+pub(crate) fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
 /// `new TextSearchMatch(text, ranges, previewOptions)`: a one-line preview is cut to `charsPerLine` around each match,
 /// with long gaps elided; anything else keeps the full text with ranges relative to its first line.
-fn text_search_match(text: &str, ranges: &[SearchRange], preview: PreviewOptions) -> (String, Vec<RangeLocation>) {
+pub(crate) fn text_search_match(text: &str, ranges: &[SearchRange], preview: PreviewOptions) -> (String, Vec<RangeLocation>) {
     let single_line = ranges.iter().all(|range| range.start_line == ranges[0].start_line && range.end_line == ranges[0].start_line);
     if preview.match_lines == 1 && single_line {
         let text: Vec<u16> = first_line(text).encode_utf16().collect();
@@ -756,14 +756,14 @@ fn first_line(text: &str) -> &str {
 }
 
 /// `QueryGlobTester.includedInQuery`: ripgrep's globs can match more than VS Code's, so each result is checked again.
-struct QueryGlobTester {
+pub(crate) struct QueryGlobTester {
     excludes: ExcludeExpression,
     include: Option<Glob>,
     needs_siblings: bool,
 }
 
 impl QueryGlobTester {
-    fn new(query: &Query, folder_query: &FolderQuery) -> Self {
+    pub(crate) fn new(query: &Query, folder_query: &FolderQuery) -> Self {
         let options = Options { ignore_case: query.ignore_glob_case, ..Options::default() };
         let mut exclude = query.exclude_pattern.clone().unwrap_or_default();
         exclude.extend(folder_query.exclude_pattern.clone().unwrap_or_default());
@@ -779,12 +779,14 @@ impl QueryGlobTester {
         QueryGlobTester { excludes: glob::parse_exclude_expression(&exclude, options), include, needs_siblings }
     }
 
-    fn included_in_query(&self, folder: &Path, relative_path: &str) -> bool {
+    pub(crate) fn included_in_query(&self, folder: &Path, relative_path: &str) -> bool {
         let basename = relative_path.rsplit('/').next();
         let siblings: Option<HashSet<String>> = self.needs_siblings.then(|| {
             let directory = folder.join(relative_path);
             let directory = directory.parent().unwrap_or(folder);
-            std::fs::read_dir(directory).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+            // The page's tree answers this too: a `when` clause in an exclude pattern needs the folder's names, and
+            // `std::fs` has none in a browser.
+            files::fs::read_dir(directory).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
         });
         let has_sibling = |name: &str| siblings.as_ref().is_some_and(|siblings| siblings.contains(name));
         let has_sibling = siblings.as_ref().map(|_| &has_sibling as &dyn Fn(&str) -> bool);
@@ -793,16 +795,40 @@ impl QueryGlobTester {
         }
         self.include.as_ref().is_none_or(|include| include.matches(relative_path, basename, has_sibling).is_some())
     }
+
+    /// `hasSiblingExcludeClauses`: an exclude pattern asks for the names of the folder it is tested in, so a walk
+    /// collects them once per folder and a search that never walks anything pays nothing.
+    pub(crate) fn needs_siblings(&self) -> bool {
+        self.needs_siblings
+    }
+}
+
+/// `IExcludeTreeEvaluator` (search.ts `QueryGlobTester.matchesExclude`, `isExcepted`, `couldExceptionMatchBeneath`),
+/// which is what a walk over a folder's tree asks of the query for each entry it meets (`evaluate_exclude_tree_entry`,
+/// `fileSystemFileSearchProvider.ts` `visit`). ripgrep happens to need none of it, because it prunes the folders of its
+/// `-g` globs itself.
+impl ExcludeTreeEvaluator for QueryGlobTester {
+    fn matches_exclude(&self, path: &str, basename: Option<&str>, has_sibling: Option<&dyn Fn(&str) -> bool>) -> bool {
+        self.excludes.matches(path, basename, has_sibling).is_some()
+    }
+
+    fn is_excepted(&self, path: &str, basename: Option<&str>) -> bool {
+        self.excludes.is_excepted(path, basename)
+    }
+
+    fn could_exception_match_beneath(&self, folder_path: &str) -> bool {
+        self.excludes.could_exception_match_beneath(folder_path)
+    }
 }
 
 /// `TextSearchResultsCollector`: consecutive results of one file become one `IFileMatch`.
 #[derive(Default)]
-struct Collector {
+pub(crate) struct Collector {
     current: Option<(std::path::PathBuf, Vec<Value>)>,
 }
 
 impl Collector {
-    fn add(&mut self, folder: &Path, result: TextSearchResult, on_file_match: &mut dyn FnMut(&Path, Vec<Value>)) {
+    pub(crate) fn add(&mut self, folder: &Path, result: TextSearchResult, on_file_match: &mut dyn FnMut(&Path, Vec<Value>)) {
         let path = folder.join(result_path(&result));
         if self.current.as_ref().is_some_and(|(current, _)| *current != path) {
             self.flush(on_file_match);
@@ -811,7 +837,7 @@ impl Collector {
         results.push(frontend_result(&result));
     }
 
-    fn flush(&mut self, on_file_match: &mut dyn FnMut(&Path, Vec<Value>)) {
+    pub(crate) fn flush(&mut self, on_file_match: &mut dyn FnMut(&Path, Vec<Value>)) {
         if let Some((path, results)) = self.current.take() {
             on_file_match(&path, results);
         }
