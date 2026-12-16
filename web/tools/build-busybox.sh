@@ -12,9 +12,9 @@
 # module appears, and web/app/wasi.js answers preview1 only. busybox's own configuration cannot
 # get there alone, because wasi-libc leaves out about thirty functions libbb calls unconditionally
 # (fork, pipe, socket, sigaction, statfs, mkstemp, passwd lookups...). web/tools/build-busybox.sh
-# supplies the missing declarations and definitions itself, in $cache/wasi-compat, and every one
-# of them answers with the honest answer for a page: -1 and ENOSYS, or the single identity a page
-# has. No env.__host_* import is added and none is needed.
+# supplies the missing declarations and definitions itself, into the temporary build directory, and
+# every one of them answers with the honest answer for a page: -1 and ENOSYS, or the single
+# identity a page has. No env.__host_* import is added and none is needed.
 #
 # Pinned by version and by sha256, checked on the way in and re-checked from the cache:
 #   wasi-sdk 27.0  b7d4d944c88503e4f21d84af07ac293e3440b1b6210bfd7fe78e0afd92c23bc2
@@ -24,10 +24,11 @@
 # that pin is the digest of the asset GitHub reports at 124,790,235 bytes.
 #
 # Both tarballs are cached under ${XDG_CACHE_HOME:-$HOME/.cache}/rscode-web/busybox, with the
-# extracted wasi-sdk beside them, so a second run costs no network. The busybox tree is unpacked
-# fresh on every run and built in a temporary directory: a tree reused across a configuration
-# change keeps stale objects and, twice while this was written, compiled applets that the new
-# .config had already turned off. Determinism is worth the ~20 s.
+# extracted wasi-sdk beside them, so a second run costs no network: 16 s here, against 127 MB of
+# downloads on the first. The busybox tree is unpacked fresh on every run and built in a temporary
+# directory, because a tree reused across a configuration change keeps objects and generated
+# Kbuild files from the old configuration - which is how a build compiles applets its own .config
+# has already turned off. Two runs of this script on one machine produce the same bytes.
 #
 # Usage: sh web/tools/build-busybox.sh
 set -eu
