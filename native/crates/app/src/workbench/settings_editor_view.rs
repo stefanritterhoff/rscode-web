@@ -1721,8 +1721,20 @@ impl Workbench {
             .when(disabled, |input| input.cursor_default())
             .when(!disabled, |input| {
                 input.cursor_text().on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
+                    // This handler runs before the row's own, because a mouse-down bubbles from the innermost
+                    // element outward, and the row's undoes all of it: `focus_settings_tree` sets `editor.value`
+                    // to none and takes the focus back to the tree, so a click here started the edit and threw it
+                    // away in the same event - which is a settings input that does not react to a click. The
+                    // control owns the click instead, and puts its row in the focus the edit needs first, which
+                    // is the half `focus_setting_control` asks for and cannot do itself.
+                    cx.stop_propagation();
                     if workbench.settings_editor.value.as_ref().is_some_and(|(editing, _)| *editing == index) {
                         return;
+                    }
+                    let row = workbench.settings_editor.rows.iter().position(|row| matches!(row, Row::Setting(found, _) if *found == index));
+                    if workbench.settings_editor.focused != row {
+                        workbench.settings_write_now(cx);
+                        workbench.focus_settings_tree(row, window, cx);
                     }
                     workbench.focus_setting_control(window, cx);
                 }))
