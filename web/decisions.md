@@ -366,3 +366,25 @@ three-commit task.
 ## The device numbers are the page's own, and the page's to clamp
 
 The cores and the memory at the right of the status bar are this page's addition and not an upstream status bar item: `web/app/index.html` publishes `globalThis.rscode.hardware = { cores, memory }` from `navigator.hardwareConcurrency` and `navigator.deviceMemory`, and `files::browser::hardware` reads it, because the owner wants to know what his low-end Chromium 111 television is working with. `deviceMemory` is Chromium's alone and bucketed to 0.25/0.5/1/2/4/8 GB, and fingerprinting protection may clamp or remove either figure, so both are a claim the browser makes rather than a measurement: the item shows them and nothing acts on them, and where the page publishes neither, the item is hidden rather than stubbed (`web/plan.md`).
+
+## A grammar is content, not code
+
+The bundle carries the *manifest* of which extension contributes which language and which file names
+its grammar, and no grammar text at all. The text is served as a static asset and fetched the first
+time a file of that language is opened (`web/plan.md`, N16).
+
+The reason is not the bytes, though they are not nothing: today's two grammars are 10,847 gzipped out
+of 13,122,290, and the 22 languages worth having are 281,995 more. The reason is that bundled, a
+grammar is welded to the module - fixing one colour rule means rebuilding 41 MB of wasm, a 45-minute
+CI run and a 13 MB re-download for every visitor - and every language added is a permanent tax on
+someone who only opens Rust. Fetched, a grammar is a 4 KB file with its own URL and its own cache
+lifetime, and the language set stops mattering to first load.
+
+The manifest stays in the module on purpose: the explorer needs language detection, file icons and
+the status bar's language item before any grammar exists, so those must not wait on a network round
+trip. Only the tokenizer waits, and only for the language being opened.
+
+Two traps this decision creates, both written down in N16 so they are not discovered twice: a
+`Registry` that caches `None` as "this language has no grammar" will never colour anything whose
+fetch landed late, and GitHub Pages' `max-age=600` makes an unhashed grammar re-download every ten
+minutes, so the URL carries the content's hash.

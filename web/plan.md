@@ -115,6 +115,35 @@ boot panic was proved gone rather than assumed. The row that taught the most was
 "bugs" were the row being wrong about upstream, which is why every entry in `web/decisions.md` now names
 the upstream file it follows.
 
+## What the module weighs
+
+Measured on the published `rscode_bg.wasm` (41,638,169 bytes, 13,122,290 gzipped), by parsing its own sections:
+
+| section | raw | share | gzipped | what it is |
+|---|---:|---:|---:|---|
+| `code` | 18,069,539 | 43.4% | 6,578,998 | the compiled Rust |
+| `data` | 13,026,741 | 31.3% | 5,078,624 | 4.3 MB embedded assets (`config/core-settings.json` 1.8 MB, `reference-commands.json` 720 KB, the three keybinding tables 523 KB, the codicon and Seti fonts, the grammars) and ~8.7 MB of string literals |
+| `custom:name` | 10,403,414 | 25.0% | 1,366,160 | function names, kept so a panic prints Rust frames |
+| everything else | 138,477 | 0.3% | ~69,000 | types, imports, exports, features |
+
+The `code` section by crate, from the name section:
+
+| group | code | share |
+|---|---:|---:|
+| the port itself (`rscode`) | 5,806,790 | 32.3% |
+| Rust `core`/`alloc`/`std`/`hashbrown`/`memchr` | 3,380,276 | 18.8% |
+| text and fonts (`read_fonts`, `skrifa`, `harfrust`, `taffy`, `cosmic_text`, `usvg`, `tiny_skia`, `image`, `zune_jpeg`) | 2,637,060 | 14.6% |
+| everything else (serde, regex, exthost, config, ...) | 2,573,214 | 14.3% |
+| `gpui` and its crates | 2,490,156 | 13.8% |
+| `wgpu` + `naga` | 1,114,157 | 6.2% |
+
+So the framework is **not** the bulk: gpui is 13.8% of the code and 6% of the module, and it is one crate with no seams to cut. The levers that measure, in order:
+
+- **the name section, 1,366,160 gzipped (10.4% of the transfer)** - a policy trade, not a code change: drop it and a panic prints `wasm-function[4123]` instead of a Rust frame. `wasm-opt -Oz` is the same lever plus ~nothing (`web/tools/build-app.sh` records -1.3 MB and the reason it is not used).
+- **brotli at the edge, 1.5-2.3 MB expected** - the largest single lever and it is a hosting decision: GitHub Pages serves gzip only, so this needs a CDN in front or a different host.
+- **`reference-commands.json`, 80,447 gzipped** - developer data, 720 KB raw, never read by a page.
+- **the image and SVG stack** (`zune_jpeg` 228 KB, `tiny_skia` 201 KB, `image` 152 KB, `usvg` 125 KB of code) - the port rasterises both icon sets from TTFs now, so this is worth one afternoon checking whether `gpui`'s features can drop it.
+
 ## Stages
 
 Each stage ended with a check that could fail and a commit that moved the first number above.
@@ -151,6 +180,7 @@ One row per browser fact with a named shape. The order is the section below, not
 | N13 | **A lookaround-capable engine** for `crates/onig-wasm`: 13,469 of the compiled-in grammars' 17,387 patterns use `(?=`, `(?!`, `(?<=` or `(?<!`, and the shim refuses them by name rather than match wrongly | it is the whole of the remaining colour gap - `rust` loses block comments and half its operators, `javascript`/`typescript`/`css` lose half to two thirds - and one engine replaces 71 grammars' worth of missing colours | `rust`'s block comments and comparison operators colour, and `tests/inventory.rs`'s refused count for lookaround is zero | open. The row's figures name a **full** checkout: the test counts whatever `$VSCODE_SRC` carries - 83 grammar files and 17,387 patterns on a full one, 12 files and 2,173 patterns on the two-extension sparse tree this branch's CI clone holds, where it still agrees on the shape (892 of 1,021 refusals are lookaround). Run it with `--nocapture` and read the totals off the line it prints before trusting a figure in this table |
 | N14 | **The browser's own file dialog** behind File > Open Folder and Open File | a page has handles, not paths: the only dialog it has is `showDirectoryPicker`/`showOpenFilePicker`, and the menu's two rows reached a seam that could read a folder only if the boot had been handed one | each row opens what it says, and a folder picked after boot becomes the workspace without a reload | **done** - `web/app/index.html` publishes `dialogs()` and `openDialog(files, folders, multiple)` over the two pickers, registers what comes back as a root, and names that root in `writeIn`/`mkdirIn`/`removeIn` so a picked file's absolute path cannot create directories; the `Open Folder\u2026` button calls the same export the menu does and its `location.reload()` is gone, so a pick is a root this boot opens. `files::browser` turns a picked path into a folder or a file through the file service rather than `std::fs`, and a save into a picked folder names the root it belongs to. A browser with neither picker answers `0` and the workbench shows upstream's warning instead of claiming the folder opened |
 | N15 | **What the device reports**, at the right of the status bar | `navigator.hardwareConcurrency` and `navigator.deviceMemory` are the one thing a page can say about the machine it is on, and the owner runs this on a low-end Chromium television | the bar shows the cores and the memory the browser reports, and hides the item where it reports neither | **done** - `globalThis.rscode.hardware` is read by `files::browser::hardware` and drawn as one plain label (`8 cores \u00b7 8 GB`) built like `status.message` and deliberately not registered as a status entry, because it is the page's addition and has no id to hide and no command to run. `deviceMemory` is Chromium's alone and bucketed to 0.25/0.5/1/2/4/8 GB and fingerprinting protection may clamp or drop either figure, so the item shows them and nothing acts on them (`web/decisions.md`) |
+| N16 | **Grammars leave the module**: serve each language's `tmLanguage.json` as a static asset and fetch it the first time a file of that language is opened, the way `vscode.dev` does | a grammar is content, not code: bundled, every colour fix means rebuilding 41 MB of wasm and re-downloading 13 MB for everyone, and every language added is permanent first-load tax | the module carries no grammar text, a Rust file pulls ~4 KB on first open, and adding a language changes nothing about first load | **decided, not started** - the owner's call ("keep the bundle small and basic"). The manifest (`languages.json`: which extension contributes which language and which file names it) stays compiled in, because the explorer needs language detection and icons before any grammar is fetched; only the grammar text moves out. Three things it needs: the files published under content-hashed names (Pages serves `max-age=600`, so a hashed name is what makes a grammar cache for good); `Registry::grammar` must stop caching `None` as "this language has none" or a fetch that lands late never colours anything (`self.grammars.insert(language, None)`); and a prefetch on folder open, by the extensions the folder holds, so the round trip is invisible. `decisions.md` records why. **Do the local half first**: compile a grammar on first use of its language, which costs nothing and needs no network |
 
 Three of these are decisions as much as work:
 
