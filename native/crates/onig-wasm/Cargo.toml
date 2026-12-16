@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+fancy-regex = { version = "0.21", default-features = false, features = ["std", "unicode", "perf", "variable-lookbehinds"] }
 regex = "1"
 # The character classes, the Unicode properties and the case folding the engine in `src/engine.rs` needs, from the
 # crate `regex` itself parses with, rather than from a table of our own.

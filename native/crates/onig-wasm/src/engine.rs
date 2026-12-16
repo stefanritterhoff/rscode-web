@@ -54,6 +54,21 @@ pub fn why_possessive(quantifier: &str) -> Refusal {
     )
 }
 
+/// Why `pattern` cannot run here, for the subexpression call `pattern` carries.
+///
+/// Not because `fancy-regex` cannot parse one - it can, by inlining the group's tree - but because inlining changes what
+/// the pattern's groups *are*: measured against Oniguruma over the csharp grammar's own fixture text, a pattern with a
+/// `\g<..>` in it comes back with one more capture group than Oniguruma gives it and every group after the call shifted,
+/// so `rule.rs`'s `$1`, `group_index` and `captures.pos(i)` all read the wrong span. Twenty-one of the built-in grammars'
+/// patterns are this shape, all in `csharp.tmLanguage.json`, which is why they are refused by name instead.
+pub fn why_subexpression() -> Refusal {
+    refusal(
+        "\\g<..>",
+        "a subexpression call is inlined by the backtracking engine, which renumbers the pattern's captures",
+        "a rule written with it is dropped, and the rest of the grammar runs",
+    )
+}
+
 /// Why `pattern` cannot run here: the construct `regex` has no syntax for, in the pattern's own words.
 pub fn why(pattern: &str) -> Refusal {
     match compile(pattern, false, false) {
