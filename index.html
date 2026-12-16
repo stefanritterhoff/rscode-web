@@ -377,6 +377,17 @@
             };
             globalThis.rscode = { ...(globalThis.rscode ?? {}), fs };
 
+            // What the device says it is, and nothing more: `navigator.hardwareConcurrency` cores and
+            // `navigator.deviceMemory` gigabytes. Neither is exact - fingerprinting protection is free to clamp or
+            // drop either, and `deviceMemory` is Chromium's alone and rounded to 0.25/0.5/1/2/4/8 - which is why the
+            // status bar shows the two numbers and acts on neither (`web/decisions.md`). Published beside `fs`
+            // because the bar draws before the module below finishes loading.
+            const hardware = { cores: navigator.hardwareConcurrency };
+            if (typeof navigator.deviceMemory === "number") {
+                hardware.memory = navigator.deviceMemory;
+            }
+            globalThis.rscode = { ...(globalThis.rscode ?? {}), hardware };
+
             // The module's own exports, kept from the import below: one of them is how a page answers a pick
             // (`rscode_open_dialog`), because the picker is asynchronous and the dialog on the other side is not.
             let glue = null;
