@@ -1,9 +1,11 @@
 //! A keystroke to the bytes a terminal sends.
 //!
 //! The table is xterm.js's, because the terminal this one stands in for is VS Code's: `evaluateKeyboardEvent` in
-//! `upstream/node_modules/.pnpm/@xterm+xterm@*/node_modules/@xterm/xterm/src/common/input/Keyboard.ts`. Where the
-//! engine's own terminal app overlaps it agrees: `alacritty/src/config/bindings.rs` sends `ESC O H`, `ESC O F` and
-//! `ESC O A`..`ESC O D` for Home, End and the arrows under `APP_CURSOR`.
+//! `upstream/node_modules/.pnpm/@xterm+xterm@*/node_modules/@xterm/xterm/src/common/input/Keyboard.ts`, and
+//! `prepareTextForTerminal`/`bracketTextForPaste` in its `browser/Clipboard.ts` for a paste. Where the engine's own
+//! terminal app overlaps it agrees: `alacritty/src/config/bindings.rs` sends `ESC O H`, `ESC O F` and `ESC O A`..`ESC O D`
+//! for Home, End and the arrows under `APP_CURSOR`, and `alacritty/src/event.rs`'s `paste` brackets with `ESC [ 200 ~`
+//! and `ESC [ 201 ~` in the same mode.
 //!
 //! `Alt` is the meta prefix in front of a character and the `2` bit of a sequence's parameter on a named key: `Alt+a`
 //! is `ESC a`, and `Alt+Up` is `ESC [ 1 ; 3 A` rather than `ESC ESC [ A`. That is xterm.js's answer and xterm's
@@ -93,6 +95,27 @@ pub fn encode(key: &Key<'_>, mode: &Mode) -> Vec<u8> {
             None => Vec::new(),
         },
     }
+}
+
+/// The bytes to write for a paste: the text itself, wrapped in `ESC [ 200 ~` … `ESC [ 201 ~` when the program on
+/// the other side asked for bracketed paste (`DECSET 2004`), so it can tell a paste from typing.
+pub fn paste(text: &str, mode: &Mode) -> Vec<u8> {
+    // A line break is the carriage return Enter sends, in a paste as in a keystroke: a copied three-line script
+    // is three commands in a shell, not one line with `\n` in the middle of it.
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if !mode.bracketed_paste {
+        return text.into_bytes();
+    }
+
+    let mut out = Vec::with_capacity(text.len() + 12);
+    out.extend_from_slice(b"\x1b[200~");
+    // An `ESC` in the pasted text is shown as `␛` (U+241B) rather than sent: a paste is data, and one that held a
+    // sequence could end the bracket it is inside, or send what it reads as. xterm.js does the same, and the text
+    // a user sees is unchanged.
+    let text = text.replace(ESC as char, "\u{241b}");
+    out.extend_from_slice(text.as_bytes());
+    out.extend_from_slice(b"\x1b[201~");
+    out
 }
 
 /// One character: a C0 control under `Ctrl`, its own UTF-8 otherwise, and `ESC` in front of either under `Alt`.
@@ -554,6 +577,59 @@ mod tests {
         assert!(
             encode(&ctrl_shift("a"), &mode).is_empty(),
             "Ctrl+Shift+C is a copy, not ^C"
+        );
+    }
+
+    /// A paste is the text itself, and the bracket only when the program on the other side asked for it.
+    #[test]
+    fn a_paste_is_bracketed_only_when_the_program_asked_for_it() {
+        let plain = Mode::default();
+        let bracketed = Mode {
+            bracketed_paste: true,
+            ..Mode::default()
+        };
+
+        assert_eq!(paste("ls -l", &plain).as_slice(), b"ls -l");
+        assert_eq!(paste("", &plain).as_slice(), b"");
+        assert_eq!(
+            paste("ls -l", &bracketed).as_slice(),
+            b"\x1b[200~ls -l\x1b[201~"
+        );
+        assert_eq!(paste("", &bracketed).as_slice(), b"\x1b[200~\x1b[201~");
+        // A line break is the carriage return Enter produces, inside the bracket too.
+        assert_eq!(paste("a\nb", &plain).as_slice(), b"a\rb");
+        assert_eq!(paste("a\r\nb", &plain).as_slice(), b"a\rb");
+        assert_eq!(
+            paste("a\r\nb\n", &bracketed).as_slice(),
+            b"\x1b[200~a\rb\r\x1b[201~"
+        );
+        // A multi-byte character is not touched.
+        assert_eq!(paste("héllo", &plain).as_slice(), "héllo".as_bytes());
+        // An `ESC` in the pasted text cannot leave the bracket it is inside; it is shown, not sent.
+        assert_eq!(
+            paste("a\x1b[201~b", &bracketed).as_slice(),
+            "\x1b[200~a\u{241b}[201~b\x1b[201~".as_bytes()
+        );
+        // Without the bracket the bytes are the clipboard's own, escapes included: nothing asked for them to change.
+        assert_eq!(paste("a\x1b[201~b", &plain).as_slice(), b"a\x1b[201~b");
+    }
+
+    /// The modes are independent: bracketed paste is not application cursor mode, and the two together are the
+    /// state a full-screen program that reads a paste leaves the terminal in.
+    #[test]
+    fn the_two_modes_do_not_read_each_other() {
+        let mode = Mode {
+            application_cursor: true,
+            bracketed_paste: true,
+        };
+        assert_eq!(encode(&plain("up"), &mode).as_slice(), b"\x1bOA");
+        assert_eq!(paste("x", &mode).as_slice(), b"\x1b[200~x\x1b[201~");
+        assert_eq!(
+            Mode::default(),
+            Mode {
+                application_cursor: false,
+                bracketed_paste: false
+            }
         );
     }
 }
