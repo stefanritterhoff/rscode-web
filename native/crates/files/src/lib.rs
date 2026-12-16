@@ -2,8 +2,9 @@
 //! whatever the caller adds through `FileSystem` (extension providers). Errors keep the JavaScript error names of each
 //! layer; `handle_error` renames them as `MainThreadFileSystem._handleError` does before they reach the host.
 
-// The page's file system reaches out of Rust once: `browser.rs` declares the four functions
-// `web/app/index.html` publishes on `globalThis.rscode.fs`. Edition 2024 spells every foreign declaration
+// The page reaches out of Rust twice: `browser.rs` declares the functions `web/app/index.html` publishes on
+// `globalThis.rscode.fs`, and `grammar.rs` the ones it publishes on `globalThis.rscode.grammar`, with
+// `rscode_grammar_ready` going the other way. Edition 2024 spells every foreign declaration
 // `unsafe extern` whether or not its body is safe, and `forbid(unsafe_code)` does not count one - wasm-bindgen
 // replaces the block with safe imports and shims before the lint runs. So the crate keeps its hard gate and has
 // no unsafe item anywhere, as `docs/memory-safety.md` asks (`web/decisions.md`, "The page owns the file system,
@@ -16,6 +17,10 @@ pub mod disk;
 pub mod encoding;
 pub mod fs;
 pub mod glob;
+// A grammar is a file the page fetches from its own origin rather than one the module carries: the other half of the
+// page's seam, beside the tree in `browser.rs` (`web/plan.md`, N17).
+#[cfg(target_family = "wasm")]
+pub mod grammar;
 pub mod operations;
 pub mod unc;
 pub mod user_data;

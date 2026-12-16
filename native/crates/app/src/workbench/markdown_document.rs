@@ -160,7 +160,9 @@ pub(super) fn highlight_markdown_code(languages: &Languages, theme: &Theme, code
     let first_word = lang.split(|c: char| c.is_whitespace() || c == ':' || c == ',').next().unwrap_or_default();
     let first_word = first_word.char_indices().find(|&(index, c)| (c == '{' && index > 0) || first_word[index..].starts_with("?]")).map_or(first_word, |(index, _)| &first_word[..index]);
     let language = languages.id_by_name(lang).or_else(|| languages.id_by_name(first_word));
-    let tokenization = crate::syntax::Tokenization::new(language.and_then(|language| languages.grammars.grammar(language)));
+    // Through `Languages::grammar`, not the registry: in a page this asks for a grammar the preview's text names and no
+    // editor has opened yet, and only that path requests the fetch (`web/plan.md`, N17).
+    let tokenization = crate::syntax::Tokenization::new(language.and_then(|language| languages.grammar(language)));
     crate::editor::clipboard::tokenize_to_string(code, |lines, index| tokenization.html_tokens(theme, lines, index))
 }
 

@@ -3792,7 +3792,7 @@ pub(super) fn erfc(x: f32) -> f32 {
 /// textModelTokens.ts `DefaultBackgroundTokenizer`: the lines of a drawn model still waiting for tokens are tokenized,
 /// or with tree-sitter read again from the store, in 1 ms chunks with input and frames let in between, then the
 /// editor is drawn again; a tree-sitter step waiting starts the backend's loop.
-fn schedule_background_tokenization(model: &crate::editor::SharedModel, cx: &mut Context<Workbench>) {
+pub(super) fn schedule_background_tokenization(model: &crate::editor::SharedModel, cx: &mut Context<Workbench>) {
     // A tree-sitter step waiting starts the backend's loop; a page has no tree-sitter backend to wait on
     // (`crates/app/src/syntax.rs`).
     #[cfg(not(target_family = "wasm"))]

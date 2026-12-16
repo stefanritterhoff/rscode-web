@@ -470,6 +470,37 @@ impl Workbench {
         drop(settings);
         cx.notify();
     }
+
+    /// A language's grammar files arrived from the page (`crates/app/src/languages.rs` `grammars_arrived`): each open
+    /// document of that language is tokenized again, so a file that was opened before its grammar landed takes the
+    /// theme's colours without being reopened, and the rest of its lines are tokenized in the background
+    /// (`editor_view` `schedule_background_tokenization`).
+    ///
+    /// This is the editor's syntax path rather than the language registry's, because it is the only place that has
+    /// both halves: the registry is behind `&self.languages` and the models behind `&mut self.editors`
+    /// (`web/plan.md`, N17).
+    #[cfg(target_family = "wasm")]
+    pub(super) fn grammar_arrived(&mut self, language: &str, cx: &mut Context<Self>) {
+        crate::languages::grammars_arrived(language);
+        let mut models = Vec::new();
+        {
+            let settings = self.settings.lock().unwrap();
+            for editor in self.editors.all_editors() {
+                let mut model = editor.model.borrow_mut();
+                let document = &mut model.document;
+                if document.language_id != language {
+                    continue;
+                }
+                document.tokens = self.languages.tokenization(&document.language_id, &settings, document.too_large_for_tokenization, &document.lines);
+                drop(model);
+                models.push(editor.model.clone());
+            }
+        }
+        for model in &models {
+            super::editor_view::schedule_background_tokenization(model, cx);
+        }
+        cx.notify();
+    }
 }
 
 /// `IConfigurationChangeEvent.affectsConfiguration(key)` for a key without overrides: the key, a parent or a child changed.

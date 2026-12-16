@@ -19,10 +19,14 @@ use crate::editor::auto_indent::LanguageRules;
 use crate::editor::folding::FoldingMarkers;
 use crate::theme::strip_jsonc;
 
-// A page has neither a scanner to find the built-in extensions with nor a folder to read a grammar out of, so both
-// arrive compiled into the module (`web/plan.md`, N5).
+// A page has neither a scanner to find the built-in extensions with nor a folder to read a grammar out of: the metadata
+// arrives compiled into the module and the grammar bodies are fetched (`web/plan.md`, N5 and N17).
 #[cfg(target_family = "wasm")]
 mod web;
+// The table `crates/app/build.rs` writes both halves from, checked on a host: a build script cannot be tested, and this
+// module needs no window (`assets.rs`).
+#[cfg(test)]
+mod assets;
 
 // VS Code's own tree-sitter grammars load through wasmtime, and a browser runs wasm itself, so the
 // grammar registry is desktop-only and `tokenization` never asks it for one on wasm.
@@ -91,6 +95,14 @@ fn contributed_text(path: &Path) -> Option<String> {
     }
 }
 
+/// A language's grammar files have arrived in the page - `files::grammar::rscode_grammar_ready` said so - so the
+/// registry will build that grammar the next time a document of the language is tokenized, and the open ones are
+/// re-tokenized by `Workbench::grammar_arrived` (`web/plan.md`, N17).
+#[cfg(target_family = "wasm")]
+pub(crate) fn grammars_arrived(language: &str) {
+    web::grammars_arrived(language);
+}
+
 impl Languages {
     pub fn new(extensions: &[ScannedExtension]) -> Self {
         let mut languages = Languages { associations: Vec::new(), ids: Vec::new(), names: HashMap::new(), lowercase_names: HashMap::new(), off_side: HashMap::new(), folding_markers: HashMap::new(), block_comments: HashMap::new(), line_comments: HashMap::new(), first_lines: Vec::new(), grammars: textmate::Registry::default(), brackets: HashMap::new(), rules: HashMap::new(), file_configurations: HashMap::new(), api_configurations: Vec::new() };
@@ -103,9 +115,10 @@ impl Languages {
         #[cfg(target_family = "wasm")]
         let extensions: &[ScannedExtension] = &extensions;
         // The grammars themselves: a page cannot read them off a disk, so this is where the registry is told where they
-        // are (`textmate::Registry::compile_in`, upstream's `loadGrammar` callback).
+        // are (`textmate::Registry::compile_in`, upstream's `loadGrammar` callback) - the page's cache, which a fetch
+        // fills the first time a language is opened (`web/plan.md`, N17).
         #[cfg(target_family = "wasm")]
-        languages.grammars.compile_in(web::file);
+        languages.grammars.compile_in(web::grammar_text);
         languages.register(&serde_json::json!({ "id": PLAINTEXT, "extensions": [".txt"], "aliases": ["Plain Text", "text"] }), None);
         // languageConfigurationRegistry.ts registers plaintext's configuration itself.
         let pairs = ["{}", "[]", "()", "<>", "\"\"", "''", "``"].map(|pair| serde_json::json!({ "open": &pair[..1], "close": &pair[1..] }));
@@ -153,12 +166,44 @@ impl Languages {
         #[cfg(target_family = "wasm")]
         {
             let _ = (settings, lines);
-            crate::syntax::Tokenization::new(self.grammars.grammar(language_id))
+            crate::syntax::Tokenization::new(self.grammar(language_id))
         }
         #[cfg(not(target_family = "wasm"))]
         match tree_sitter_grammar(language_id, settings) {
             Some(grammar) => crate::syntax::Tokenization::tree_sitter(grammar, lines),
-            None => crate::syntax::Tokenization::new(self.grammars.grammar(language_id)),
+            None => crate::syntax::Tokenization::new(self.grammar(language_id)),
+        }
+    }
+
+    /// The TextMate grammar of a language, which is the registry's own answer on a host and a fetch-gated one in a page.
+    ///
+    /// Every caller goes through here rather than through `self.grammars`, because the gate below is only as good as its
+    /// callers: a fenced code block in a preview asks for a language no editor has opened, and asking the registry
+    /// directly there would write the `None` this exists to prevent.
+    pub fn grammar(&self, language_id: &str) -> Option<std::rc::Rc<textmate::Grammar>> {
+        #[cfg(target_family = "wasm")]
+        {
+            self.grammar_in_page(language_id)
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            self.grammars.grammar(language_id)
+        }
+    }
+
+    /// A page's grammar of a language: requested the first time a document of it opens, and handed to the tokenizer only
+    /// once the page holds its files (`web/plan.md`, N17).
+    ///
+    /// The gate is not an optimization. `textmate`'s `Registry::grammar` caches a `None` as "this language has no
+    /// grammar", so asking it for a language whose fetch is still in flight would write that `None` and the arrival
+    /// would colour nothing - the trap N16 recorded. Asking only in `Arrival::Ready` is what makes a late fetch work
+    /// without a cache change in the registry, and `Arrival::Absent` is the same state a language with no grammar has
+    /// always drawn in: the default foreground, with the language still named in the status bar.
+    #[cfg(target_family = "wasm")]
+    fn grammar_in_page(&self, language_id: &str) -> Option<std::rc::Rc<textmate::Grammar>> {
+        match web::arrival(language_id) {
+            web::Arrival::Ready => self.grammars.grammar(language_id),
+            web::Arrival::Fetching | web::Arrival::Absent => None,
         }
     }
 
