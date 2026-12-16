@@ -84,6 +84,24 @@ fn emit_languages(vscode: &Path) {
     };
     let mut folders: Vec<std::path::PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.join("package.json").is_file()).collect();
     folders.sort();
+    // A sparse checkout that left one of these out is not a smaller build: the filter below skips it, `languages.json`
+    // comes out `[]`, `languages/web.rs` registers plaintext and nothing else, and every file opens as Plain Text - which
+    // reads like a broken tokenizer and is a missing folder. It was one for two releases: CI's sparse set was the
+    // colour theme and the icons from before this function existed, so the module it published carried no languages at
+    // all, and the only sign was an `unreachable expression` warning inside `languages_files.rs`. A build that cannot
+    // register a language it names says so here instead (`web/env.md`).
+    let missing: Vec<String> = LANGUAGES
+        .iter()
+        .filter(|name| !folders.iter().any(|folder| folder.file_name().and_then(|found| found.to_str()) == Some(*name)))
+        .map(|name| format!("extensions/{name}"))
+        .collect();
+    if !missing.is_empty() {
+        panic!(
+            "VSCODE_SRC {}: no {} in the checkout, so this build would register no languages and a page would open every file as Plain Text. The sparse set is `git -C upstream sparse-checkout set src/vs extensions/theme-defaults extensions/theme-seti extensions/rust extensions/markdown-basics` (`web/env.md`)",
+            extensions.display(),
+            missing.join(", ")
+        );
+    }
     let mut contributions = Vec::new();
     let mut files = Vec::new();
     for folder in folders {

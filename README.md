@@ -47,7 +47,7 @@ Out of scope by decision, and gated out rather than stubbed: the extension host,
 sh web/tools/build-app.sh          # native/crates/app for wasm32-unknown-unknown, into web/app/dist
 ```
 
-That wants Rust 1.100.0 with the `wasm32-unknown-unknown` target, a `wasm-bindgen` CLI matching the version `native/Cargo.lock` pins, and a VS Code 1.150.0 checkout in `upstream/` (the commands are under [Build the desktop app](#build-the-desktop-app-upstream-rscode) below; the web build needs only the sparse `src/vs` plus `extensions/theme-defaults` and `extensions/theme-seti`, as `web/env.md` describes). Serve `web/app/dist` with any static server and open it. The first load is 13.0 MB gzipped against a 15 MB budget.
+That wants Rust 1.100.0 with the `wasm32-unknown-unknown` target, a `wasm-bindgen` CLI matching the version `native/Cargo.lock` pins, and a VS Code 1.150.0 checkout in `upstream/` (the commands are under [Build the desktop app](#build-the-desktop-app-upstream-rscode) below; the web build needs only the sparse `src/vs` plus `extensions/theme-defaults`, `extensions/theme-seti`, `extensions/rust` and `extensions/markdown-basics`, as `web/env.md` describes). Serve `web/app/dist` with any static server and open it. The first load is 13.1 MB gzipped against a 15 MB budget.
 
 `node web/tools/status.mjs` regenerates `web/status.md`, the tracker; `sh web/tools/port-errors.sh` reports how far the crate is from the whole app (53 errors, all inside the gate). [README-web.md](README-web.md) is the long form: what the work is, how it is measured, and what it compares to.
 

@@ -317,7 +317,24 @@ VS Code does not track it: `src/vs/base/browser/ui/codicons/codicon/codicon.ttf`
 CI clones `src/vs` sparsely with no pnpm install, so the file cannot exist there. A build
 script that read it panicked, cargo exited 101, `Build the p0 spike` failed, and two pushes to
 `web` published nothing (gh-pages stayed on `f5ed563`). The 158,364-byte font now sits in
-`web/feasibility/codicon.ttf` with `codicon.LICENSE`, and the spike needs no VS Code tree at all.
+`native/crates/app/assets/codicon.ttf` with `codicon.LICENSE`, cut into one glyph per codicon by
+`crates/app/src/codicons/web.rs` on first use, and the port needs no VS Code tree for it.
+
+## A build input the script names is a build error, not a smaller page
+
+`crates/app/build.rs` `emit_languages` names the two extensions it compiles in (`LANGUAGES`: `rust`,
+`markdown-basics`) and, until this entry, skipped any it could not find. A sparse checkout with neither is
+not a smaller build: `languages.json` comes out `[]`, `languages/web.rs` registers `plaintext` and nothing
+else, and the page opens every Rust file as Plain Text - while the source, the tests and the queue all say
+token colours landed. It shipped: CI's sparse set was written for the colour theme and the file icons,
+before `emit_languages` existed, so every module `web.yml` published after N5 carried no languages at all.
+The only sign was `unreachable expression` at `languages_files.rs:8:5`, which is the shape of a generated
+file with no match arms.
+
+Two rules follow. A build input the build *names* is either present or an error: a folder in `LANGUAGES`
+that the checkout lacks now panics, and the message carries the sparse set that fixes it. And a generated
+file whose content can silently be empty is not proof of anything the plan may cite: `tests/inventory.rs`
+counts whatever `$VSCODE_SRC` holds, so its totals are the queue's totals only on a full checkout.
 
 ## Closing a tab hides it; it never removes the file
 

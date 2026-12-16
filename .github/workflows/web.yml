@@ -107,9 +107,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: upstream
-          key: web-upstream-${{ env.VSCODE_VERSION }}-src-vs-theme-seti
+          key: web-upstream-${{ env.VSCODE_VERSION }}-src-vs-theme-seti-languages
 
-      - name: VS Code ${{ env.VSCODE_VERSION }} (src/vs, the default theme and Seti)
+      - name: VS Code ${{ env.VSCODE_VERSION }} (src/vs, the default theme, Seti and the two languages)
         if: steps.upstream.outputs.cache-hit != 'true'
         run: |
           git clone --branch "$VSCODE_VERSION" --depth 1 --filter=blob:none --sparse \
@@ -118,8 +118,12 @@ jobs:
           # files in with include_str!, because a page has no folder to read them from, so a checkout without
           # them fails the wasm check rather than a runtime step (`web/decisions.md`). extensions/theme-seti is
           # the same for the file icons, which app/src/file_icons/web.rs compiles in: a page has no extension
-          # folder to scan, so `vs-seti-icon-theme.json` arrives the same way.
-          git -C upstream sparse-checkout set src/vs extensions/theme-defaults extensions/theme-seti
+          # folder to scan, so `vs-seti-icon-theme.json` arrives the same way. extensions/rust and
+          # extensions/markdown-basics are the two grammars `crates/app/build.rs` `emit_languages` compiles in
+          # (N5): without them the build registers no languages and every file opens as Plain Text, which is why
+          # the cache key names them and why the build script now fails instead of skipping a folder it named.
+          git -C upstream sparse-checkout set src/vs extensions/theme-defaults extensions/theme-seti \
+            extensions/rust extensions/markdown-basics
           rm -rf upstream/.git
 
       - if: steps.upstream.outputs.cache-hit != 'true'
