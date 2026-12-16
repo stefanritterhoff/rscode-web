@@ -1,19 +1,29 @@
-//! The wasm build's built-in extensions: their `contributes.languages` and `contributes.grammars`, and every grammar
-//! and language configuration file those name, compiled in.
+//! The wasm build's built-in extensions: their `contributes.languages` and `contributes.grammars` compiled in, and the
+//! grammar bodies they name fetched from the page's own origin the first time a language is opened (`web/plan.md`,
+//! N17).
 //!
 //! A page has neither an extension host nor an extension folder: `scan_builtin_extensions` reads `package.json` files
 //! with `std::fs` and `textmate`'s `Registry` reads each grammar the same way, so a browser would open every file as
-//! Plain Text even though the crate's tokenizer, grammar engine and theme all build for wasm. The data arrives the way
-//! the color theme and the file icons do instead - as text at compile time, from the same VS Code tree the build
-//! already requires (`VSCODE_SRC`, `native/vscode_src.rs`) - and nothing about parsing or registering changes:
-//! `Languages::new` registers these the way it registers a scanned extension (`languagesRegistry.ts`
-//! `_mergeLanguage`), and `textmate::Registry::compile_in` hands the registry the file it asks for where `std::fs`
-//! would have answered on a desktop.
+//! Plain Text even though the crate's tokenizer, grammar engine and theme all build for wasm. So the metadata arrives
+//! the way the color theme and the file icons do - as text at compile time, from the same VS Code tree the build
+//! already requires (`VSCODE_SRC`, `native/vscode_src.rs`), in `languages.json` and `languages_files.rs` - and nothing
+//! about parsing or registering changes: `Languages::new` registers these the way it registers a scanned extension
+//! (`languagesRegistry.ts` `_mergeLanguage`), and `textmate::Registry::compile_in` hands the registry the body it asks
+//! for where `std::fs` would have answered on a desktop.
 //!
-//! `crates/app/build.rs` `emit_languages` writes both: `languages.json`, one entry per extension in the order a scan
-//! finds them, and `languages_files.rs`, the file list. No copy of upstream's data lives in this repo, and the page
-//! fetches nothing at run time (`web/plan.md`, N5).
+//! The metadata has to be compiled in and the bodies cannot be. The registry must answer "this is a Rust file" from the
+//! first frame, before anything is fetched: the status bar's language item, the explorer's icons, the language
+//! configuration a keystroke uses (`Ctrl+/`, bracket matching, folding) all come from `languages.json` and the
+//! configuration files. The 7.0 MB of grammar text is the part that can wait, so it does - 4,048 bytes for Rust,
+//! 84,791 for Markdown with its math injections - and the page keeps it in a `Map` (`files::grammar`).
+//!
+//! `crates/app/build.rs` `emit_languages` writes all four: `languages.json` and `languages_files.rs` here, and
+//! `grammars/<extension>/<path>` with its `manifest.json` for the page. No copy of upstream's data lives in this repo.
+//! Which files belong to which language is `src/languages/assets.rs` `layout`, compiled and tested on a host.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -28,8 +38,8 @@ const CONTRIBUTIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/languages.js
 
 /// The built-in extensions, in the order `scan_builtin_extensions` finds them: the folder names, sorted.
 ///
-/// Parsed once, on the first call: 55 extensions and their language contributions are one 60 KB JSON document, and
-/// every later read - the workbench's, the explorer's - is a slice of the same list.
+/// Parsed once, on the first call: the extensions' language contributions are one JSON document, and every later read -
+/// the workbench's, the explorer's - is a slice of the same list.
 static BUILTINS: LazyLock<Vec<ScannedExtension>> = LazyLock::new(|| {
     #[derive(serde::Deserialize)]
     struct Contribution {
@@ -58,9 +68,83 @@ pub(super) fn builtin_extensions() -> &'static [ScannedExtension] {
     &BUILTINS
 }
 
-/// The text of a file a built-in extension contributes - a grammar, or a language configuration - by the path
-/// `textmate::Registry::register` and `Languages::register` compose for it. `None` for a file this build does not
-/// carry, which is what a read of a missing file answers on a desktop.
+/// The text of a language configuration a built-in extension contributes, by the path `Languages::register` composes
+/// for it. `None` for a file this build does not carry, which is what a read of a missing file answers on a desktop.
+///
+/// The grammars are *not* here any more: the one caller that reads them is `textmate`'s registry, through
+/// `grammar_text`, and it reads what the page fetched (`web/plan.md`, N17).
 pub(super) fn file(path: &Path) -> Option<&'static str> {
     text(path.to_str()?)
+}
+
+/// The text of a grammar file, from the page's cache, by the key `textmate::Registry::register` composes for it:
+/// `None` while its fetch has not landed, which the registry reads as a grammar that does not load.
+pub(super) fn grammar_text(path: &Path) -> Option<Cow<'static, str>> {
+    files::grammar::text(path).map(Cow::Owned)
+}
+
+/// What this build knows about a language's grammar, which is one of three states and never "probably".
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Arrival {
+    /// The page holds every file the language needs: the registry can build the grammar now.
+    Ready,
+    /// The page is fetching, or has been asked. A document of the language draws in the default foreground until it
+    /// lands, which is the state a language without a grammar has always drawn in.
+    Fetching,
+    /// There is nothing to fetch: no grammar is contributed for the language, this page's manifest does not carry it,
+    /// or the page has no grammar seam at all. Said once, and never a fetch per keystroke.
+    Absent,
+}
+
+thread_local! {
+    /// Each language's grammar in this session: absent until a language is first opened, then one of the states above.
+    /// A `thread_local` because a page has one thread and the registry is not `Sync`.
+    static ARRIVALS: RefCell<HashMap<String, Arrival>> = RefCell::new(HashMap::new());
+}
+
+/// Where a language's grammar stands, asking the page at most twice: once for `ready`, and once to start the fetch.
+///
+/// The registry is only ever asked for a grammar in the `Ready` state, and that is deliberate: `textmate`'s
+/// `Registry::grammar` caches a `None` as "this language has no grammar" (`SyncRegistry._grammars`), and a fetch that
+/// landed after one such answer would never colour anything (`web/plan.md`, N16 named this trap). Answering it here,
+/// before the registry can write that `None`, is what makes a late fetch work without touching the cache.
+pub(super) fn arrival(language: &str) -> Arrival {
+    match ARRIVALS.with(|arrivals| arrivals.borrow().get(language).copied()) {
+        Some(Arrival::Ready) => return Arrival::Ready,
+        Some(Arrival::Absent) => return Arrival::Absent,
+        // Asked again rather than trusted: the page may have finished since the last document opened, and this is two
+        // lookups there and no fetch. The one answer that changes is `Fetching` -> `Ready`.
+        Some(Arrival::Fetching) => return if page_ready(language) { remember(language, Arrival::Ready) } else { Arrival::Fetching },
+        None => {}
+    }
+    if page_ready(language) {
+        return remember(language, Arrival::Ready);
+    }
+    // The first time this language is opened: one fetch for the session, and one honest line when there is nothing to
+    // fetch. A language with no grammar - `plaintext`, or anything an extension contributes without one - answers
+    // here and is never asked again.
+    match files::grammar::request(language) {
+        true => remember(language, Arrival::Fetching),
+        false => {
+            eprintln!("rscode: {language} has no grammar to fetch - no grammar is contributed for it, or this page publishes none - so its files draw in the default foreground");
+            remember(language, Arrival::Absent)
+        }
+    }
+}
+
+/// Records that a language's files have arrived, as the page's `rscode_grammar_ready` says: the registry builds the
+/// grammar the next time a document of that language is tokenized.
+pub(super) fn grammars_arrived(language: &str) {
+    remember(language, Arrival::Ready);
+}
+
+/// One language's state, answered back so a match arm can return it.
+fn remember(language: &str, state: Arrival) -> Arrival {
+    ARRIVALS.with(|arrivals| arrivals.borrow_mut().insert(language.to_string(), state));
+    state
+}
+
+/// Whether the page holds every file `language` needs, by the page's own count of them.
+fn page_ready(language: &str) -> bool {
+    files::grammar::ready(language)
 }
