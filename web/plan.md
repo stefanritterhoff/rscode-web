@@ -332,10 +332,27 @@ How it fits together, and what it costs:
   BusyBox doing the parsing instead of us. The 72 are a choice and not a ceiling: `configs/wasi_defconfig`
   is a real BusyBox config with 121 options on and 924 off, so `# CONFIG_CHMOD is not set` is a one-line
   edit plus a rebuild - and rebuilding is what we should do anyway rather than trusting a third-party
-  binary. Licence is GPL-2.0-only, the same shape as unkernel's MIT SDK over a GPL-2.0 kernel. What it
-  needs from the runtime is wider than coreutils: `fd_readdir`, `path_symlink`, `path_link`,
-  `path_readlink`, `path_rename`, `path_filestat_set_times`, `poll_oneoff`, `sock_accept`,
-  `sock_shutdown` - check those against ferrite's `wasi.js` before believing this is close.
+  binary. Licence is GPL-2.0-only, the same shape as unkernel's MIT SDK over a GPL-2.0 kernel.
+- **"Build BusyBox against ferrite" is not a compiler job.** `busybox.wasm` is already built for
+  `wasm32-wasip1`, a standard target, and ferrite ships no compiler, sysroot or libc to link against -
+  it ships a *host*: the set of functions a wasm program is allowed to call. So the only question is
+  whether ferrite can answer them, and that is now measured rather than guessed. Of the 30 WASI calls
+  busybox imports, `app/src/wasi.js` already implements **28**; the two missing (`sock_accept`,
+  `sock_shutdown`) are `-1` stubs. The other 15 are `env.__host_*`, which exist nowhere in ferrite yet -
+  but upstream publishes a reference implementation of every one (`docs/HOST_FUNCTIONS.md`, ~100 lines
+  of JS) and only three are real work: `__host_pipe` (an in-memory FIFO pair), `__host_dup` and
+  `__host_dup2` (fd aliasing with pipe-writer refcounts, which is what makes `|` and `$(...)` close
+  correctly). Three are one-liners (`winsize` writes 24x80, `winch` returns 0, `interrupt` returns a
+  counter we bump on Ctrl+C), four are "no" (`builtin_lookup`/`name`/`run` -> not found, `trace` ->
+  no-op), five are `-1` (`sock_*`). The hook is `wasiImpl`: pipes live at fd >= 500, so
+  `fd_read`/`fd_write`/`fd_close`/`fd_fdstat_get`/`poll_oneoff` check the pipe table first and delegate
+  the rest - exactly what upstream's `wrapWasiPipes` does.
+- **The spike that settles it, in one day.** Instantiate `busybox.wasm` in ferrite's page with the 15
+  stubs and run `ls`, `cat`, `grep`; then add `pipe`/`dup`/`dup2` and try `echo hi | wc -l` and
+  `x=$(printf '3\n1\n2\n' | sort)`. If those work, the terminal has its tool surface and three bullets
+  in this section become optional - "do not build grep", "the shell is ours", and shipping coreutils at
+  all - and the guest drops from 4.4 MB to 1.06 MB gzipped (ferrite 893 KB + busybox 169 KB). If `cd`
+  turns out to be the broken one, that is a host-cwd problem, not a reason to stop.
 - **So the tool surface is a config file, not a rewrite.** Adding the applets a developer misses
   (`chmod`, `chown`, `ln`, `dd`, `od`, `less`, `more`, `timeout`, `split`, `unzip`, `strings`, `df`, `ps`,
   `vi`, `base64`, `sha512sum`) is a config edit measured in kilobytes, not a second implementation of
