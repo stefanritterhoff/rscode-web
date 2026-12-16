@@ -311,7 +311,8 @@ How it fits together, and what it costs:
   `getopt32`, English `printf`s, libc `strftime` and a few hundred bytes per applet (798 KiB / 304).
   So the 3.5 MB gzipped is the price of GNU conformance, and the lever is not shrinking it but not
   shipping it twice: the multicall rather than seven modules, and stripped function names (771 KB of
-  `coreutils.wasm` is the `name` section).
+  `coreutils.wasm` is the `name` section). The alternative is below - a wasm BusyBox is 149 KB brotli - so
+  the decision is "GNU flags or a quarter of a megabyte", not "Rust or C".
 - **Alpine is not a bare box: its whole userland is BusyBox.** The 3.9 MB root carries one 798 KiB
   multicall binary with **304 applets** - `ls cp mv rm mkdir find grep sed awk cut sort uniq wc head
   tail tr tee xargs tar gzip unzip less vi ps top kill mount df du stat diff md5sum sha256sum env
@@ -321,6 +322,26 @@ How it fits together, and what it costs:
   the Wisp proxy and writes into an **overlay root over a persistent ext4 disk in OPFS**, so the 3.9 MB
   is a floor, not a ceiling - `apk add python3` is 3.4 s, `htop` installs on demand, and a command that
   is not installed gets its package installed for it. Debian's 74 MB buys nothing this cannot fetch.
+- **A wasm BusyBox already exists, at 149 KB brotli.** `breeze833/busybox-wasi` publishes BusyBox
+  1.38.0 built with wasi-sdk (clang 21.1.4) for `wasm32-wasip1`: **373,818 bytes raw, 169,609 gzip,
+  149,404 brotli**, no `name` section, 39 KB of data, 72 applets, and an `ash` that does `|`, `$(...)`,
+  `for` and shell functions in-process. That is **1/27th of `coreutils.wasm` on the wire** for a shell we
+  would otherwise write. It works without `fork` because 15 of its 45 imports are `env.__host_*`
+  (`__host_pipe`, `__host_dup`, `__host_dup2`, `__host_interrupt`, `__host_winsize`, `__host_builtin_*`,
+  `__host_sock_*`), so the host owns the descriptors - the same split this section already assumes, with
+  BusyBox doing the parsing instead of us. The 72 are a choice and not a ceiling: `configs/wasi_defconfig`
+  is a real BusyBox config with 121 options on and 924 off, so `# CONFIG_CHMOD is not set` is a one-line
+  edit plus a rebuild - and rebuilding is what we should do anyway rather than trusting a third-party
+  binary. Licence is GPL-2.0-only, the same shape as unkernel's MIT SDK over a GPL-2.0 kernel. What it
+  needs from the runtime is wider than coreutils: `fd_readdir`, `path_symlink`, `path_link`,
+  `path_readlink`, `path_rename`, `path_filestat_set_times`, `poll_oneoff`, `sock_accept`,
+  `sock_shutdown` - check those against ferrite's `wasi.js` before believing this is close.
+- **So the tool surface is a config file, not a rewrite.** Adding the applets a developer misses
+  (`chmod`, `chown`, `ln`, `dd`, `od`, `less`, `more`, `timeout`, `split`, `unzip`, `strings`, `df`, `ps`,
+  `vi`, `base64`, `sha512sum`) is a config edit measured in kilobytes, not a second implementation of
+  coreutils. That makes "ship BusyBox instead of coreutils" a real comparison rather than a daydream:
+  3,669,298 bytes gzipped for GNU-conformant tools against 149,404 for BusyBox's, with the differences
+  being flag completeness, translations, `--help` text and jiff-grade timestamps.
 - **The guest trait has a second, already-shipped implementation.** unkernel's SDK is `vm.exec("uname",
   ["-a"]) -> {stdout, stderr, exitCode}`, `vm.spawn(file, args, {pty})`, `vm.mount("/work", ...)` and
   `commands: { name: fn }`, which publishes a host function as a guest binary - so the trait ferrite
