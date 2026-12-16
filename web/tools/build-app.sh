@@ -39,11 +39,28 @@ mkdir "$out"
 wasm-bindgen --target web --out-dir "$out" --no-typescript "$wasm"
 cp "$here/app/index.html" "$out/"
 
+# The grammars, beside the page that fetches them: `crates/app/build.rs` `emit_languages` copies every built-in
+# extension's grammar files into `OUT_DIR/grammars` with a `manifest.json` that says which language needs which, and
+# the page asks for them from its own origin (`web/app/index.html`, `files::grammar`). A build that emitted none is not
+# a smaller page - the module carries the language metadata and no grammar text at all, so every file would open in the
+# default foreground - which is why this fails rather than publishing (`web/decisions.md`).
+# The build script's output folder is cargo's to name: `<build>/app-<hash>/out` before cargo's shared build directory
+# and `<build>/app/<hash>/out` after it, so both shapes are searched and the newest one is the build that just ran.
+grammars=$(ls -td "$CARGO_TARGET_DIR"/wasm32-unknown-unknown/release/build/app-*/out/grammars "$CARGO_TARGET_DIR"/wasm32-unknown-unknown/release/build/app/*/out/grammars 2>/dev/null | head -1)
+if [ ! -f "$grammars/manifest.json" ]; then
+  echo "no emitted grammars tree under $CARGO_TARGET_DIR: the build script wrote none" >&2
+  exit 1
+fi
+cp -R "$grammars" "$out/grammars"
+
 served=$out/rscode_bg.wasm
 served_bytes=$(stat -c%s "$served")
 served_gzip=$(gzip -9 -c "$served" | wc -c)
 echo "module $(stat -c%s "$wasm") bytes, gzip $(gzip -9 -c "$wasm" | wc -c) bytes"
 echo "served $served_bytes bytes, gzip $served_gzip bytes"
+# The grammars are the other half of the first load: nothing is downloaded until a language is opened, and each file
+# keeps its own cache lifetime, so what matters here is the tree's weight and that every language has its entry.
+echo "grammars $(find "$out/grammars" -type f | wc -l) files, $(du -sb "$out/grammars" | cut -f1) bytes, each fetched when its language is opened"
 # The ceiling, printed beside the number it judges (web/plan.md S10). A report and not a gate: the page
 # still has to boot and answer a click, and that is a browser step, not this one.
 if [ "$served_gzip" -le 15000000 ]; then
