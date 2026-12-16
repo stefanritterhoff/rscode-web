@@ -347,6 +347,16 @@ impl Workbench {
                 if !bubble {
                     cx.stop_propagation();
                 }
+                // A page has no extension host, so a command this build registers nowhere can never arrive: the key
+                // stays the workbench's (upstream's `shouldPreventDefault` does not ask whether the command exists)
+                // and the Window log names the gap, where `execute_command` would have shown the user
+                // `command '…' not found` for a key they did not press by mistake - `Ctrl+0`'s
+                // `workbench.action.focusSideBar` and the `browser.zoom*` family are such gaps (`web/decisions.md`).
+                #[cfg(target_family = "wasm")]
+                if self.commands.get(&command).is_none() {
+                    self.log_keybinding(&format!("+ Skipping command {command}: this build registers no such command."));
+                    return true;
+                }
                 self.log_keybinding(&format!("+ Invoking command {command}."));
                 self.keybindings.dispatching = Some(command.clone());
                 let outcome = self.execute_command(&command, args.into_iter().collect(), window, cx);
