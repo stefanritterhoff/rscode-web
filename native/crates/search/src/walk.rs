@@ -14,11 +14,14 @@
 //! the view instead of freezing it. `step_with` is what a test drives one file at a time; `step` is what the page's
 //! arm of `spawn_text_search` awaits between slices. The host keeps ripgrep and does not come through here.
 //!
-//! Three differences from ripgrep are decisions rather than omissions, and each is named where it bites: the engine
-//! is `regex`, so a construct it refuses (lookaround, a backreference) fails the search with `Regex parse error`
-//! instead of matching; the ignore files are the folder's own `.gitignore` and `.ignore`, since a page has no git
-//! config and no folder above the one it opened; and a file the file system gives no text for - not UTF-8, or over
-//! the page's per-file limit - is skipped, as ripgrep skips a binary file.
+//! The differences from ripgrep are decisions rather than omissions, and `web/decisions.md` records them together with
+//! what each costs: the engine is `regex`, so a construct it refuses (lookaround, a backreference) fails the search with
+//! `Regex parse error` instead of matching; a pattern `isMultilineRegexSource` calls multiline is matched over the file,
+//! so `^` and `$` are its ends, as `--multiline` has them; a file the file system gives no text for - not UTF-8, or over
+//! the page's per-file limit - is skipped, as ripgrep skips a binary file; the ignore files are the folder's own
+//! `.gitignore` and `.ignore`, since a page has no git config and no folder above the one it opened; and symbolic links
+//! are followed as `files::fs` follows them, with no loop detector, because the tree a page walked is a flat map and a
+//! walk over it cannot loop.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -36,8 +39,9 @@ use crate::text_search::{
 };
 
 /// How much of a folder one step reads: this many files, or this much of their text, whichever comes first. A page
-/// has one thread, so the slice is what a drawn frame costs - 256 KiB is a few milliseconds of `regex` over text that
-/// is already in memory, and 64 files keeps a folder of small files from paying one timer per file.
+/// has one thread and one slice is one frame's work: 64 files keeps a folder of small files from paying a timer per
+/// file, and 256 KiB of text bounds what a folder of large ones does before the frame loop is handed back. Neither
+/// number is measured in a browser - the owner's look at a big folder is what would move them.
 pub const STEP_FILES: usize = 64;
 pub const STEP_BYTES: u64 = 256 << 10;
 
