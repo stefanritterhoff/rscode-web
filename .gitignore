@@ -18,3 +18,4 @@
 # build-app.sh's default CARGO_TARGET_DIR is <repo>/target-web ($here/../../target-web), not web/target-web,
 # so a build from a clean tree leaves 3,500 untracked files here without this line.
 /target-web
+/web/busybox
