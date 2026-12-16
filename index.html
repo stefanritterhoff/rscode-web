@@ -388,6 +388,127 @@
             }
             globalThis.rscode = { ...(globalThis.rscode ?? {}), hardware };
 
+            // The page's grammar files, which Rust reads through `files::grammar`. A grammar is content, not code: the
+            // module carries where every language is and how to find it - the id, the file names, the configuration -
+            // and no grammar text at all, so a language nobody opens costs nothing (`web/plan.md`, N17).
+            //
+            // The fetch is a promise and the tokenizer that wants the text is not, so the page owns the wait exactly as
+            // it does for the file tree: `request(language)` starts it, `ready(language)` answers whether every file of
+            // that language is here, `text(path)` answers one body by the path the module composes, and the module is
+            // told - `rscode_grammar_ready` - once per language, when the last of its files settles.
+            const grammars = { manifest: null, manifestFailed: false, requested: new Set(), started: new Set(), bodies: new Map() };
+
+            // One grammar's URL. The key is the path the registries compose at run time
+            // (`/extensions/rust/./syntaxes/rust.tmLanguage.json`); `build-app.sh` publishes the same tree without the
+            // `./`, under `grammars/`. Segment by segment, because a file name carries a space and parentheses
+            // (`Regular Expressions (JavaScript).tmLanguage`).
+            function grammarUrl(key) {
+                const relative = key.startsWith("/extensions/") ? key.slice("/extensions/".length) : key;
+                return `grammars/${relative.replace("/./", "/").split("/").map(encodeURIComponent).join("/")}`;
+            }
+
+            // Which files a language needs, fetched once and kept: `grammars/manifest.json`, written by the module's own
+            // build script beside the grammar files it names.
+            function loadGrammarManifest() {
+                fetch("grammars/manifest.json")
+                    .then((response) => {
+                        if (!response.ok) {
+                            throw new Error(`grammars/manifest.json: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then((manifest) => {
+                        grammars.manifest = manifest;
+                        // The languages asked about while this was in flight: a document opened in the first
+                        // milliseconds after boot must not be the one that gets no grammar.
+                        for (const language of grammars.requested) {
+                            startGrammarFetch(language);
+                        }
+                    })
+                    .catch((thrown) => {
+                        grammars.manifestFailed = true;
+                        console.warn("rscode: no grammar manifest, so every file draws in the default foreground", thrown);
+                    });
+            }
+
+            function grammarFiles(language) {
+                const files = grammars.manifest?.[language];
+                return Array.isArray(files) && files.length > 0 ? files : null;
+            }
+
+            // Starts a language's fetch once, and answers whether there was anything to fetch: `0` for a language the
+            // manifest does not carry, which is said once here rather than asked for once per keystroke.
+            function startGrammarFetch(language) {
+                const files = grammarFiles(language);
+                if (!files) {
+                    console.info(`rscode: no grammar is published for ${language}, so its files draw in the default foreground`);
+                    return 0;
+                }
+                if (!grammars.started.has(language)) {
+                    grammars.started.add(language);
+                    fetchGrammarFiles(language, files);
+                }
+                return 1;
+            }
+
+            // The files of one language together: the module builds a grammar once, out of all of them, so the wait has
+            // one end and the module hears about it once.
+            async function fetchGrammarFiles(language, files) {
+                await Promise.all(
+                    files.map(async (key) => {
+                        try {
+                            const response = await fetch(grammarUrl(key));
+                            if (!response.ok) {
+                                throw new Error(`${response.status}`);
+                            }
+                            grammars.bodies.set(key, await response.text());
+                        } catch (thrown) {
+                            console.warn(`rscode: ${key} did not arrive (${thrown}), so ${language} draws in the default foreground`);
+                        }
+                    }),
+                );
+                if (!files.every((key) => grammars.bodies.has(key))) {
+                    return;
+                }
+                const export_ = glue?.rscode_grammar_ready;
+                if (typeof export_ !== "function") {
+                    console.error("rscode: this module has no `rscode_grammar_ready` export");
+                    return;
+                }
+                export_(language);
+            }
+
+            const grammar = {
+                // Whether every file of a language is here. Two lookups and no fetch, which is what the module asks
+                // each time it opens a document - `0` while the manifest itself is still loading.
+                ready(language) {
+                    const files = grammarFiles(language);
+                    return files && files.every((key) => grammars.bodies.has(key)) ? 1 : 0;
+                },
+                // Starts the fetch, at most once per language per page. `1` while it is in flight or done, `0` when
+                // there is nothing to fetch: absent from the manifest, or no manifest at all.
+                request(language) {
+                    grammars.requested.add(language);
+                    if (grammars.manifestFailed) {
+                        return 0;
+                    }
+                    if (!grammars.manifest) {
+                        if (!grammars.loading) {
+                            grammars.loading = true;
+                            loadGrammarManifest();
+                        }
+                        return 1;
+                    }
+                    return startGrammarFetch(language);
+                },
+                // One body, by the path the module composes; `""` before its fetch lands, which the module reads as a
+                // grammar that has not arrived rather than as an empty file.
+                text(path) {
+                    return grammars.bodies.get(path) ?? "";
+                },
+            };
+            globalThis.rscode = { ...(globalThis.rscode ?? {}), grammar };
+
             // The module's own exports, kept from the import below: one of them is how a page answers a pick
             // (`rscode_open_dialog`), because the picker is asynchronous and the dialog on the other side is not.
             let glue = null;
