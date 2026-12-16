@@ -95,6 +95,10 @@ pub(super) struct Panel {
     pub(super) bar_insert: Option<(&'static str, &'static str, bool)>,
     /// The same for the line at a bar's end: leaving an item does not clear it.
     pub(super) bar_end_insert: Option<(&'static str, String, bool)>,
+    /// The Terminal view's grid, once its container registered (`terminal_view.rs`, `web/terminal.md`): in a page the
+    /// terminal is the panel's own view, so its engine and the rows it draws live here rather than in an overlay.
+    #[cfg(target_family = "wasm")]
+    pub(super) terminal: Option<super::terminal_view::TerminalView>,
 }
 
 /// A part title's action bars (actionbar.ts), one tab stop each: the composite bar's tabs and the global actions.

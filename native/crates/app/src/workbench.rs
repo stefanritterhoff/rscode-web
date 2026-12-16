@@ -178,6 +178,11 @@ mod view_filter;
 mod preferences;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod terminal_view;
+/// The page's terminal under the same module name: a grid over `crates/terminal` instead of a pty over
+/// `ghostty_vt`, because a browser has no process to hand one (`web/terminal.md`).
+#[cfg(target_family = "wasm")]
+#[path = "workbench/terminal_view_web.rs"]
+pub(crate) mod terminal_view;
 pub(crate) mod opener;
 #[cfg(not(target_family = "wasm"))]
 mod terminal_host;
@@ -1262,6 +1267,9 @@ impl Workbench {
         workbench.register_test_results_panel_view();
         #[cfg(not(target_family = "wasm"))]
         workbench.register_terminal_panel_view();
+        // The same container in a page, where the panel's grid is the page's shell (`web/terminal.md`).
+        #[cfg(target_family = "wasm")]
+        workbench.register_terminal_panel_view(cx);
         // mainThreadComments.ts registers the Comments container at order 10, after the others.
         workbench.register_comments_panel_view();
         workbench.register_refactor_preview();
