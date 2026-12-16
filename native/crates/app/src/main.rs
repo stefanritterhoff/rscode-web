@@ -224,8 +224,14 @@ fn main() {
             ])
             .expect("the bundled fonts load");
         // The one global the surviving workbench reads: `lifecycle`, `workspace_editing` and
-        // `workspace_actions` ask it where the data folder is (`web/decisions.md`).
-        cx.set_global(AppState { user_data: PathBuf::from("/rscode") });
+        // `workspace_actions` ask it where the data folder is, and so does the workbench's own boot, which opens
+        // the stores under it (`workbench::page_stores`). A page's data folder is the folder the page holds - the
+        // origin private file system at `/opfs`, or the folder a picker registered - because that is the one place a
+        // browser keeps a file across a reload; `/opfs` is the absolute path it has when the page published none, the
+        // same name the page answers for it (`web/app/index.html`), rather than an empty path or a name invented per
+        // boot (`web/decisions.md`, "A page's data folder is the folder it opened").
+        let user_data = files::browser::root().unwrap_or_else(|| PathBuf::from("/opfs"));
+        cx.set_global(AppState { user_data });
         let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1100.), gpui::px(720.)), cx);
         let options = gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
