@@ -63,6 +63,17 @@ grammar fetch already live in, styled to the workbench's own numbers, and publis
 surface is what is replaced. `Ctrl+\`` is taken in the capture phase on `window` and never reaches the
 workbench, because the command it resolves to is not registered in a page.
 
+**The artifact the runner builds is not byte-identical to a local one.** The published `busybox.wasm` is
+358,655 bytes raw and 155,647 gzipped where the same script on this machine writes 290,635 / 139,816, from
+the same pinned wasi-sdk 27.0 and the same generated config. The imports are the same 34 in the same module
+and the module behaves the same: run through the published shim the published bytes answer 86 applets and
+run `ls`, `cat`, `grep -rn`, a pipe, a redirect and `cd`. The difference is a retained `name` custom section
+(15,841 bytes) and a code section 48,190 bytes larger, so the runner's link is not stripping what a local
+one does. It is recorded rather than fixed because the fix is not the guess it would have been: the strip is
+a consequence of which tools the script finds, and the follow-up is to name the tool explicitly and fail
+the build when the artifact keeps a `name` section. Until then the cost is about 15 KB gzipped, paid on the
+first open of the terminal and by nobody else.
+
 **What this does not fix, named so the next row is not a surprise.** A file the terminal creates reaches the
 page's write queue and the browser's disk, but `files::browser` read the tree once at boot, so the explorer
 does not list it and `Ctrl+P` does not find it until the page is reloaded - that wants a `rscode_fs_changed`
