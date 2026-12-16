@@ -59,28 +59,11 @@
             #open-folder[hidden] {
                 display: none;
             }
-            /* The terminal's place on the page, which is layout and so is here rather than in terminal.css: a panel
-               along the bottom, above the status bar the workbench draws on the canvas, under the log strip so a
-               failure is never hidden by it. What is inside the panel is that file's business. */
-            #terminal {
-                position: fixed;
-                inset: auto 0 22px 0;
-                z-index: 15;
-                height: 40%;
-                min-height: 120px;
-                display: flex;
-                flex-direction: column;
-            }
-            #terminal[hidden] {
-                display: none;
-            }
         </style>
-        <link rel="stylesheet" href="./terminal.css" />
     </head>
     <body>
         <pre id="error" hidden></pre>
         <button id="open-folder" hidden>Open Folder…</button>
-        <div id="terminal" hidden></div>
         <script type="module">
             // Startup is measured here, not guessed: four `performance.now()` marks and one console line, so a
             // load says where its time went - reading the folder, downloading and compiling the module, or the
@@ -669,24 +652,29 @@
             marks.folder = performance.now();
 
             // The terminal, as `web/terminal.md` describes it: busybox compiled to wasm32-wasip1, one instance per
-            // command over the tree this page already walked, a shell to parse the line, and a panel to type it in.
-            // Nothing of it is fetched or compiled until the panel is opened - the engine is created on the first
-            // command - so a visitor who never opens it pays nothing for it, and `busybox.wasm` keeps its own cache
-            // lifetime instead of joining the module's first load.
-            let terminal = null;
-            let starting = null;
+            // command over the tree this page already walked, and a shell to parse the line. The grid is Rust's, so
+            // the seam is four names: `rscode_term_write` and `rscode_term_done` are the module's, `key` and `paste`
+            // are the page's, published on `globalThis.rscode.term` before the first prompt is written.
+            // Nothing of busybox is fetched or compiled until the first command - the engine is created on first use
+            // - so a visitor who never types pays nothing for it, and `busybox.wasm` keeps its own cache lifetime
+            // instead of joining the module's first load.
+            let editor = null;
+            let booting = null;
+            // `rscode_term_write` is declared `&[u8]`, so the page encodes: the prompt, the echo of a keystroke and
+            // an applet's output are text here, and the grid takes the bytes a terminal carries.
+            const encoder = new TextEncoder();
 
             function startTerminal() {
-                starting ??= (async () => {
+                booting ??= (async () => {
                     try {
-                        const [wasi, tree, shell, panel] = await Promise.all([
+                        const [wasi, tree, shell, lineEditor] = await Promise.all([
                             import("./wasi.js"),
                             import("./wasi-tree.js"),
                             import("./shell.js"),
                             import("./terminal.js"),
                         ]);
-                        // A `run` that creates the engine on first use, which is the laziness above: `mount` gets an
-                        // engine-shaped object and never waits for an artifact it may not need.
+                        // A `run` that creates the engine on first use, which is the laziness above: the editor gets
+                        // an engine-shaped object and never waits for an artifact it may not need.
                         let loading = null;
                         let loaded = null;
                         let failed = null;
@@ -721,8 +709,8 @@
                                 return load().then(() => loaded.run(argv, io));
                             },
                         };
-                        // Opened is asked-for: start the download while the prompt is being read rather than after the
-                        // first Enter, so the first command does not wait for it.
+                        // The panel shows the terminal without being opened first, so the download starts while the
+                        // prompt is drawn rather than after the first Enter: the first command does not wait for it.
                         load();
                         const files = tree.treeFromPage(open, fs);
                         const command = shell.createShell({
@@ -731,23 +719,39 @@
                             env: { HOME: "/", PWD: "/" },
                             cwd: "/",
                         });
-                        const element = document.getElementById("terminal");
-                        // The panel decides when it is visible; the container only says where it would be.
-                        element.hidden = false;
-                        terminal = panel.mount({ element, engine: lazy, shell: command, tree: files });
-                        globalThis.rscode = { ...(globalThis.rscode ?? {}), term: terminal };
-                        terminal.toggle();
+                        // The editor draws nothing: it writes the bytes a terminal would show and reads the bytes a
+                        // keystroke sends, and `crates/terminal` owns what is on the grid. A page has no pty, so
+                        // nobody echoes input for us - the line, its caret, the history and the completion are here.
+                        editor = lineEditor.createLineEditor({
+                            engine: lazy,
+                            shell: command,
+                            tree: files,
+                            write: (text) => glue?.rscode_term_write(encoder.encode(String(text ?? ""))),
+                            done: (code) => glue?.rscode_term_done(code),
+                        });
+                        // Published before the first prompt is written, because the grid asks for a keystroke as
+                        // soon as it has drawn the caret. Both read `editor` per call rather than capturing it, so a
+                        // second construction can never leave a dead editor wired to the grid.
+                        globalThis.rscode = {
+                            ...(globalThis.rscode ?? {}),
+                            term: {
+                                key: (bytes) => editor?.key(bytes),
+                                paste: (text) => editor?.paste(text),
+                            },
+                        };
+                        editor.start();
                     } catch (thrown) {
-                        console.error("rscode: the terminal did not mount", thrown);
-                        fail("the terminal did not mount", thrown?.stack ?? String(thrown));
+                        console.error("rscode: the terminal did not start", thrown);
+                        fail("the terminal did not start", thrown?.stack ?? String(thrown));
                     }
                 })();
-                return starting;
+                return booting;
             }
 
-            // Ctrl+` toggles it, taken in the capture phase because the keystroke is the page's before the workbench
-            // sees it: a page has no terminal module, so the chord would otherwise resolve to a command nothing
-            // registers. `stopImmediatePropagation` is what keeps it from reaching the canvas's own listener.
+            // Ctrl+` toggles the terminal, taken in the capture phase: which key that is depends on the layout, and
+            // the page is the only one that sees the raw event. What it toggles is Rust's - the terminal is a panel
+            // view - so the chord asks the workbench rather than moving an element, and `stopImmediatePropagation` is
+            // what keeps it from also reaching the canvas as an ordinary keystroke.
             //
             // Which key that is depends on the layout, so it is matched by every spelling a keyboard produces rather
             // than by one character. On a US board it is `Backquote` and the character is "`". On a German QWERTZ one
@@ -771,11 +775,9 @@
                     }
                     event.preventDefault();
                     event.stopImmediatePropagation();
-                    if (terminal) {
-                        terminal.toggle();
-                        return;
-                    }
-                    startTerminal();
+                    // Before the module has loaded there is no panel to flip, and `glue` is what says so: the
+                    // keystroke does nothing rather than starting a second copy of the terminal.
+                    glue?.rscode_toggle_terminal?.();
                 },
                 true,
             );
@@ -797,6 +799,12 @@
                 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 running = true;
                 error.dataset.running = "true";
+
+                // The terminal is a panel view and the panel's default container, so it is there to be typed in as
+                // soon as the workbench has drawn: the line editor is built now, and everything it could spend -
+                // busybox and the applets behind the engine's first `run` - stays lazy. Not awaited: the module's
+                // imports must not sit in front of the first paint's numbers.
+                startTerminal();
 
                 // The module's own numbers come from the resource timeline rather than from a guess: what the
                 // page paid on the wire, and what the browser spent before the module could run at all.

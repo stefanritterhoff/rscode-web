@@ -9,3 +9,7 @@ workspace = true
 
 [dependencies]
 alacritty_terminal.workspace = true
+# The clock `vte`'s synchronized-update timeout runs on: `std::time::Instant` panics with "time not implemented on this
+# platform" on `wasm32-unknown-unknown`, and `web-time` is `std::time` everywhere else, so one name works for both
+# (the workspace's own comment, `crates/app/src/clock.rs`).
+web-time.workspace = true
