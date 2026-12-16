@@ -1,35 +1,41 @@
-// web/app/terminal.js - the panel: the scrollback, the prompt, the entry, history and completion.
+// web/app/terminal.js - the line editor: the prompt, the echo, the history and the completion, and no DOM at all.
 //
-// The contract is `web/terminal.md`. The shape is VS Code's bottom panel: a title strip with the word the panel's
-// own tab carries and a close button at its right, then one scrollable column of lines whose last line is the
-// prompt with a real `<input>` in it - so the caret, the selection, an IME and a paste are the browser's rather
-// than a line editor's.
+// The contract is `web/terminal.md`. Since N20 owns the grid, this file draws nothing: it writes the bytes a terminal
+// would show - the prompt with its colour, the echo of what is typed, `^C`, each command's stdout and stderr - through
+// `write`, and it reads keystrokes off `key`, encoded by `crates/terminal/src/keys.rs` to exactly what a terminal
+// sends. The Rust half interprets them (SGR colour, cursor motion, erase, scrollback), so there is one owner of the
+// terminal's contents and the scrollback is one stream.
 //
-// Four rules this file is built around:
+// What stays here is the model N19 built and tested, because a page has no pty and no readline: nobody echoes input
+// for us, so the line, its caret, the history ring, the completion and "a command is running" are the page's.
 //
-// - The panel never throws. A missing engine or a missing shell answers one line in the scrollback and leaves
-//   every method working, and the promise `run()` makes is settled inside this file so nothing reaches the page's
-//   `unhandledrejection` handler.
-// - It owns nothing outside the element it is handed. Every listener is on that element or inside it, never on
-//   `window`: the page answers Ctrl+` itself in the capture phase, and a second listener would toggle twice.
-// - Nothing blocks the page. `shell.run()` is awaited and output is drawn one line at a time from the
-//   `onStdout`/`onStderr` callbacks as it is produced.
-// - `mount()` starts closed and does not touch `element.hidden`. The page takes `hidden` off the box it created,
-//   mounts, then calls `toggle()` once, and that call is the first `open()`.
+// Three rules this file is built around:
 //
-// What has no DOM in it - the scrollback buffer and its cap, the history ring, the prompt string, what a key
-// means, and what a Tab makes of the shell's answer - is exported above `mount`, because
-// `web/tools/test-terminal.mjs` tests exactly those in Node against a fake element and this repository has no
-// jsdom.
+// - Nothing throws. A keystroke it does not recognise changes nothing, a completion that fails leaves the line as
+//   typed, and a shell that throws becomes one line of output and a code.
+// - An escape sequence is never mangled. `crates/terminal` sends one keystroke's bytes per call, so a sequence is
+//   whole when it arrives: it is matched against the table below, and anything unrecognised is dropped as a sequence
+//   rather than leaked into the line as text.
+// - The page is the pty as well as the shell. There is no tty to turn `\n` into `\r\n` (ONLCR), so output is
+//   normalised here; without that, every line of an applet's output would stair-step down the grid.
+//
+// The editor itself is `createLineEditor`, at the bottom, and everything it uses is exported beside it so
+// `web/tools/test-terminal.mjs` can test the pieces on their own in Node - which has no jsdom and needs none.
 
-// Both caps are lines, not bytes: a page that ran `cat` on a large file must not grow a DOM node per line
-// forever. The scrollback's cap is what the panel draws; the model underneath keeps the same number.
-export const SCROLLBACK_LINES = 5000;
 export const HISTORY_LINES = 1000;
 export const DEFAULT_USER = "user";
 
 // The host half of the prompt, as upstream's own shell integration composes it: `<user>@<host>:<path>[$|#] `.
 const HOST = "rscode";
+
+// The sequences this file writes: the prompt is green, as a shell's prompt is in the workbench's own terminal, and
+// Ctrl+L and the `clear` builtin erase the screen and put the cursor in the corner.
+export const CLEAR = "\x1b[2J\x1b[H";
+export const PROMPT_START = "\x1b[32m";
+export const PROMPT_END = "\x1b[0m";
+const ERASE_LINE = "\r\x1b[K";
+const ERASE_RIGHT = "\x1b[K";
+const CONTROL = "\r\n";
 
 // A path as the prompt shows it: absolute, normalised, and relative to the tree root when the tree names one, so
 // a folder the page opened as `/opfs` reads as `/` at its root and `/src` one level in.
@@ -53,82 +59,15 @@ export function promptPath(cwd, root = "/") {
     return path;
 }
 
-// The prompt string, `$` and a trailing space included: the panel puts it before the entry and before every echoed
-// command, so a copied line reads as the shell's own would.
+// The prompt string, `$` and a trailing space included: it is written before the line being edited and before every
+// echoed command, so a copied line reads as the shell's own would.
 export function promptText({ cwd = "/", root = "/", user = DEFAULT_USER } = {}) {
     const name = typeof user === "string" && user !== "" ? user : DEFAULT_USER;
     return `${name}@${HOST}:${promptPath(cwd, root)}$ `;
 }
 
-// The scrollback, as a ring: `push` evicts the oldest line once the cap is reached and answers how many the
-// caller's own rows must drop, which is the one number the DOM side needs to stay the same length as the model.
-export class Scrollback {
-    #cap;
-    #items;
-    #start = 0;
-    #size = 0;
-
-    constructor({ cap = SCROLLBACK_LINES } = {}) {
-        const wanted = Number.isFinite(cap) ? Math.floor(cap) : SCROLLBACK_LINES;
-        this.#cap = wanted >= 1 ? wanted : SCROLLBACK_LINES;
-        this.#items = new Array(this.#cap);
-    }
-
-    get cap() {
-        return this.#cap;
-    }
-
-    get size() {
-        return this.#size;
-    }
-
-    // One line: `{ stream, text }`, where `stream` is `"out"`, `"err"` or `"cmd"` and a command line also carries
-    // the prompt it was typed after. A bare string is output.
-    push(line) {
-        const entry =
-            typeof line === "string"
-                ? { stream: "out", text: line }
-                : {
-                      stream: typeof line?.stream === "string" ? line.stream : "out",
-                      text: String(line?.text ?? ""),
-                      ...(line?.prompt === undefined ? {} : { prompt: String(line.prompt) }),
-                  };
-        if (this.#size < this.#cap) {
-            this.#items[(this.#start + this.#size) % this.#cap] = entry;
-            this.#size += 1;
-            return 0;
-        }
-        this.#items[this.#start] = entry;
-        this.#start = (this.#start + 1) % this.#cap;
-        return 1;
-    }
-
-    // Oldest first, so `at(0)` is the top of the scrollback.
-    at(index) {
-        return index >= 0 && index < this.#size ? this.#items[(this.#start + index) % this.#cap] : null;
-    }
-
-    last() {
-        return this.at(this.#size - 1);
-    }
-
-    clear() {
-        this.#items = new Array(this.#cap);
-        this.#start = 0;
-        this.#size = 0;
-    }
-
-    toArray() {
-        const all = [];
-        for (let index = 0; index < this.#size; index += 1) {
-            all.push(this.at(index));
-        }
-        return all;
-    }
-}
-
-// The history ring behind Up and Down. It keeps the draft that was in the entry when the walk started, so Down
-// from the newest entry comes back to what was being typed rather than to an empty line.
+// The history ring behind the arrows. It keeps the draft that was in the line when the walk started, so Down from the
+// newest entry comes back to what was being typed rather than to an empty line.
 export class History {
     #entries = [];
     #limit;
@@ -155,8 +94,8 @@ export class History {
         return this.#entries.length;
     }
 
-    // An empty line is not an entry and neither is a repeat of the last one, which is a shell's rule and what
-    // makes `ls`, Enter, Enter, Up reach `ls` rather than an empty line.
+    // An empty line is not an entry and neither is a repeat of the last one, which is a shell's rule and what makes
+    // `ls`, Enter, Enter, Up reach `ls` rather than an empty line.
     record(line) {
         const text = String(line ?? "");
         this.#index = this.#entries.length;
@@ -169,8 +108,8 @@ export class History {
         this.#index = this.#entries.length;
     }
 
-    // Older, given what is in the entry now so the first step can keep it as the draft. `null` when there is
-    // nothing older, which the caller reads as "leave the entry alone".
+    // Older, given what is in the line now so the first step can keep it as the draft. `null` when there is nothing
+    // older, which the caller reads as "leave the line alone".
     previous(current = "") {
         if (this.#entries.length === 0) {
             return null;
@@ -211,99 +150,6 @@ export class History {
     }
 }
 
-// Chunks in, lines out: an applet writes when it likes, so a chunk can hold a line and a half. The writer keeps
-// the half, and switches stream by flushing what it holds, so an error is never printed as output.
-export class LineWriter {
-    #pending = { stream: "out", text: "" };
-
-    get partial() {
-        return this.#pending.text;
-    }
-
-    write(stream, text) {
-        const lines = [];
-        let rest = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "");
-        if (rest === "") {
-            return lines;
-        }
-        if (this.#pending.stream !== stream && this.#pending.text !== "") {
-            lines.push(this.#pending);
-            this.#pending = { stream, text: "" };
-        }
-        this.#pending = { stream, text: this.#pending.text };
-        for (;;) {
-            const at = rest.indexOf("\n");
-            if (at < 0) {
-                this.#pending.text += rest;
-                break;
-            }
-            lines.push({ stream, text: this.#pending.text + rest.slice(0, at) });
-            this.#pending.text = "";
-            rest = rest.slice(at + 1);
-        }
-        return lines;
-    }
-
-    // What is left when the command is over: a last line with no newline after it is still a line.
-    flush() {
-        if (this.#pending.text === "") {
-            return [];
-        }
-        const line = { stream: this.#pending.stream, text: this.#pending.text };
-        this.#pending = { stream: this.#pending.stream, text: "" };
-        return [line];
-    }
-
-    // A cancelled command's half line is not a line: it is dropped with the rest of its output.
-    reset() {
-        this.#pending = { stream: this.#pending.stream, text: "" };
-    }
-}
-
-// What one keystroke means to the panel, answered without a DOM so it can be tested as a table.
-//
-// `kind` is one of "ignore" (the browser's: typing, Left/Right, Home/End, paste, selection), "run", "cancel"
-// (Ctrl+C), "clear" (Ctrl+L), "close" (Escape, or Ctrl+D on an empty line), "history" with a `direction`,
-// "complete" (Tab), or "busy": Enter while a command runs, which is swallowed and queues nothing. Only Enter is
-// taken from the browser while a command runs - a long `find` must not also swallow a reload or a copy.
-export function keyDecision(state = {}) {
-    const { key = "", ctrl = false, alt = false, meta = false, shift = false, line = "", busy = false } = state;
-    // "Plain" is the key with no modifier at all, which is what separates Enter from Shift+Enter and Up from
-    // Shift+Up: the browser still has work to do with those.
-    const plain = !ctrl && !alt && !meta && !shift;
-    if (plain && key === "Escape") {
-        return { kind: "close" };
-    }
-    // Ctrl+Shift+C is a copy in a terminal and Ctrl+C is the interrupt; Cmd+C on a Mac is a copy too.
-    if (ctrl && !alt && !meta && !shift) {
-        if (key === "c" || key === "C") {
-            return { kind: "cancel" };
-        }
-        if (key === "l" || key === "L") {
-            return { kind: "clear" };
-        }
-        if (key === "d" || key === "D") {
-            return line === "" ? { kind: "close" } : { kind: "ignore" };
-        }
-    }
-    if (busy) {
-        return key === "Enter" ? { kind: "busy" } : { kind: "ignore" };
-    }
-    if (plain && key === "Enter") {
-        return { kind: "run" };
-    }
-    if (plain && key === "ArrowUp") {
-        return { kind: "history", direction: "previous" };
-    }
-    if (plain && key === "ArrowDown") {
-        return { kind: "history", direction: "next" };
-    }
-    if (key === "Tab" && !ctrl && !alt && !meta && !shift) {
-        return { kind: "complete" };
-    }
-    return { kind: "ignore" };
-}
-
 // The longest prefix every option shares: what a Tab extends a word to before it has to ask.
 export function commonPrefix(options) {
     const list = Array.isArray(options) ? options : [];
@@ -326,8 +172,8 @@ export function commonPrefix(options) {
 }
 
 // What a Tab makes of `shell.complete`'s answer: one option replaces the word, several extend it to their common
-// prefix, and when there is nothing to extend the options are `listing` for the scrollback to print. `from` is the
-// shell's index of the word's first character and the caret is where the word ends.
+// prefix, and when there is nothing to extend the options are `listing` for the grid to show. `from` is the shell's
+// index of the word's first character and the caret is where the word ends.
 export function completion({ line = "", cursor, from = 0, options = [] } = {}) {
     const text = String(line ?? "");
     const at = Math.max(0, Math.min(Number.isFinite(cursor) ? Math.floor(cursor) : text.length, text.length));
@@ -346,99 +192,228 @@ export function completion({ line = "", cursor, from = 0, options = [] } = {}) {
     return { line: text, cursor: at, listing: unique };
 }
 
-// A terminal that could not be built: every method answers and nothing throws, which is what the page's error
-// path can rely on.
-function detached() {
-    const nothing = () => {};
-    return { open: nothing, close: nothing, toggle: nothing, focus: nothing, isOpen: () => false, busy: () => false };
+/* ---------------------------------------------------------------- bytes to keystrokes */
+
+// One keystroke arrives as the bytes a terminal would send (`crates/terminal/src/keys.rs`), and the editor reads them
+// as tokens: `text` inserts, and every other kind is one thing a line editor does. A byte or a sequence that means
+// nothing here is not a token at all, so it changes nothing.
+//
+// `\x1b[100~` is the bracketed-paste opening and `\x1b[201~` its close: the page's own `paste` path carries the text,
+// so both are sequences this table does not know, and dropping them is right.
+
+// A control byte to what it does. `\t` is Tab and `\r`/`\n` are Enter; the rest are the chords a terminal owns.
+const CONTROL_BYTES = new Map([
+    [0x03, "interrupt"], // Ctrl+C
+    [0x04, "eof"], // Ctrl+D
+    [0x09, "tab"],
+    [0x0a, "enter"],
+    [0x0c, "clear"], // Ctrl+L
+    [0x0d, "enter"],
+    [0x08, "backspace"], // Ctrl+H, which some terminals send for Backspace
+    [0x15, "kill"], // Ctrl+U
+    [0x7f, "backspace"],
+]);
+
+// The final byte of a cursor sequence with no parameters.
+const CURSOR_SEQUENCES = new Map([
+    ["A", "up"],
+    ["B", "down"],
+    ["C", "right"],
+    ["D", "left"],
+    ["H", "home"],
+    ["F", "end"],
+]);
+
+// The numbered sequences, which is how a keyboard sends Home, Delete and End.
+const NUMBERED_SEQUENCES = new Map([
+    ["1", "home"],
+    ["3", "delete"],
+    ["4", "end"],
+]);
+
+const ENCODER = new TextEncoder();
+let decoder = null;
+
+function toBytes(value) {
+    if (value instanceof Uint8Array) {
+        return value;
+    }
+    if (typeof value === "string") {
+        return ENCODER.encode(value);
+    }
+    if (value && ArrayBuffer.isView(value)) {
+        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    }
+    if (Array.isArray(value)) {
+        return Uint8Array.from(value);
+    }
+    return new Uint8Array(0);
 }
 
-export function mount(options = {}) {
-    try {
-        return create(options ?? {});
-    } catch (thrown) {
-        if (typeof console === "object" && console !== null && typeof console.warn === "function") {
-            console.warn("rscode: the terminal panel did not mount", thrown);
+function toText(bytes) {
+    decoder ??= new TextDecoder();
+    return decoder.decode(bytes);
+}
+
+// One escape sequence, from `at` to the end of it: a CSI (`\x1b[` parameters final), an application-mode cursor
+// (`\x1bOA`) or a bare two-byte sequence. It answers how many bytes it took and what it means, and `null` for a
+// sequence this file does not act on - which the caller drops whole, so `\x1b[99z` cannot leak `[99z` into the line.
+function sequence(bytes, at) {
+    const next = bytes[at + 1];
+    if (next === undefined) {
+        return { length: 1, kind: null };
+    }
+    if (next === 0x5b) {
+        // CSI: parameters and intermediates, then a final byte in 0x40..=0x7e.
+        let end = at + 2;
+        while (end < bytes.length && !(bytes[end] >= 0x40 && bytes[end] <= 0x7e)) {
+            end += 1;
         }
-        return detached();
+        if (end >= bytes.length) {
+            return { length: bytes.length - at, kind: null };
+        }
+        const final = String.fromCharCode(bytes[end]);
+        const parameters = String.fromCharCode(...bytes.subarray(at + 2, end));
+        const length = end - at + 1;
+        if (parameters === "") {
+            return { length, kind: CURSOR_SEQUENCES.get(final) ?? null };
+        }
+        if (final === "~") {
+            return { length, kind: NUMBERED_SEQUENCES.get(parameters) ?? null };
+        }
+        // `\x1b[1;5A` and its neighbours: a modified cursor key, which this line editor has no meaning for.
+        return { length, kind: null };
     }
+    if (next === 0x4f) {
+        // `\x1bOA`: the arrows in application cursor mode, which an applet may turn on and which mean the same here.
+        const final = bytes[at + 2];
+        if (final === undefined) {
+            return { length: 2, kind: null };
+        }
+        return { length: 3, kind: CURSOR_SEQUENCES.get(String.fromCharCode(final)) ?? null };
+    }
+    // `\x1b` and one more byte: a sequence this file does not know, dropped with its payload.
+    return { length: 2, kind: null };
 }
 
-function create({ element = null, engine = null, shell = null, tree = null } = {}) {
-    if (!element || typeof element !== "object") {
-        return detached();
+// The bytes of one keystroke as the tokens the editor acts on, in order.
+export function tokens(value) {
+    const bytes = toBytes(value);
+    const read = [];
+    let at = 0;
+    while (at < bytes.length) {
+        const byte = bytes[at];
+        if (byte === 0x1b) {
+            const found = sequence(bytes, at);
+            at += found.length;
+            if (found.kind !== null) {
+                read.push({ kind: found.kind });
+            }
+            continue;
+        }
+        if (byte < 0x20 || byte === 0x7f) {
+            const kind = CONTROL_BYTES.get(byte);
+            if (kind !== undefined) {
+                read.push({ kind });
+            }
+            at += 1;
+            continue;
+        }
+        // A run of printable bytes: one `text` token, decoded as UTF-8, which is what a keystroke and a paste of
+        // several characters both are.
+        let end = at;
+        while (end < bytes.length && bytes[end] >= 0x20 && bytes[end] !== 0x7f && bytes[end] !== 0x1b) {
+            end += 1;
+        }
+        read.push({ kind: "text", text: toText(bytes.subarray(at, end)) });
+        at = end;
     }
-    const doc = element.ownerDocument ?? globalThis.document ?? null;
-    if (!doc || typeof doc.createElement !== "function") {
-        return detached();
-    }
+    return read;
+}
 
-    const panel = element;
-    const scrollback = new Scrollback({ cap: SCROLLBACK_LINES });
+/* ---------------------------------------------------------------- the line, as the grid measures it */
+
+// How many columns a character takes: East Asian wide and emoji are two cells in the grid, everything else is one.
+// Combining marks are counted as one here, which is the one place a caret can land a cell off.
+function wide(code) {
+    return (
+        (code >= 0x1100 && code <= 0x115f) ||
+        (code >= 0x2e80 && code <= 0xa4cf) ||
+        (code >= 0xac00 && code <= 0xd7a3) ||
+        (code >= 0xf900 && code <= 0xfaff) ||
+        (code >= 0xfe30 && code <= 0xfe6f) ||
+        (code >= 0xff00 && code <= 0xff60) ||
+        (code >= 0xffe0 && code <= 0xffe6) ||
+        (code >= 0x1f300 && code <= 0x1f64f) ||
+        (code >= 0x1f900 && code <= 0x1f9ff) ||
+        (code >= 0x20000 && code <= 0x3fffd)
+    );
+}
+
+// The columns a piece of the line takes.
+export function columns(text) {
+    let total = 0;
+    for (const character of String(text ?? "")) {
+        total += wide(character.codePointAt(0)) ? 2 : 1;
+    }
+    return total;
+}
+
+// The index one character before `at`, so a surrogate pair is one Backspace: a line editor may not cut one in half.
+function back(text, at) {
+    if (at <= 0) {
+        return 0;
+    }
+    const low = text.charCodeAt(at - 1);
+    if (low >= 0xdc00 && low <= 0xdfff && at >= 2) {
+        const high = text.charCodeAt(at - 2);
+        if (high >= 0xd800 && high <= 0xdbff) {
+            return at - 2;
+        }
+    }
+    return at - 1;
+}
+
+// The index one character after `at`, for Delete.
+function forward(text, at) {
+    if (at >= text.length) {
+        return text.length;
+    }
+    const high = text.charCodeAt(at);
+    if (high >= 0xd800 && high <= 0xdbff && at + 1 < text.length) {
+        const low = text.charCodeAt(at + 1);
+        if (low >= 0xdc00 && low <= 0xdfff) {
+            return at + 2;
+        }
+    }
+    return at + 1;
+}
+
+/* ---------------------------------------------------------------- the editor */
+
+/**
+ * createLineEditor({ engine, shell, tree, write, done }) -> { key, paste, start, busy }
+ *
+ * `write(bytes)` is everything that reaches the grid - the prompt, the echo, each command's output - and `done(code)`
+ * is one command finished, which is what the workbench's running indicator reads.
+ *
+ * The editor writes the prompt itself, so a page whose shell is missing still shows one and says so instead of
+ * leaving a blank grid, and every method answers whatever it was handed.
+ */
+export function createLineEditor({ engine = null, shell = null, tree = null, write = null, done = null } = {}) {
+    const ink = typeof write === "function" ? write : () => {};
+    const finished = typeof done === "function" ? done : () => {};
     const history = new History({ limit: HISTORY_LINES, entries: Array.isArray(shell?.history) ? shell.history : [] });
-    const writer = new LineWriter();
 
-    // The panel is one box: the host's element, the title strip, and the scrollback whose last line is the prompt.
-    panel.className = typeof panel.className === "string" && panel.className !== "" ? `${panel.className} term-panel` : "term-panel";
-    // Focusable only by this file: while a command runs the entry is disabled, and the panel takes the focus so
-    // Ctrl+C is still heard after the browser has taken the caret away.
-    panel.setAttribute("tabindex", "-1");
-
-    const make = (tag, name) => {
-        const node = doc.createElement(tag);
-        if (name) {
-            node.className = name;
-        }
-        return node;
-    };
-
-    const strip = make("div", "term-title");
-    const label = make("span", "term-label");
-    // "Terminal" in title case, as the workbench's own labels are, and the stylesheet uppercases it for the strip
-    // exactly as `paneCompositePart.css` uppercases the panel's tab: on screen the word is TERMINAL either way.
-    label.textContent = "Terminal";
-    const actions = make("div", "term-actions");
-    const marker = make("span", "term-running");
-    marker.textContent = "Running";
-    marker.hidden = true;
-    const closer = make("button", "term-close");
-    closer.type = "button";
-    closer.setAttribute("aria-label", "Close Panel");
-    closer.setAttribute("title", "Close Panel");
-    closer.textContent = "\u00d7";
-    actions.appendChild(marker);
-    actions.appendChild(closer);
-    strip.appendChild(label);
-    strip.appendChild(actions);
-
-    const scroll = make("div", "term-scrollback");
-    scroll.setAttribute("role", "log");
-    scroll.setAttribute("aria-label", "Terminal Output");
-    // A log a screen reader may read, and not one it announces line by line: `find` on a folder writes thousands
-    // of them and a terminal's output is read after the fact, which is what VS Code's own accessible buffer does.
-    scroll.setAttribute("aria-live", "off");
-    const entryLine = make("div", "term-line term-entry-line");
-    const promptSpan = make("span", "term-prompt");
-    const input = make("input", "term-entry");
-    input.type = "text";
-    input.setAttribute("aria-label", "Command Input");
-    input.setAttribute("autocomplete", "off");
-    input.setAttribute("autocorrect", "off");
-    input.setAttribute("autocapitalize", "off");
-    input.setAttribute("spellcheck", "false");
-    entryLine.appendChild(promptSpan);
-    entryLine.appendChild(input);
-    scroll.appendChild(entryLine);
-    panel.appendChild(strip);
-    panel.appendChild(scroll);
-
-    // State the page cannot see, and the two things `open()` records so `close()` can give them back.
-    let visible = false;
-    let working = false;
+    let line = "";
+    let caret = 0;
+    let running = false;
     let aborted = false;
-    let restore = null;
-    // The echoed command row a cancel appends `^C` to, while the command it echoes is the one running.
-    let current = null;
+    let started = false;
+
+    const missing = [!engine ? "engine" : null, !shell ? "shell" : null].filter(Boolean).join(" or ");
+    const runnable = missing === "";
+    const unavailable = runnable ? "" : `rscode: the terminal has no ${missing}, so no command can run.`;
 
     function user() {
         const env = shell?.env;
@@ -451,8 +426,8 @@ function create({ element = null, engine = null, shell = null, tree = null } = {
         return DEFAULT_USER;
     }
 
-    // The tree's root is the tree's own business - the WASI tree roots at "/" and says nothing else - so a tree
-    // that names one is honoured and one that does not gets "/".
+    // The tree's root is the tree's own business - the WASI tree roots at "/" and says nothing else - so a tree that
+    // names one is honoured and one that does not gets "/".
     function treeRoot() {
         const named = tree?.root ?? shell?.root;
         return typeof named === "string" && named !== "" ? named : "/";
@@ -462,119 +437,140 @@ function create({ element = null, engine = null, shell = null, tree = null } = {
         return promptText({ cwd: shell?.cwd, root: treeRoot(), user: user() });
     }
 
-    function refreshPrompt() {
-        promptSpan.textContent = promptString();
+    // The prompt in its colour: green, then reset, so the line typed after it draws in the foreground colour.
+    function prompt() {
+        return `${PROMPT_START}${promptString()}${PROMPT_END}`;
     }
 
-    // Whether the view is at the bottom, and so whether new output should follow it: a reader who scrolled up to
-    // read something must not be dragged back down by `find`.
-    function pinned() {
-        if (typeof scroll.scrollTop !== "number" || typeof scroll.scrollHeight !== "number") {
-            return false;
-        }
-        return scroll.scrollTop + (scroll.clientHeight ?? 0) >= scroll.scrollHeight - 4;
+    // Output, as an applet streams it: a page has no tty to turn `\n` into `\r\n` for it, so the editor is the tty
+    // and does it here. A `\r` of its own is a progress bar redrawing itself and is left alone.
+    function stream(text) {
+        ink(String(text ?? "").replace(/\r?\n/g, CONTROL));
     }
 
-    function append(entry, row) {
-        const stick = pinned();
-        const evicted = scrollback.push(entry);
-        scroll.insertBefore(row, entryLine);
-        for (let dropped = 0; dropped < evicted; dropped += 1) {
-            const oldest = scroll.firstChild;
-            if (!oldest || oldest === entryLine) {
-                break;
-            }
-            scroll.removeChild(oldest);
-        }
-        if (stick) {
-            scroll.scrollTop = scroll.scrollHeight;
-        }
-        return row;
+    // The line redrawn from its first column, with the caret put back where it belongs: what every edit that is not
+    // an append needs, and what makes Backspace in the middle of a line honest.
+    function draw() {
+        const after = columns(line.slice(caret));
+        ink(`${ERASE_LINE}${prompt()}${line}${after > 0 ? `\x1b[${after}D` : ""}`);
     }
 
-    // One line of output or error; the stream is the class the stylesheet colours it by.
-    function say(stream, text) {
-        const row = make("div", `term-line term-${stream}`);
-        row.textContent = String(text ?? "");
-        append({ stream, text: String(text ?? "") }, row);
-        return row;
-    }
-
-    // The echo of a command: the prompt in green, then what was typed in the foreground colour.
-    function echo(text) {
-        const prompt = make("span", "term-prompt");
-        prompt.textContent = promptString();
-        const command = make("span", "term-command");
-        command.textContent = text;
-        const row = make("div", "term-line term-cmd");
-        row.appendChild(prompt);
-        row.appendChild(command);
-        const entry = { stream: "cmd", prompt: prompt.textContent, text };
-        append(entry, row);
-        return { command, entry };
-    }
-
-    // The applet's output, as it is produced: one line in, one line drawn, and nothing waited for.
-    function drain(stream, text) {
-        if (aborted) {
+    function insert(text) {
+        if (text === "") {
             return;
         }
-        for (const line of writer.write(stream, text)) {
-            say(line.stream, line.text);
-        }
-    }
-
-    function setWorking(value) {
-        working = value;
-        marker.hidden = !value;
-        input.disabled = value;
-        if (value) {
-            // The entry is disabled, so the focus would go to the page; it goes to the panel instead, where the
-            // keydown listener still hears Ctrl+C.
-            focusPanel();
-        }
-    }
-
-    function caret(at) {
-        if (typeof input.setSelectionRange === "function") {
-            try {
-                input.setSelectionRange(at, at);
-            } catch {
-                // An entry that refuses a range keeps its own caret, which is still the visible one.
-            }
-        }
-    }
-
-    function caretAt() {
-        return typeof input.selectionStart === "number" ? input.selectionStart : String(input.value ?? "").length;
-    }
-
-    function focusInput() {
-        if (!visible || typeof input.focus !== "function") {
+        if (caret === line.length) {
+            line += text;
+            caret = line.length;
+            ink(text);
             return;
         }
+        line = `${line.slice(0, caret)}${text}${line.slice(caret)}`;
+        caret += text.length;
+        draw();
+    }
+
+    function eraseBack() {
+        if (caret === 0) {
+            return;
+        }
+        const at = back(line, caret);
+        line = `${line.slice(0, at)}${line.slice(caret)}`;
+        caret = at;
+        draw();
+    }
+
+    function eraseForward() {
+        if (caret >= line.length) {
+            return;
+        }
+        line = `${line.slice(0, caret)}${line.slice(forward(line, caret))}`;
+        draw();
+    }
+
+    function move(to) {
+        const next = Math.max(0, Math.min(to, line.length));
+        if (next === caret) {
+            return;
+        }
+        caret = next;
+        draw();
+    }
+
+    function walk(direction) {
+        const value = direction === "previous" ? history.previous(line) : history.next();
+        if (value === null) {
+            return;
+        }
+        line = String(value);
+        caret = line.length;
+        draw();
+    }
+
+    function complete() {
+        if (typeof shell?.complete !== "function") {
+            return;
+        }
+        let answer = null;
         try {
-            input.focus();
+            answer = shell.complete(line, caret);
         } catch {
-            // A hidden or disabled entry cannot take the caret; the panel stays usable without it.
-        }
-    }
-
-    function focusPanel() {
-        if (!visible || typeof panel.focus !== "function") {
+            // A completion that throws leaves the line exactly as it was typed.
             return;
         }
-        try {
-            panel.focus();
-        } catch {
-            // Same: no caret is a smaller loss than an exception out of a keystroke.
+        if (!answer || !Array.isArray(answer.options)) {
+            return;
+        }
+        const done = completion({ line, cursor: caret, from: Number(answer.from), options: answer.options });
+        const changed = done.line !== line;
+        if (changed) {
+            line = done.line;
+            caret = done.cursor;
+        }
+        if (done.listing.length > 0) {
+            // The options go above the line being edited, which is redrawn under them.
+            ink(`${CONTROL}${done.listing.join("  ")}${CONTROL}`);
+            draw();
+            return;
+        }
+        if (changed) {
+            draw();
         }
     }
 
-    // The panel's own ring, and nothing written to `shell.history`: the shell's array is read once at mount, so a
-    // shell that records what it runs keeps its own copy of the truth without the panel second-guessing it.
-    function remember(line) {
-        history.record(line);
+    // Ctrl+L and the `clear` builtin: the screen and the scrollback's visible part go, and the line comes back under
+    // its prompt with the caret where it was.
+    function clear() {
+        ink(CLEAR);
+        draw();
+    }
+
+    // Ctrl+U: the line from its start to the caret is what a shell's kill takes, and the line editor has no earlier
+    // word to fall back to.
+    function killLine() {
+        line = line.slice(caret);
+        caret = 0;
+        draw();
+    }
+
+    function interrupt() {
+        if (running) {
+            // There is no signal to send to a wasm instance: the editor stops listening instead, and the prompt comes
+            // back when the promise settles. Until then the line is not the user's - a second command would overlap
+            // the one that is still running.
+            aborted = true;
+            ink(`${ERASE_RIGHT}^C`);
+            return;
+        }
+        // Ctrl+C on a line that is not running: the line is thrown away where it stands, and `^C` is what a
+        // terminal shows for it.
+        line = "";
+        caret = 0;
+        ink(`${ERASE_RIGHT}^C${CONTROL}${prompt()}`);
+    }
+
+    function remember(text) {
+        history.record(text);
     }
 
     function reason(thrown) {
@@ -587,252 +583,173 @@ function create({ element = null, engine = null, shell = null, tree = null } = {
         return String(thrown ?? "unknown error");
     }
 
-    // One line, and one only: the panel's own messages are sentences, as upstream's terminal errors are, and its
-    // labels are the title-style ones above.
-    const missing = [!engine ? "engine" : null, !shell ? "shell" : null].filter(Boolean).join(" or ");
-    const unavailable = missing === "" ? "" : `rscode: the terminal has no ${missing}, so no command can run.`;
-    const runnable = missing === "";
-
-    async function run() {
-        const typed = String(input.value ?? "");
-        current = echo(typed);
+    // One line through the shell, awaited: the echo is already on the grid (Enter wrote the newline), so this writes
+    // the output, then the exit code out, then either the next prompt or nothing at all if the shell exited.
+    async function run(typed) {
         remember(typed);
-        input.value = "";
-        caret(0);
-        refreshPrompt();
         if (!runnable) {
-            say("err", unavailable);
+            ink(`${unavailable}${CONTROL}${prompt()}`);
+            finished(0);
             return;
         }
-        setWorking(true);
+        running = true;
         aborted = false;
-        writer.reset();
+        let code = 0;
         try {
-            await shell.run(typed, {
-                onStdout: (text) => drain("out", text),
-                onStderr: (text) => drain("err", text),
+            const answer = await shell.run(typed, {
+                onStdout: (text) => {
+                    if (!aborted) {
+                        stream(text);
+                    }
+                },
+                onStderr: (text) => {
+                    if (!aborted) {
+                        stream(text);
+                    }
+                },
+                // The `clear` builtin erases through here, and the prompt `run` writes afterwards is the one the
+                // user types after: the line being edited is empty, so there is nothing to redraw. A cancelled
+                // command's clear is dropped with the rest of its output.
+                onClear: () => {
+                    if (!aborted) {
+                        ink(CLEAR);
+                    }
+                },
             });
+            if (typeof answer?.code === "number") {
+                code = answer.code;
+            }
         } catch (thrown) {
-            say("err", `rscode: ${typed === "" ? "the command" : typed} did not run: ${reason(thrown)}`);
-        } finally {
-            if (aborted) {
-                writer.reset();
-            } else {
-                for (const line of writer.flush()) {
-                    say(line.stream, line.text);
-                }
+            if (!aborted) {
+                stream(`rscode: ${typed === "" ? "the command" : typed} did not run: ${reason(thrown)}${"\n"}`);
             }
+        }
+        running = false;
+        if (aborted) {
             aborted = false;
-            current = null;
-            setWorking(false);
-            refreshPrompt();
-            focusInput();
+            ink(CONTROL);
         }
-    }
-
-    function submit() {
-        if (working) {
-            // A second Enter must not queue a command: the instance cannot be preempted, and two would overlap.
+        if (shell?.exited === true) {
+            // The terminal's own command ended it: the workbench closes its view on `done`, and a shell that has
+            // exited has no prompt to write.
+            finished(typeof shell.exitCode === "number" ? shell.exitCode : code);
             return;
         }
-        run().catch((thrown) => {
-            // `run` reports its own failures; this is the guard that keeps a stray one off the page.
-            say("err", `rscode: the terminal failed: ${reason(thrown)}`);
-            aborted = false;
-            current = null;
-            setWorking(false);
-            refreshPrompt();
-            focusInput();
-        });
+        finished(code);
+        ink(prompt());
     }
 
-    function cancel() {
-        if (working) {
-            // There is no signal to send to a wasm instance: the panel stops listening instead, and the entry
-            // comes back when the promise settles.
-            aborted = true;
-            writer.reset();
-            if (current) {
-                current.entry.text = `${current.entry.text}^C`;
-                current.command.textContent = current.entry.text;
+    function submit(typed = line) {
+        if (running) {
+            // A second Enter must not queue a command: a wasm instance cannot be preempted, and two would overlap.
+            return;
+        }
+        line = "";
+        caret = 0;
+        ink(CONTROL);
+        // Reported through the editor's own path so a failure cannot reach the page's `unhandledrejection` handler.
+        run(typed).catch((thrown) => stream(`rscode: the terminal failed: ${reason(thrown)}\n`));
+    }
+
+    function eof() {
+        // Ctrl+D on an empty line: the terminal's own command, `exit`, decides - the workbench closes its view when
+        // the shell reports it has exited, and a page has nothing to close a workbench view with.
+        if (line !== "") {
+            return;
+        }
+        submit("exit");
+    }
+
+    function paste(text) {
+        if (running) {
+            // Nothing is being edited while a command runs, and a paste must not start one either.
+            return;
+        }
+        // One line: a pasted newline would be a second command, and the editor runs one at a time.
+        insert(String(text ?? "").replace(/\r\n|\r|\n/g, " "));
+    }
+
+    function apply(token) {
+        if (running) {
+            // While a command runs the keys are not the line's: Ctrl+C stops listening and every other key - Enter
+            // included - is swallowed.
+            if (token.kind === "interrupt") {
+                interrupt();
             }
             return;
         }
-        const typed = String(input.value ?? "");
-        input.value = "";
-        caret(0);
-        echo(`${typed}^C`);
-        refreshPrompt();
-    }
-
-    function clearScrollback() {
-        scrollback.clear();
-        while (scroll.firstChild && scroll.firstChild !== entryLine) {
-            scroll.removeChild(scroll.firstChild);
-        }
-        current = null;
-        refreshPrompt();
-    }
-
-    function walk(direction) {
-        const value = direction === "previous" ? history.previous(input.value) : history.next();
-        if (value === null) {
-            return;
-        }
-        input.value = value;
-        caret(String(value).length);
-    }
-
-    function tab() {
-        if (typeof shell?.complete !== "function") {
-            return;
-        }
-        const typed = String(input.value ?? "");
-        const at = caretAt();
-        let answer = null;
-        try {
-            answer = shell.complete(typed, at);
-        } catch {
-            // A completion that throws leaves the line exactly as it was typed.
-            return;
-        }
-        if (!answer || !Array.isArray(answer.options)) {
-            return;
-        }
-        const done = completion({ line: typed, cursor: at, from: Number(answer.from), options: answer.options });
-        if (done.line !== typed) {
-            input.value = done.line;
-            caret(done.cursor);
-        }
-        if (done.listing.length > 0) {
-            say("out", done.listing.join("  "));
-        }
-    }
-
-    function open() {
-        if (!visible) {
-            // Recorded once, at the first open: the workbench's hidden textarea, which is where the page's
-            // keystrokes come from and where they must go back to.
-            restore = doc.activeElement ?? null;
-        }
-        visible = true;
-        panel.hidden = false;
-        refreshPrompt();
-        focusInput();
-    }
-
-    function close() {
-        if (!visible) {
-            return;
-        }
-        visible = false;
-        panel.hidden = true;
-        const target = restore;
-        restore = null;
-        if (target && target !== input && typeof target.focus === "function") {
-            try {
-                target.focus();
-            } catch {
-                // An element the page has removed has nowhere to put the focus; the panel has no say in that.
-            }
-        }
-    }
-
-    function toggle() {
-        if (visible) {
-            close();
-        } else {
-            open();
-        }
-    }
-
-    function focus() {
-        if (visible) {
-            focusInput();
-        } else {
-            open();
-        }
-    }
-
-    function onKeyDown(event) {
-        // The entry, or the panel itself while the entry is disabled: anything else inside the panel - the close
-        // button - keeps its own keys, so Enter presses the button rather than running a command.
-        if (event.target !== input && event.target !== panel) {
-            return;
-        }
-        // An IME owns the keyboard until it is done: Enter picks a candidate, it does not run a command.
-        if (event.isComposing === true) {
-            return;
-        }
-        const decision = keyDecision({
-            key: event.key,
-            ctrl: event.ctrlKey === true,
-            alt: event.altKey === true,
-            meta: event.metaKey === true,
-            shift: event.shiftKey === true,
-            line: String(input.value ?? ""),
-            busy: working,
-        });
-        switch (decision.kind) {
-            case "run":
-                event.preventDefault();
+        switch (token.kind) {
+            case "text":
+                insert(token.text);
+                return;
+            case "enter":
                 submit();
                 return;
-            case "busy":
-                event.preventDefault();
+            case "tab":
+                complete();
                 return;
-            case "cancel":
-                event.preventDefault();
-                cancel();
+            case "backspace":
+                eraseBack();
+                return;
+            case "delete":
+                eraseForward();
+                return;
+            case "left":
+                move(back(line, caret));
+                return;
+            case "right":
+                move(forward(line, caret));
+                return;
+            case "home":
+                move(0);
+                return;
+            case "end":
+                move(line.length);
+                return;
+            case "up":
+                walk("previous");
+                return;
+            case "down":
+                walk("next");
+                return;
+            case "interrupt":
+                interrupt();
                 return;
             case "clear":
-                event.preventDefault();
-                clearScrollback();
+                clear();
                 return;
-            case "close":
-                event.preventDefault();
-                close();
+            case "kill":
+                killLine();
                 return;
-            case "history":
-                event.preventDefault();
-                walk(decision.direction);
-                return;
-            case "complete":
-                event.preventDefault();
-                tab();
+            case "eof":
+                eof();
                 return;
             default:
                 return;
         }
     }
 
-    function onClick() {
-        // A click in the scrollback puts the caret back in the entry - unless it is dragging a selection out to
-        // copy, which is the one thing a terminal's output is for.
-        const selection = typeof globalThis.getSelection === "function" ? globalThis.getSelection() : null;
-        if (selection && selection.isCollapsed === false) {
-            return;
-        }
-        focusInput();
-    }
-
-    closer.addEventListener("click", close);
-    scroll.addEventListener("click", onClick);
-    // One listener, on the box: the entry's keys bubble to it, and the entry is disabled mid-command, so a
-    // listener on the entry alone would stop hearing Ctrl+C the moment a command started.
-    panel.addEventListener("keydown", onKeyDown);
-
-    refreshPrompt();
-    if (!runnable) {
-        say("err", unavailable);
-    }
-
     return {
-        open,
-        close,
-        toggle,
-        focus,
-        isOpen: () => visible,
-        busy: () => working,
+        // One keystroke, as `crates/terminal/src/keys.rs` encoded it.
+        key(bytes) {
+            for (const token of tokens(bytes)) {
+                apply(token);
+            }
+        },
+        paste,
+        // The first prompt, once: the page calls it when the panel is first opened, and a second call writes nothing.
+        start() {
+            if (started) {
+                return;
+            }
+            started = true;
+            if (!runnable) {
+                ink(`${unavailable}${CONTROL}`);
+            }
+            ink(prompt());
+        },
+        busy() {
+            return running;
+        },
     };
 }
