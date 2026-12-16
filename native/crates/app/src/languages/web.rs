@@ -14,8 +14,8 @@
 //! The metadata has to be compiled in and the bodies cannot be. The registry must answer "this is a Rust file" from the
 //! first frame, before anything is fetched: the status bar's language item, the explorer's icons, the language
 //! configuration a keystroke uses (`Ctrl+/`, bracket matching, folding) all come from `languages.json` and the
-//! configuration files. The 7.0 MB of grammar text is the part that can wait, so it does - 4,048 bytes for Rust,
-//! 84,791 for Markdown with its math injections - and the page keeps it in a `Map` (`files::grammar`).
+//! configuration files. The 7.0 MB of grammar text is the part that can wait, so it does - 4,048 bytes gzipped for
+//! Rust, 7,804 for Markdown with its math injections - and the page keeps it in a `Map` (`files::grammar`).
 //!
 //! `crates/app/build.rs` `emit_languages` writes all four: `languages.json` and `languages_files.rs` here, and
 //! `grammars/<extension>/<path>` with its `manifest.json` for the page. No copy of upstream's data lives in this repo.
@@ -102,7 +102,8 @@ thread_local! {
     static ARRIVALS: RefCell<HashMap<String, Arrival>> = RefCell::new(HashMap::new());
 }
 
-/// Where a language's grammar stands, asking the page at most twice: once for `ready`, and once to start the fetch.
+/// Where a language's grammar stands: the page is asked to start the fetch once, and asked `ready` until it says yes,
+/// which is two lookups there per document opened while a fetch is in flight and none at all once it has landed.
 ///
 /// The registry is only ever asked for a grammar in the `Ready` state, and that is deliberate: `textmate`'s
 /// `Registry::grammar` caches a `None` as "this language has no grammar" (`SyncRegistry._grammars`), and a fetch that
