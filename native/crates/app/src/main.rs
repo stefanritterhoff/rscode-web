@@ -60,6 +60,9 @@ mod keybindings;
 mod keybindings_editor;
 mod keyboard_layout;
 #[cfg(target_family = "wasm")]
+mod terminal_bridge;
+
+#[cfg(target_family = "wasm")]
 mod no_extensions;
 mod keyboard_mapper;
 #[cfg(not(target_family = "wasm"))]
