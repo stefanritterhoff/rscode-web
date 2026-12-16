@@ -1,11 +1,18 @@
 //! base/parts/storage/node/storage.ts: `SQLiteStorageDatabase` with the `Storage` cache in front of it, the
 //! `state.vscdb` files of the global and workspace storage scopes. Writes go to disk on every change, where
 //! upstream batches them for 100 ms; the cache is the source of truth and rebuilds a database that broke at runtime.
+//!
+//! A browser has no SQLite, so a page's store is the cache and the file is the cache written out: one JSON
+//! object of items at the `state.vscdb` path, read and written through this port's own `std::fs` (`page`) -
+//! the folder the page published - which is what makes the recently opened list and the view state outlive a
+//! reload (`web/decisions.md`, "A page's data folder is the folder it opened").
 
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+#[cfg(not(target_family = "wasm"))]
 use std::error::Error;
+#[cfg(not(target_family = "wasm"))]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,14 +21,14 @@ use rusqlite::types::{ToSql, ValueRef};
 #[cfg(not(target_family = "wasm"))]
 use rusqlite::{Connection, params};
 
+pub mod page;
 pub mod profiles;
 pub mod state;
 
 pub struct Storage {
     items: BTreeMap<String, String>,
     /// `None` once dropped, and absent entirely in a browser: there is no SQLite there, so a
-    /// `Storage` is the cache alone and everything it holds goes away with the page
-    /// (`web/decisions.md`, the storage entry).
+    /// `Storage` is the cache and the file it writes is the cache (`stored_items`, `save`).
     #[cfg(not(target_family = "wasm"))]
     connection: Option<Connection>,
     /// The database file; `None` for a storage that lives in memory by request.
@@ -43,11 +50,16 @@ impl Storage {
         storage
     }
 
-    /// A browser opens the store in memory and keeps the path as the name of the scope it would be:
-    /// the workspace and global stores are told apart, and nothing they hold outlives a reload.
+    /// A browser opens the store the cache is, and reads the file the last page left at `path`: the items as
+    /// one JSON object (`page::items_from_json`), through `files::fs` where the page's boot installed it, so the
+    /// recently opened list and the view state are the ones the previous session wrote
+    /// (`web/decisions.md`). A file that is missing, unreadable or not that object is no items, as a database
+    /// that cannot be opened is.
     #[cfg(target_family = "wasm")]
     pub fn open(path: &Path) -> Storage {
-        Storage { items: BTreeMap::new(), path: Some(path.to_owned()), in_memory_fallback: true, erroneous: false }
+        let mut storage = Storage { items: BTreeMap::new(), path: Some(path.to_owned()), in_memory_fallback: false, erroneous: false };
+        storage.items = storage.stored_items();
+        storage
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -86,6 +98,8 @@ impl Storage {
             let result = connection.execute(sql, params![key, value]);
             self.check(result, "updateItems()");
         }
+        #[cfg(target_family = "wasm")]
+        self.save();
     }
 
     pub fn delete(&mut self, key: &str) {
@@ -98,6 +112,8 @@ impl Storage {
             let result = connection.execute("DELETE FROM ItemTable WHERE key = ?1", params![key]);
             self.check(result, "updateItems()");
         }
+        #[cfg(target_family = "wasm")]
+        self.save();
     }
 
     /// The database file; `None` for a storage in memory.
@@ -119,9 +135,14 @@ impl Storage {
         }
     }
 
-    /// Nothing writes the in-memory store from outside the page, so there is nothing to reread.
+    /// The same, from the file the page keeps: a page has one window and no second process to take a value
+    /// from, but the file is the one a reload reads, so rereading it is what keeps the cache honest.
     #[cfg(target_family = "wasm")]
-    pub fn refresh(&mut self) {}
+    pub fn refresh(&mut self) {
+        if self.path.is_some() {
+            self.items = self.stored_items();
+        }
+    }
 
     /// `checkIntegrity(full)`: SQLite's verdict, `ok` for a healthy file.
     #[cfg(target_family = "wasm")]
@@ -142,6 +163,34 @@ impl Storage {
     fn stored_items(&mut self) -> BTreeMap<String, String> {
         let result = read_items(self.connection());
         self.check(result, "getItems()").unwrap_or_default()
+    }
+
+    /// `getItems()` read from the file, not the cache: `page::items_from_json` of what `files::fs` answers for
+    /// the store's path, and no items where there is no file or no path - a store in memory, and a page whose
+    /// file system is not installed.
+    #[cfg(target_family = "wasm")]
+    fn stored_items(&mut self) -> BTreeMap<String, String> {
+        let Some(path) = self.path.clone() else { return BTreeMap::new() };
+        match page::read(&path) {
+            Ok(bytes) => page::items_from_json(&bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) => {
+                eprintln!("[storage {}] getItems(): {error}", self.name());
+                BTreeMap::new()
+            }
+        }
+    }
+
+    /// The whole cache written to the file, through `files::fs`: a browser has no SQLite to update one row of,
+    /// so the file a page keeps is the cache as one JSON object (`page::items_to_json`). A store without a path
+    /// is in memory and writes nothing.
+    #[cfg(target_family = "wasm")]
+    fn save(&mut self) {
+        let Some(path) = self.path.clone() else { return };
+        if let Err(error) = page::write(&path, page::items_to_json(&self.items).as_bytes()) {
+            eprintln!("[storage {}] updateItems(): {error}", path.display());
+            self.erroneous = true;
+        }
     }
 
     #[cfg(not(target_family = "wasm"))]
