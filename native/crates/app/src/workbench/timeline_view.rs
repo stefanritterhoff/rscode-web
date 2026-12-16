@@ -9,7 +9,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use crate::clock::Instant;
 
 use gpui::{App, Bounds, ClickEvent, Context, Div, FocusHandle, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, Pixels, Rgba, ScrollHandle, SharedString, Stateful, Window, canvas, div, prelude::*, px};
