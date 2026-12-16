@@ -748,10 +748,25 @@
             // Ctrl+` toggles it, taken in the capture phase because the keystroke is the page's before the workbench
             // sees it: a page has no terminal module, so the chord would otherwise resolve to a command nothing
             // registers. `stopImmediatePropagation` is what keeps it from reaching the canvas's own listener.
+            //
+            // Which key that is depends on the layout, so it is matched by every spelling a keyboard produces rather
+            // than by one character. On a US board it is `Backquote` and the character is "`". On a German QWERTZ one
+            // the grave is *shifted* - Shift on the key US calls `Equal`, which holds `´` unshifted - so requiring no
+            // Shift made the chord unfireable there, and the keystroke fell through to the workbench as Ctrl+= and
+            // came back as Zoom In. A page has no zoom at all - `keybindings/web.json` removes those chords - so
+            // owning the `=` position costs nothing, and `Dead` is accepted because with Ctrl held that key can
+            // report itself as a dead key rather than as the character it would have produced.
+            const toggling = (event) =>
+                event.code === "Backquote" ||
+                event.code === "Equal" ||
+                event.key === "`" ||
+                event.key === "´" ||
+                event.key === "Dead";
+
             window.addEventListener(
                 "keydown",
                 (event) => {
-                    if (event.key !== "`" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) {
+                    if (!toggling(event) || !(event.ctrlKey || event.metaKey) || event.altKey) {
                         return;
                     }
                     event.preventDefault();
