@@ -6,11 +6,15 @@
 //! the alternate screen, scrollback) and forwards keystrokes to the page's line editor through
 //! `crate::terminal_bridge`. A browser has no pty, so this is not `terminal_view.rs`, which draws a pty's `ghostty_vt`
 //! terminal on the desktops: `workbench.rs` names one module per target and both are `terminal_view`.
+//!
+//! What the engine does and what is left here (`crates/terminal`): the engine resolves every cell's colour through the
+//! palette and flattens the flags into a `Style`, so this file supplies the palette, swaps `inverse` once per cell and
+//! draws. That split is why `Style` keeps `inverse` as a flag - only the view knows the selection's colours too.
 
 use futures::StreamExt;
 use gpui::{
-    Bounds, Context, Div, FocusHandle, Font, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Rgba, ScrollDelta, ScrollEvent, ShapedLine,
-    TextRun, Window, canvas, div, fill, font, point, prelude::*, px,
+    Bounds, Context, Div, FocusHandle, Font, FontStyle, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Rgba, ScrollDelta, ScrollEvent, ShapedLine,
+    StrikethroughStyle, TextRun, UnderlineStyle, Window, canvas, div, fill, font, point, prelude::*, px,
 };
 
 use super::Workbench;
@@ -21,17 +25,18 @@ use crate::commands::Outcome;
 use crate::menus::MenuAction;
 use crate::terminal_bridge;
 use terminal::keys::{self, Key};
-use terminal::{Color, Damage, NamedColor, Palette, Rgb, Size as Cells, Terminal};
+use terminal::{Damage, Palette, Rgb, Size as Cells, Terminal};
 
 /// The grid a page starts with, before the panel has been laid out once.
-const START_COLUMNS: u16 = 80;
-const START_ROWS: u16 = 24;
-/// The scrollback a page keeps: ten thousand lines at 200 columns is tens of megabytes, so it is capped rather than
-/// guessed (`web/decisions.md`, "Scrollback is the memory knob - ten thousand lines at 200 columns is tens of
-/// megabytes, so a page caps it").
+const START_COLUMNS: usize = 80;
+const START_ROWS: usize = 24;
+/// The scrollback a page keeps: `web/decisions.md` calls it the memory knob, so it is capped rather than guessed.
 const HISTORY: usize = 10_000;
-/// `cursorStyle: line`'s bar, one CSS pixel of xterm's 2px at 1x in a terminal drawn by the editor's font.
-const CURSOR_BAR_WIDTH: f32 = 2.;
+/// The caret's `beam` and `underline` shapes, in CSS pixels as xterm's 1x `cursorWidth: 2` and underline are.
+const CURSOR_BEAM_WIDTH: f32 = 2.;
+const CURSOR_UNDERLINE_HEIGHT: f32 = 2.;
+/// A decoration's thickness (`underline` and `strikeout`), as xterm draws them.
+const DECORATION_THICKNESS: f32 = 1.;
 
 /// The monospace cell the grid is laid out in: the editor font's advance and the `editor.lineHeight` it is drawn at.
 #[derive(Clone, PartialEq)]
@@ -45,11 +50,14 @@ struct CellMetrics {
     height: f32,
     /// Where the font's baseline sits in a row, from the row's top.
     baseline: f32,
+    /// Where an underline or an `underline`-shaped caret sits, from the row's top: below the baseline, which is where
+    /// xterm's underline is.
+    underline: f32,
 }
 
 impl CellMetrics {
     /// The cell of `font_info` in `window`'s text system: `advance('x')` for the width, the font's ascent and descent
-    /// for where the baseline sits in the row.
+    /// for where the baseline and the underline sit in the row.
     fn measure(window: &Window, font_info: EditorFont) -> Self {
         let text_system = window.text_system();
         let text_font = Font { weight: font_info.weight, ..font(font_info.family) };
@@ -67,46 +75,56 @@ impl CellMetrics {
             width: (advance * scale).floor() / scale,
             height,
             baseline: ((height - (ascent + descent)) / 2. + ascent).max(0.),
+            underline: (height - descent.max(2.) + DECORATION_THICKNESS).clamp(0., height - DECORATION_THICKNESS),
         }
     }
 
     /// The columns and rows a panel of this size fits, as `web/terminal.md` states them: `width / advance` and
     /// `height / line height`, rounded down and never below one.
-    fn grid_size(&self, bounds: Bounds<Pixels>) -> (u16, u16) {
-        let columns = (f32::from(bounds.size.width) / self.width).floor().clamp(1., f32::from(u16::MAX));
-        let rows = (f32::from(bounds.size.height) / self.height).floor().clamp(1., f32::from(u16::MAX));
-        (columns as u16, rows as u16)
+    fn grid_size(&self, bounds: Bounds<Pixels>) -> (usize, usize) {
+        let columns = (f64::from(bounds.size.width) / f64::from(self.width)).floor().max(1.);
+        let rows = (f64::from(bounds.size.height) / f64::from(self.height)).floor().max(1.);
+        (columns as usize, rows as usize)
     }
 
-    fn font(&self) -> Font {
-        Font { weight: self.weight, ..font(self.family) }
+    /// The font one run is shaped in: the editor's weight, and the cell's own `bold` and `italic`.
+    fn font(&self, bold: bool, italic: bool) -> Font {
+        Font {
+            weight: if bold { FontWeight::BOLD } else { self.weight },
+            style: if italic { FontStyle::Italic } else { FontStyle::Normal },
+            ..font(self.family)
+        }
     }
 }
 
-/// One viewport row as it was last drawn: its text shaped once, the colour each glyph starts at, and the background
-/// spans between them. An undamaged row is painted from here, so the row is neither read from the engine nor shaped
-/// again - `crate::terminal::Terminal::row` and the text system are called only for the rows the engine's damage
-/// names.
+/// One viewport row as it was last drawn: its text shaped once, the colour and the decoration each glyph starts at, and
+/// the background spans between them. An undamaged row is painted from here, so the row is neither read from the engine
+/// nor shaped again - `Terminal::row` and the text system are called only for the rows the engine's damage names.
 #[derive(Clone, Default)]
 struct Row {
-    /// The row's characters shaped with one run per colour, without the blanks the background already carries:
-    /// what an undamaged frame paints.
+    /// The row's characters shaped with one run per (colour, weight, slant), without the blanks the background already
+    /// carries and without a wide character's continuation cell: what an undamaged frame paints.
     shaped: ShapedLine,
     glyphs: Vec<Glyph>,
-    fills: Vec<Fill>,
+    fills: Vec<Span>,
+    underlines: Vec<Span>,
+    strikeouts: Vec<Span>,
 }
 
-/// One drawn character: where its bytes start in its row's text, which column it sits in, and its colour.
+/// One drawn character: where its bytes start in its row's text, which column it sits in, and how it is drawn.
 #[derive(Clone, Copy)]
 struct Glyph {
     start: usize,
     column: usize,
     fg: Rgba,
+    bold: bool,
+    italic: bool,
 }
 
-/// A run of neighbouring cells that share one background, painted as a single quad.
+/// A run of neighbouring cells that share one background, one underline colour or one strikeout colour, painted or
+/// drawn as a single quad or rule.
 #[derive(Clone, Copy)]
-struct Fill {
+struct Span {
     column: usize,
     cells: usize,
     color: Rgba,
@@ -129,6 +147,9 @@ pub(super) struct TerminalView {
     focus: FocusHandle,
     /// The fraction of a line a pixel-precise wheel has not scrolled yet.
     carry: f32,
+    /// The page's Ctrl+grave opened the panel and had no window to focus the grid with: the next frame that has one
+    /// takes it.
+    wants_focus: bool,
 }
 
 impl TerminalView {
@@ -138,13 +159,24 @@ impl TerminalView {
         let (wake, mut woken) = futures::channel::mpsc::unbounded::<()>();
         cx.spawn(async move |workbench, cx| {
             while woken.next().await.is_some() {
-                let _ = workbench.update(cx, |_workbench, cx| cx.notify());
+                // The page's chord is taken here rather than in the frame that drains its bytes, because the grid's
+                // paint only runs while the panel shows, and the chord is what opens it. `rscode_term_done`'s code is
+                // taken and dropped for the same reason the queue is emptied: the grid draws no running indicator, and
+                // a code left behind would be read as the next command's.
+                let _finished = terminal_bridge::take_finished();
+                let toggle = terminal_bridge::take_toggle();
+                let _ = workbench.update(cx, |workbench, cx| {
+                    if toggle {
+                        workbench.toggle_terminal(cx);
+                    }
+                    cx.notify();
+                });
             }
         })
         .detach();
-        terminal_bridge::set_notify(move || {
+        terminal_bridge::set_notify(std::rc::Rc::new(move || {
             let _ = wake.unbounded_send(());
-        });
+        }));
         TerminalView {
             engine: Terminal::new(Cells { cols: START_COLUMNS, rows: START_ROWS }, HISTORY),
             size: Cells { cols: START_COLUMNS, rows: START_ROWS },
@@ -153,6 +185,7 @@ impl TerminalView {
             palette: None,
             focus: cx.focus_handle(),
             carry: 0.,
+            wants_focus: false,
         }
     }
 
@@ -170,7 +203,7 @@ impl TerminalView {
     }
 
     /// The grid for this frame: the engine is sized from the panel's rectangle and the measured cell, and every row
-    /// the engine's damage names is read again - all of them after a `Damage::Full` or a resize.
+    /// the engine's damage names is read again - all of them after a `Damage::Full` or a resize, none on `Damage::None`.
     fn layout(&mut self, bounds: Bounds<Pixels>, font_info: EditorFont, palette: Palette, window: &Window) {
         self.drain();
         let measured = CellMetrics::measure(window, font_info);
@@ -184,30 +217,32 @@ impl TerminalView {
         if resized {
             self.size = Cells { cols: columns, rows };
             self.engine.resize(Cells { cols: columns, rows });
-            self.rows = vec![Row::default(); rows as usize];
+            self.rows = vec![Row::default(); rows];
         }
         // The theme is the palette's, and a switch recolours every cell without the engine being damaged.
         let fingerprint = fingerprint(&palette);
         let recoloured = self.palette != Some(fingerprint);
         self.palette = Some(fingerprint);
-        let damaged = match self.engine.damage() {
-            Damage::Full => (0..rows as usize).collect(),
-            Damage::Rows(lines) => lines,
+        let damaged: Vec<usize> = match self.engine.damage() {
+            Damage::None => Vec::new(),
+            Damage::Full => (0..rows).collect(),
+            // Both ends inclusive, and neither trusted to be inside this frame's viewport: the engine reports the
+            // grid's lines, which a resize can leave past the last row the panel now has.
+            Damage::Lines { first, last } => (first..=last).filter(|row| *row < rows).collect(),
         };
         self.engine.reset_damage();
-        let damaged = if resized || recoloured { (0..rows as usize).collect() } else { damaged };
-        for row in damaged.into_iter().filter(|row| *row < rows as usize) {
+        let damaged = if resized || recoloured { (0..rows).collect() } else { damaged };
+        for row in damaged {
             let built = build_row(&self.engine, &palette, columns, row, &metrics, window);
             self.rows[row] = built;
         }
         if recoloured {
-            // The engine's own copy, for the answers it gives itself (an OSC colour query, a reverse-video cell); the
-            // grid is drawn from the counters this view resolved.
+            // The engine's own copy, which every cell's colours resolve through from now on.
             self.engine.set_palette(palette);
         }
     }
 
-    /// The grid, its cell backgrounds, the cursor under the character at its position, and the rows' text.
+    /// The grid, its cell backgrounds, the caret under the character at its position, and the rows' text and rules.
     fn paint(&mut self, bounds: Bounds<Pixels>, font_info: EditorFont, palette: Palette, cursor: Rgba, window: &mut Window) {
         let background = rgba_of(palette.background);
         self.layout(bounds, font_info, palette, window);
@@ -220,22 +255,39 @@ impl TerminalView {
                 window.paint_quad(fill(Bounds::new(origin, gpui::size(px(span.cells as f32 * metrics.width), px(metrics.height))), span.color));
             }
         }
+        // The caret is a cell under the character at its position: `shape` 0 a block, 1 a beam at the cell's left edge,
+        // 2 an underline on the baseline (`crates/terminal::Cursor`).
         let at = self.engine.cursor();
-        if at.visible && at.column < self.size.cols as usize && at.line < self.size.rows as usize {
-            let origin = point(bounds.origin.x + px(at.column as f32 * metrics.width), top_of(at.line));
-            let cell = match at.bar {
-                true => gpui::size(px(CURSOR_BAR_WIDTH), px(metrics.height)),
-                false => gpui::size(px(metrics.width), px(metrics.height)),
+        if at.visible && at.col < self.size.cols && at.row < self.size.rows {
+            let left = bounds.origin.x + px(at.col as f32 * metrics.width);
+            let top = top_of(at.row);
+            let (origin, size) = match at.shape {
+                1 => (point(left, top), gpui::size(px(CURSOR_BEAM_WIDTH), px(metrics.height))),
+                2 => (point(left, top + px(metrics.underline)), gpui::size(px(metrics.width), px(CURSOR_UNDERLINE_HEIGHT))),
+                _ => (point(left, top), gpui::size(px(metrics.width), px(metrics.height))),
             };
-            window.paint_quad(fill(Bounds::new(origin, cell), cursor));
+            window.paint_quad(fill(Bounds::new(origin, size), cursor));
         }
         for (row, line) in self.rows.iter().enumerate() {
-            paint_row(line, bounds.origin.x, top_of(row), &metrics, window);
+            let top = top_of(row);
+            paint_row(line, bounds.origin.x, top, &metrics, window);
+            // The rules are the cells' own, so `Cell`'s underline and strikeout reach the screen.
+            for span in &line.underlines {
+                let origin = point(bounds.origin.x + px(span.column as f32 * metrics.width), top + px(metrics.underline));
+                let style = UnderlineStyle { thickness: px(DECORATION_THICKNESS), color: Some(Hsla::from(span.color)), wavy: false };
+                window.paint_underline(origin, px(span.cells as f32 * metrics.width), &style);
+            }
+            for span in &line.strikeouts {
+                let origin = point(bounds.origin.x + px(span.column as f32 * metrics.width), top + px((metrics.height / 2.).round()));
+                let style = StrikethroughStyle { thickness: px(DECORATION_THICKNESS), color: Some(Hsla::from(span.color)) };
+                window.paint_strikethrough(origin, px(span.cells as f32 * metrics.width), &style);
+            }
         }
     }
 
     /// One keystroke: the terminal's bytes go to the page's line editor, and a keystroke that encodes to nothing is
-    /// left to the workbench. `Ctrl+\`` is the page's and `Ctrl+J` the panel part's
+    /// left to the workbench. Ctrl+grave is the page's - it matches the chord by `event.code`, for the layouts whose
+    /// grave is a shifted key, and answers with `terminal_bridge::take_toggle` - and Ctrl+J is the panel part's
     /// (`workbench.action.togglePanel`), so neither is sent to the page.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Workbench>) -> bool {
         let keystroke = &event.keystroke;
@@ -252,12 +304,13 @@ impl TerminalView {
         }
         if modifiers.shift && !modifiers.control && !modifiers.alt {
             match key {
+                // The engine counts a positive delta towards the live screen and a negative one back into the history.
                 "pageup" => {
-                    self.scroll_lines(self.size.rows.saturating_sub(1) as i32, cx);
+                    self.scroll_lines(-(self.size.rows.saturating_sub(1) as i32), cx);
                     return true;
                 }
                 "pagedown" => {
-                    self.scroll_lines(-(self.size.rows.saturating_sub(1) as i32), cx);
+                    self.scroll_lines(self.size.rows.saturating_sub(1) as i32, cx);
                     return true;
                 }
                 _ => {}
@@ -279,13 +332,12 @@ impl TerminalView {
         }
     }
 
-    /// The wheel and `Shift+PageUp`/`PageDown` move the viewport through the scrollback in whole lines; the engine
-    /// clamps it, and a viewport at the bottom follows whatever arrives next.
+    /// The wheel moves the viewport through the scrollback in whole lines. GPUI reports a wheel away from the user as
+    /// a positive `y` (`gpui_web` negates the DOM's), which is earlier content, and the engine counts a negative delta
+    /// back into the history - so the two conventions are one sign apart.
     fn wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Workbench>) {
         let height = self.metrics.as_ref().map_or(1., |metrics| metrics.height).max(1.);
         let lines = match event.delta {
-            // Up is the scrollback: a wheel towards the user is a positive y in the browser, and the engine counts
-            // positive lines back into the history.
             ScrollDelta::Lines(delta) => -delta.y,
             ScrollDelta::Pixels(delta) => -f32::from(delta.y) / height,
         };
@@ -319,13 +371,7 @@ impl Workbench {
             }
             Outcome::done()
         });
-        self.commands.register("workbench.action.terminal.toggleTerminal", |workbench, _, _, cx| {
-            match workbench.panel_view_visible(TERMINAL_VIEW_ID) {
-                true => workbench.close_panel_view(TERMINAL_VIEW_ID, cx),
-                false => workbench.open_panel_view(TERMINAL_VIEW_ID, cx),
-            }
-            Outcome::done()
-        });
+        self.commands.register("workbench.action.terminal.toggleTerminal", |workbench, _, _, cx| workbench.toggle_terminal(cx));
         self.register_panel_view(PanelView {
             id: TERMINAL_VIEW_ID,
             view_id: TERMINAL_VIEW_ID,
@@ -342,6 +388,23 @@ impl Workbench {
             visible: |_| true,
             badge: |_| None,
         });
+    }
+
+    /// `workbench.action.terminal.toggleTerminal`, and the page's Ctrl+grave through `terminal_bridge::take_toggle`:
+    /// the panel shows its `Terminal` tab, or hides. The grid takes the focus when it opens, which the caller with a
+    /// window does at once and the one without leaves to the next frame.
+    pub(super) fn toggle_terminal(&mut self, cx: &mut Context<Self>) -> Outcome {
+        match self.panel_view_visible(TERMINAL_VIEW_ID) {
+            true => self.close_panel_view(TERMINAL_VIEW_ID, cx),
+            false => {
+                self.open_panel_view(TERMINAL_VIEW_ID, cx);
+                if let Some(view) = self.panel.terminal.as_mut() {
+                    view.wants_focus = true;
+                }
+                cx.notify();
+            }
+        }
+        Outcome::done()
     }
 
     /// The Terminal view's body: the grid, the focus its keys need, the wheel, and the paste its context menu offers.
@@ -375,23 +438,26 @@ impl Workbench {
                 }),
             )
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| workbench.terminal_context_menu(event, window, cx)))
-            .child(canvas(|_, _, _| (), move |bounds, _, window, cx| entity.update(cx, |workbench, _| workbench.paint_terminal(bounds, window))).size_full())
+            .child(canvas(|_, _, _| (), move |bounds, _, window, cx| entity.update(cx, |workbench, cx| workbench.paint_terminal(bounds, window, cx))).size_full())
     }
 
     /// Paints one frame of the grid: the theme's palette and the editor font are the workbench's, and the engine, the
     /// rows and the damage are the view's.
-    fn paint_terminal(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
+    fn paint_terminal(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let font_info = self.global_editor_font_info();
         let palette = self.terminal_palette();
         let cursor = self.theme.color("terminalCursor.foreground").unwrap_or_else(|| rgba_of(palette.cursor));
         if let Some(view) = self.panel.terminal.as_mut() {
+            if std::mem::take(&mut view.wants_focus) {
+                window.focus(&view.focus, cx);
+            }
             view.paint(bounds, font_info, palette, cursor, window);
         }
     }
 
     /// The grid's palette: `crate::terminal`'s default, with the theme's terminal colours wherever it has them
-    /// (`terminal.ansiRed` and the rest of ANSI, `terminal.foreground` and `terminal.background`), as xterm.js reads
-    /// `terminal.integrated.drawBoldTextInBrightColors` off `IColorTheme`.
+    /// (`terminal.ansiRed` and the rest of ANSI, `terminal.foreground` and `terminal.background`). The engine resolves
+    /// every cell through it, so this is the one place the theme reaches the grid's colours.
     fn terminal_palette(&self) -> Palette {
         let mut palette = Palette::default();
         for (index, key) in ANSI_KEYS.iter().enumerate() {
@@ -421,7 +487,8 @@ impl Workbench {
     }
 }
 
-/// The sixteen ANSI colours, in `NamedColor`'s own order so `palette.ansi` is indexed the way the engine is.
+/// The sixteen ANSI colours, in `Palette::ansi`'s own order (which is `NamedColor`'s) so the engine resolves an index
+/// the way the theme names it.
 const ANSI_KEYS: [&str; 16] = [
     "terminal.ansiBlack",
     "terminal.ansiRed",
@@ -441,40 +508,71 @@ const ANSI_KEYS: [&str; 16] = [
     "terminal.ansiBrightWhite",
 ];
 
-/// A row of the engine as the view draws it: the cells' backgrounds coalesced into spans, and one glyph per drawn
-/// character so a row is shaped once and painted with a handful of runs rather than one run per cell.
-fn build_row(engine: &Terminal, palette: &Palette, columns: u16, row: usize, metrics: &CellMetrics, window: &Window) -> Row {
+/// A row of the engine as the view draws it: the cells' backgrounds, underlines and strikeouts coalesced into spans, one
+/// glyph per drawn character, and the row shaped once so it is painted with a handful of runs rather than one per cell.
+fn build_row(engine: &Terminal, palette: &Palette, columns: usize, row: usize, metrics: &CellMetrics, window: &Window) -> Row {
     let mut built = Row::default();
     let mut text = String::new();
-    for (column, cell) in engine.row(row).into_iter().take(columns as usize).enumerate() {
-        match (built.fills.last_mut(), background(cell.bg, palette)) {
-            (Some(span), Some(color)) if span.color == color && span.column + span.cells == column => span.cells += 1,
-            (_, Some(color)) => built.fills.push(Fill { column, cells: 1, color }),
-            (_, None) => {}
+    for (column, cell) in engine.row(row).into_iter().take(columns).enumerate() {
+        let style = cell.style;
+        // `fg` and `bg` are always `Some` out of the engine; `None` is "the palette's", which is what a caller that
+        // built a `Style` itself means by it. `inverse` swaps the two, and it is swapped once per cell: the run's
+        // colour and the quad's are the same decision.
+        let (fg, bg) = match style.inverse {
+            true => (style.bg.unwrap_or(palette.background), style.fg.unwrap_or(palette.foreground)),
+            false => (style.fg.unwrap_or(palette.foreground), style.bg.unwrap_or(palette.background)),
+        };
+        let (fg, bg) = (rgba_of(fg), rgba_of(bg));
+        // The background first, so a continuation cell carries its half of a wide character's background too.
+        if bg != rgba_of(palette.background) {
+            push_span(&mut built.fills, column, bg);
         }
-        if cell.c == ' ' || cell.c == '\0' {
+        if style.underline {
+            push_span(&mut built.underlines, column, fg);
+        }
+        if style.strikeout {
+            push_span(&mut built.strikeouts, column, fg);
+        }
+        // A wide character's second half is already covered by the glyph to its left, and a blank cell has no glyph:
+        // neither draws a character, both kept their span above.
+        if cell.wide_continuation || cell.ch == ' ' || cell.ch == '\0' {
             continue;
         }
-        built.glyphs.push(Glyph { start: text.len(), column, fg: foreground(cell.fg, palette) });
-        text.push(cell.c);
+        built.glyphs.push(Glyph { start: text.len(), column, fg, bold: style.bold, italic: style.italic });
+        text.push(cell.ch);
     }
     if !built.glyphs.is_empty() {
-        let mut runs: Vec<TextRun> = Vec::new();
-        for (index, glyph) in built.glyphs.iter().enumerate() {
-            let end = built.glyphs.get(index + 1).map_or(text.len(), |next| next.start);
-            match runs.last_mut() {
-                Some(run) if run.color == Hsla::from(glyph.fg) => run.len += end - glyph.start,
-                _ => runs.push(text_run(glyph, end - glyph.start, metrics)),
-            }
-        }
-        built.shaped = window.text_system().shape_line(text.into(), px(metrics.font_size), &runs, None);
+        let len = text.len();
+        built.shaped = window.text_system().shape_line(text.into(), px(metrics.font_size), &runs(&built.glyphs, len, metrics), None);
     }
     built
 }
 
-/// One run of a row, one colour wide: the row is shaped in a handful of these rather than one per cell.
-fn text_run(glyph: &Glyph, len: usize, metrics: &CellMetrics) -> TextRun {
-    TextRun { len, font: metrics.font(), color: Hsla::from(glyph.fg), background_color: None, underline: None, strikethrough: None }
+/// One more cell of a span, or a new span where the colour changed or the cells are no longer neighbours.
+fn push_span(spans: &mut Vec<Span>, column: usize, color: Rgba) {
+    match spans.last_mut() {
+        Some(span) if span.color == color && span.column + span.cells == column => span.cells += 1,
+        _ => spans.push(Span { column, cells: 1, color }),
+    }
+}
+
+/// A row's runs, coalesced by what the text system has to shape differently: the colour, the weight and the slant. One
+/// run per change, so a row of a hundred cells with three colours is three runs.
+fn runs(glyphs: &[Glyph], len: usize, metrics: &CellMetrics) -> Vec<TextRun> {
+    let mut runs: Vec<TextRun> = Vec::new();
+    let mut last: Option<(Hsla, bool, bool)> = None;
+    for (index, glyph) in glyphs.iter().enumerate() {
+        let end = glyphs.get(index + 1).map_or(len, |next| next.start);
+        let style = (Hsla::from(glyph.fg), glyph.bold, glyph.italic);
+        match runs.last_mut() {
+            Some(run) if last == Some(style) => run.len += end - glyph.start,
+            _ => {
+                runs.push(TextRun { len: end - glyph.start, font: metrics.font(glyph.bold, glyph.italic), color: style.0, background_color: None, underline: None, strikethrough: None });
+                last = Some(style);
+            }
+        }
+    }
+    runs
 }
 
 /// A fingerprint of every colour in the palette: the rows are redrawn when the theme's differ, and nothing else.
@@ -487,8 +585,8 @@ fn fingerprint(palette: &Palette) -> u64 {
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x1_0000_0001_b3))
 }
 
-/// Shapes a row's text once, with one run per colour, and paints each glyph at its own cell so the grid stays aligned
-/// whatever the font's advance rounds to.
+/// Paints a row's shaped text glyph by glyph, each at its own cell so the grid stays aligned whatever the font's advance
+/// rounds to and however wide a character is.
 fn paint_row(line: &Row, left: Pixels, top: Pixels, metrics: &CellMetrics, window: &mut Window) {
     if line.glyphs.is_empty() {
         return;
@@ -516,51 +614,6 @@ fn paint_row(line: &Row, left: Pixels, top: Pixels, metrics: &CellMetrics, windo
             if let Err(error) = painted {
                 eprintln!("[terminal] painting a glyph: {error}");
             }
-        }
-    }
-}
-
-/// A cell's background, and none where it is the terminal's own: the panel is already filled with it.
-fn background(color: Color, palette: &Palette) -> Option<Rgba> {
-    match color {
-        Color::Named(NamedColor::Background) => None,
-        color => Some(foreground(color, palette)),
-    }
-}
-
-fn foreground(color: Color, palette: &Palette) -> Rgba {
-    match color {
-        Color::Spec(rgb) => rgba_of(rgb),
-        Color::Indexed(index) => rgba_of(indexed(index, palette)),
-        Color::Named(NamedColor::Foreground | NamedColor::BrightForeground | NamedColor::DimForeground) => rgba_of(palette.foreground),
-        Color::Named(NamedColor::Cursor) => rgba_of(palette.cursor),
-        Color::Named(named) => rgba_of(named_ansi(named, palette)),
-    }
-}
-
-/// `Black` to `BrightWhite` are the palette's own order; the dim ones are those sixteen at their own index.
-fn named_ansi(named: NamedColor, palette: &Palette) -> Rgb {
-    let index = named as usize;
-    let index = match index < 16 {
-        true => index,
-        false => (index - NamedColor::DimBlack as usize) % 8,
-    };
-    palette.ansi[index % 16]
-}
-
-/// xterm's 256 colours: the palette's sixteen, the 6x6x6 cube, then the grey ramp - what a cell's `Indexed` colour
-/// names above the palette (`xterm.js` `colors.ts` `color.setIndex`).
-fn indexed(index: u8, palette: &Palette) -> Rgb {
-    const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-    match index {
-        0..=15 => palette.ansi[index as usize],
-        16..=231 => {
-            let cube = index - 16;
-            Rgb { r: LEVELS[(cube / 36) as usize], g: LEVELS[((cube / 6) % 6) as usize], b: LEVELS[(cube % 6) as usize] }
-        }
-        index => {
-            let grey = 8 + (index - 232) * 10;
-            Rgb { r: grey, g: grey, b: grey }
         }
     }
 }
