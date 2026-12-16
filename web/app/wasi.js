@@ -647,6 +647,18 @@ export function createShim({
             // so it means the shell's cwd - see the section at the top of this file for why that, and not the
             // tree's root, is the reading that keeps `cd src; ls` working.
             path = normalisePath(startedCwd, raw);
+            // A guest cannot tell us which of `a.txt` or `/a.txt` it was given: wasi-libc strips the preopen
+            // prefix off an absolute path, so both arrive here as `a.txt`. The cwd reading above is the one
+            // that has to win - it is what `cd src; cat a.txt` is - and this is the other one, taken only
+            // when it names something that exists and the cwd reading does not: `cd src; cat /a.txt` at a
+            // root that holds `a.txt`. Where both exist the cwd reading wins, so an absolute path to a file
+            // that exists under the cwd *and* at the root reads the one under the cwd (`web/terminal.md`).
+            if (statOf(path) === null) {
+                const fromRoot = normalisePath("/", raw);
+                if (fromRoot !== path && statOf(fromRoot) !== null) {
+                    path = fromRoot;
+                }
+            }
         } else {
             // A second preopen or a directory the applet opened itself: the path is under that directory,
             // because wasi-libc could only have handed us a relative path here from an absolute one.
@@ -1695,8 +1707,12 @@ export async function createEngine({ url = "busybox.wasm" } = {}) {
         const output = shim.finish();
         const result = { code, stdout: output.stdout, stderr: output.stderr };
 
-        if (name === "--list") {
-            const names = result.stdout
+        if (argv.length === 2 && name === "busybox" && argv[1] === "--list") {
+            // Both streams, because busybox does not pick one for us: it starts with `dup2(1, 2)`, so a build
+            // whose `dup` is ENOSYS - which is every preview1 host - leaves `--list` on fd 2 rather than on
+            // stdout. Reading only stdout answers zero applets, and the shell then refuses every command with
+            // "not found" (web/tools/test-terminal-e2e.mjs, `the module lists its applets`).
+            const names = `${result.stdout}\n${result.stderr}`
                 .split("\n")
                 .map((line) => line.trim())
                 .filter((line) => line !== "");
@@ -1714,7 +1730,10 @@ export async function createEngine({ url = "busybox.wasm" } = {}) {
     // empty rather than rejecting - the terminal still runs commands it was told the names of.
     async function fill() {
         if (listing === null) {
-            listing = run(["--list"], { tree: NOTHING, cwd: "/", env: {} }).catch(() => {});
+            // `["busybox", "--list"]` and not `["--list"]`: `--list` is an option of busybox's own multiplexer
+            // applet, not the name of one, so as argv[0] it answers "-list: applet not found" and the engine
+            // comes up with an empty list.
+            listing = run(["busybox", "--list"], { tree: NOTHING, cwd: "/", env: {} }).catch(() => {});
         }
         await listing;
     }
