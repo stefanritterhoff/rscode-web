@@ -37,6 +37,7 @@ use alacritty_terminal::term::{self, Config, Term, TermDamage, TermMode, point_t
 use alacritty_terminal::vte::ansi::{
     Color, CursorShape, NamedColor, Processor, Rgb as VteRgb, Timeout,
 };
+use web_time::Instant;
 
 /// How much of a colour's intensity a `DIM` cell keeps, Alacritty's `DIM_FACTOR`.
 const DIM_FACTOR: f32 = 0.66;
@@ -208,7 +209,7 @@ pub struct Terminal {
     term: RefCell<Term<Events>>,
     /// The escape-sequence parser, kept between [`Terminal::feed`] calls so a sequence split across
     /// two writes still lands as one: a `\x1b[` in one chunk and a `31m` in the next is a colour.
-    parser: Processor<NoTimeout>,
+    parser: Processor<WebTimeout>,
     palette: Palette,
     size: Size,
     /// The title the program set (OSC 0/2), kept by the event sink.
@@ -517,22 +518,34 @@ impl EventListener for Events {
     }
 }
 
-/// `vte`'s synchronized-update timeout, which never runs out.
+/// `vte`'s synchronized-update timeout, on the page's clock.
 ///
-/// `vte`'s own `StdSyncHandler` reads `std::time::Instant`, and `wasm32-unknown-unknown` has no
-/// clock behind `std`: a program that opened a synchronized update (`CSI ? 2026 h`, which `vim` and
-/// many progress bars do) would panic in the page. Without a timeout the bytes of an update are
-/// interpreted as they arrive, which is what a page that draws one frame per write wants anyway.
+/// `vte`'s own `StdSyncHandler` reads `std::time::Instant`, whose `now()` panics with "time not
+/// implemented on this platform" on `wasm32-unknown-unknown`, so the embedder supplies the clock:
+/// `web_time::Instant` is `std::time::Instant` off wasm and `performance.now()` on it
+/// (`crates/app/src/clock.rs`).
+///
+/// What it buys: the bytes between `CSI ? 2026 h` and `CSI ? 2026 l` are buffered and interpreted
+/// as one update instead of as they arrive, so a program that brackets a repaint - a progress bar,
+/// `vim` - is painted once rather than mid-update. `pending_timeout` answers whether an update is
+/// open, as `vte`'s own handler does: the deadline is set for a clock a caller may read, and an
+/// update is closed by its terminating `l` or by `vte` when the buffer passes its size ceiling.
 #[derive(Default)]
-struct NoTimeout;
+pub struct WebTimeout {
+    timeout: Option<Instant>,
+}
 
-impl Timeout for NoTimeout {
-    fn set_timeout(&mut self, _duration: Duration) {}
+impl Timeout for WebTimeout {
+    fn set_timeout(&mut self, duration: Duration) {
+        self.timeout = Some(Instant::now() + duration);
+    }
 
-    fn clear_timeout(&mut self) {}
+    fn clear_timeout(&mut self) {
+        self.timeout = None;
+    }
 
     fn pending_timeout(&self) -> bool {
-        false
+        self.timeout.is_some()
     }
 }
 
@@ -809,10 +822,29 @@ mod tests {
     }
 
     #[test]
-    fn a_synchronized_update_is_not_a_timeout() {
+    fn a_synchronized_update_is_painted_in_one_go() {
         let mut term = terminal(16, 2);
-        term.feed(b"\x1b[?2026hdimmed\x1b[?2026l");
-        assert_eq!(text(&term, 0), "dimmed");
+        term.feed(b"\x1b[?2026hhalf");
+        assert_eq!(text(&term, 0), "", "an open update holds its bytes instead of painting them");
+        term.feed(b" a line\x1b[?2026l");
+        assert_eq!(text(&term, 0), "half a line", "and paints them together when it closes");
+    }
+
+    #[test]
+    fn the_sync_timeout_is_a_clock_and_not_a_constant() {
+        let mut timeout = WebTimeout::default();
+        // The deadline is the page's clock: this line stops compiling if the field ever goes back to
+        // `std::time::Instant`, whose `now()` panics on `wasm32-unknown-unknown`.
+        let _: Option<web_time::Instant> = timeout.timeout;
+        assert!(!timeout.pending_timeout(), "no update is open");
+        timeout.set_timeout(Duration::from_millis(150));
+        assert!(timeout.pending_timeout(), "an update is open once a deadline is set");
+        timeout.clear_timeout();
+        assert!(!timeout.pending_timeout(), "and closed once it is cleared");
+
+        // An expiry the clock itself would notice cannot be tested without a sleep: `pending_timeout`
+        // answers whether an update is open, as `vte`'s own `StdSyncHandler` does, and `vte` reads the
+        // deadline nowhere, so nothing here consults the clock after `set_timeout` returns.
     }
 
     #[test]
