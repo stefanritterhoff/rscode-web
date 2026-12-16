@@ -61,7 +61,12 @@ grammar fetch already live in, styled to the workbench's own numbers, and publis
 
 - one object - so the day the workbench draws its own panel the engine, the shim and the shell stay and the
 surface is what is replaced. `Ctrl+\`` is taken in the capture phase on `window` and never reaches the
-workbench, because the command it resolves to is not registered in a page.
+workbench, because the command it resolves to is not registered in a page - and it is matched by every
+spelling a layout produces (`Backquote`, `Equal`, `` ` ``, `´`, `Dead`) rather than by the bare character,
+because on a German QWERTZ board the grave is *shifted*: matching `` ` `` with no Shift made the chord
+unfireable there and let the keystroke through to the workbench as `Ctrl+=`, which came back as Zoom In.
+The `=` position costs nothing to own here, because a page has no zoom - `keybindings/web.json` removes
+those chords.
 
 **The artifact the runner builds is not byte-identical to a local one.** The published `busybox.wasm` is
 358,655 bytes raw and 155,647 gzipped where the same script on this machine writes 290,635 / 139,816, from
