@@ -3,7 +3,9 @@
 //! `web/terminal.md` freezes the seam, and it is four names in two directions. The page calls the module's two
 //! exports - `rscode_term_write` for a command's output and its own prompt and echo, `rscode_term_done` when a
 //! command it started has finished - and Rust calls the page's `globalThis.rscode.term.key(bytes)` for a keystroke,
-//! already encoded to what a terminal sends by `terminal::keys`, and `.paste(text)` for a paste.
+//! already encoded to what a terminal sends by `terminal::keys`, and `.paste(text)` for a paste. Beside those four
+//! sits one ask with no second way to make it: `rscode_toggle_terminal`, the page's `Ctrl+\`` reaching Rust, because
+//! which key that chord is depends on the keyboard's layout and only the page sees the raw event.
 //!
 //! There is no pty in a page and nothing echoes input for us, so the line editor that owns the prompt, the echo,
 //! the history and the completion stays in `web/app/terminal.js` and stops drawing: it writes bytes here and reads
@@ -36,6 +38,10 @@ thread_local! {
 
     /// The exit code of the last command the page finished, waiting for the single frame that reads it.
     static FINISHED: Cell<Option<u32>> = const { Cell::new(None) };
+
+    /// Whether the page's chord asked for the terminal since the last frame. A flag and not a count: two asks
+    /// before the frame that flips the panel are one ask, and the terminal cannot be more or less shown.
+    static TOGGLE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The bytes the page wrote since the last frame, and the queue emptied: the view feeds them to the engine, and a
@@ -94,6 +100,21 @@ pub fn rscode_term_done(code: u32) {
 /// and `None` again for every frame after the one that took it.
 pub fn take_finished() -> Option<u32> {
     FINISHED.with(|finished| finished.take())
+}
+
+/// The page's ask to show or hide the terminal, from the chord it owns because the key depends on the keyboard's
+/// layout: `Ctrl+\`` is `Backquote` on a US board and *shifted* `Equal` on a German one, so the page matches every
+/// spelling a board produces and asks here. It cannot be a keybinding, because the workbench never sees the event.
+#[wasm_bindgen]
+pub fn rscode_toggle_terminal() {
+    TOGGLE.with(|toggle| toggle.set(true));
+    notify();
+}
+
+/// Whether the page asked for the terminal since the last frame, consumed by the frame that flips the panel's
+/// `Terminal` tab: `false` until it asks and `false` again for every frame after the one that took it.
+pub fn take_toggle() -> bool {
+    TOGGLE.with(|toggle| toggle.replace(false))
 }
 
 /// The page's half of the seam, as `web/app/index.html` publishes it before the workbench asks for a keystroke.
