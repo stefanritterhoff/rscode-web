@@ -39,6 +39,26 @@ mkdir "$out"
 wasm-bindgen --target web --out-dir "$out" --no-typescript "$wasm"
 cp "$here/app/index.html" "$out/"
 
+# The terminal's JavaScript and CSS, beside the page that imports them (web/terminal.md): the shell, the preview1
+# shim, its Tree over the page's own tree, and the panel. One rule rather than four copies, so a new file is served as
+# soon as it is written, and the module's own build stays the line above.
+for asset in "$here"/app/*.js "$here"/app/*.css; do
+  if [ -f "$asset" ]; then cp "$asset" "$out/"; fi
+done
+
+# busybox for wasm32-wasip1, which the page fetches only when the terminal is first opened. Built rather than
+# committed, because it is a C program and the script that builds it pins the toolchain and the checksums
+# (web/tools/build-busybox.sh). A machine without it costs a cache-warm rebuild; a page without it still boots, and
+# says what is missing when the panel opens, so this warns instead of failing the build.
+busybox=$here/busybox/busybox.wasm
+if [ ! -f "$busybox" ]; then
+  sh "$here/tools/build-busybox.sh" >&2 || echo "warning: could not build busybox.wasm: the terminal will run no command" >&2
+fi
+if [ -f "$busybox" ]; then
+  cp "$busybox" "$out/"
+  echo "terminal busybox $(stat -c%s "$busybox") bytes, gzip $(gzip -9 -c "$busybox" | wc -c) bytes, fetched on first open"
+fi
+
 # The grammars, beside the page that fetches them: `crates/app/build.rs` `emit_languages` copies every built-in
 # extension's grammar files into `OUT_DIR/grammars` with a `manifest.json` that says which language needs which, and
 # the page asks for them from its own origin (`web/app/index.html`, `files::grammar`). A build that emitted none is not

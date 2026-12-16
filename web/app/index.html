@@ -59,11 +59,28 @@
             #open-folder[hidden] {
                 display: none;
             }
+            /* The terminal's place on the page, which is layout and so is here rather than in terminal.css: a panel
+               along the bottom, above the status bar the workbench draws on the canvas, under the log strip so a
+               failure is never hidden by it. What is inside the panel is that file's business. */
+            #terminal {
+                position: fixed;
+                inset: auto 0 22px 0;
+                z-index: 15;
+                height: 40%;
+                min-height: 120px;
+                display: flex;
+                flex-direction: column;
+            }
+            #terminal[hidden] {
+                display: none;
+            }
         </style>
+        <link rel="stylesheet" href="./terminal.css" />
     </head>
     <body>
         <pre id="error" hidden></pre>
         <button id="open-folder" hidden>Open Folder…</button>
+        <div id="terminal" hidden></div>
         <script type="module">
             // Startup is measured here, not guessed: four `performance.now()` marks and one console line, so a
             // load says where its time went - reading the folder, downloading and compiling the module, or the
@@ -650,6 +667,103 @@
             }
             offerPicker();
             marks.folder = performance.now();
+
+            // The terminal, as `web/terminal.md` describes it: busybox compiled to wasm32-wasip1, one instance per
+            // command over the tree this page already walked, a shell to parse the line, and a panel to type it in.
+            // Nothing of it is fetched or compiled until the panel is opened - the engine is created on the first
+            // command - so a visitor who never opens it pays nothing for it, and `busybox.wasm` keeps its own cache
+            // lifetime instead of joining the module's first load.
+            let terminal = null;
+            let starting = null;
+
+            function startTerminal() {
+                starting ??= (async () => {
+                    try {
+                        const [wasi, tree, shell, panel] = await Promise.all([
+                            import("./wasi.js"),
+                            import("./wasi-tree.js"),
+                            import("./shell.js"),
+                            import("./terminal.js"),
+                        ]);
+                        // A `run` that creates the engine on first use, which is the laziness above: `mount` gets an
+                        // engine-shaped object and never waits for an artifact it may not need.
+                        let loading = null;
+                        let loaded = null;
+                        let failed = null;
+                        function load() {
+                            loading ??= wasi.createEngine({ url: "./busybox.wasm" }).then(
+                                (engine) => {
+                                    loaded = engine;
+                                },
+                                (thrown) => {
+                                    failed = thrown;
+                                    throw thrown;
+                                },
+                            );
+                            // The first command reports this; the console should not carry it twice, and a failed
+                            // fetch must not become an unhandled rejection that the page's own handler turns into a
+                            // full-screen error.
+                            loading.catch(() => {});
+                            return loading;
+                        }
+                        const lazy = {
+                            // `undefined` and not `[]` while the module has not listed itself: the shell treats an
+                            // array as authoritative and refuses a name it does not hold with 127, so an empty list
+                            // would refuse every command until busybox had answered `--list` once (web/terminal.md).
+                            get applets() {
+                                const listed = loaded?.applets;
+                                return listed?.length ? listed : undefined;
+                            },
+                            run(argv, io) {
+                                if (failed) {
+                                    return Promise.reject(failed);
+                                }
+                                return load().then(() => loaded.run(argv, io));
+                            },
+                        };
+                        // Opened is asked-for: start the download while the prompt is being read rather than after the
+                        // first Enter, so the first command does not wait for it.
+                        load();
+                        const files = tree.treeFromPage(open, fs);
+                        const command = shell.createShell({
+                            engine: lazy,
+                            tree: files,
+                            env: { HOME: "/", PWD: "/" },
+                            cwd: "/",
+                        });
+                        const element = document.getElementById("terminal");
+                        // The panel decides when it is visible; the container only says where it would be.
+                        element.hidden = false;
+                        terminal = panel.mount({ element, engine: lazy, shell: command, tree: files });
+                        globalThis.rscode = { ...(globalThis.rscode ?? {}), term: terminal };
+                        terminal.toggle();
+                    } catch (thrown) {
+                        console.error("rscode: the terminal did not mount", thrown);
+                        fail("the terminal did not mount", thrown?.stack ?? String(thrown));
+                    }
+                })();
+                return starting;
+            }
+
+            // Ctrl+` toggles it, taken in the capture phase because the keystroke is the page's before the workbench
+            // sees it: a page has no terminal module, so the chord would otherwise resolve to a command nothing
+            // registers. `stopImmediatePropagation` is what keeps it from reaching the canvas's own listener.
+            window.addEventListener(
+                "keydown",
+                (event) => {
+                    if (event.key !== "`" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) {
+                        return;
+                    }
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    if (terminal) {
+                        terminal.toggle();
+                        return;
+                    }
+                    startTerminal();
+                },
+                true,
+            );
 
             try {
                 const module = await import("./rscode.js");

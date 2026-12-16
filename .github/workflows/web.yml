@@ -187,6 +187,18 @@ jobs:
           restore-keys: |
             web-cargo-target-${{ runner.os }}-
 
+      # busybox for wasm32-wasip1, which web/tools/build-app.sh builds when it is not already there: the point of
+      # the terminal (web/terminal.md). The wasi-sdk tarball is a few hundred megabytes and busybox is a C program, so
+      # what is cached is both downloads and the unpacked toolchain, and the key is the script that pins their
+      # versions and their sha256. A hit is the whole terminal step of the build; a miss is one download and one
+      # `make`. It is a cache and not a gate: a run without it still publishes a page whose terminal says what is
+      # missing when the panel opens.
+      - id: busybox
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rscode-web/busybox
+          key: web-busybox-${{ runner.os }}-${{ hashFiles('web/tools/build-busybox.sh') }}
+
       # The port itself: native/crates/app built for wasm32-unknown-unknown, published at /app/. It is the
       # crate the goal is about.
       #
@@ -220,6 +232,14 @@ jobs:
             echo "::warning::the port's first load is $gzip_bytes bytes gzipped, $(( gzip_bytes - budget )) over the $budget web/plan.md S10 allows"
           fi
         id: port
+
+      # Saved only on a miss, because the key is the script's own hash: a hit is already everything this step would
+      # write, and the step above is the only thing that fills the directory.
+      - if: ${{ !cancelled() && steps.busybox.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rscode-web/busybox
+          key: ${{ steps.busybox.outputs.cache-primary-key }}
 
       # The check, and nothing around it: `--check` compares each crate's pass/fail and the capability
       # totals row, and ignores the blocker column, the prose and the page weight - the blocker follows
