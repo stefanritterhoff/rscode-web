@@ -644,12 +644,19 @@ fn the_accessible_view_reads_a_workbench_hover(cx: &mut TestAppContext) {
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.hovers.shown_text().map(str::to_owned)).as_deref(), Some("Some [docs](https://example.com)"));
     assert!(workbench.update_in(cx, |workbench, window, _| workbench.workbench_hover_focus.is_focused(window)), "the hover takes the focus");
     assert_eq!(focus_keys(&workbench, cx), [false, false, false]);
-    // With Escape bound, the hover's own keydown listener still hides it.
+    // With Escape bound, the key is the binding's: hoverService.ts `_keyDown` returns on a key `softDispatch`
+    // resolved, so the command runs and the hover stays where it is, focus included.
     std::fs::write(dir.join("keybindings.json"), r#"[{ "key": "escape", "command": "notifications.hideToasts" }]"#).unwrap();
     workbench.update(cx, |workbench, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("keybindings.json")));
     cx.simulate_keystrokes("escape");
-    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.hovers.shown_text().map(str::to_owned)), None);
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.hovers.shown_text().map(str::to_owned)).as_deref(), Some("Some [docs](https://example.com)"), "a resolved key leaves the hover alone");
     assert!(accessible_view(&workbench, cx).is_none());
+    assert!(workbench.update_in(cx, |workbench, window, _| workbench.workbench_hover_focus.is_focused(window)), "and the focus with it");
+    // Unbound, Escape is the hover's own key again.
+    std::fs::remove_file(dir.join("keybindings.json")).unwrap();
+    workbench.update(cx, |workbench, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("keybindings.json")));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.hovers.shown_text().map(str::to_owned)), None, "no binding: the hover hides");
     assert!(workbench.update_in(cx, |_, window, cx| window.focused(cx).is_none()), "no element before the hover to go back to");
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -349,11 +349,13 @@ impl Workbench {
         self.hide_content_hover(cx);
     }
 
-    /// `_onKeyDown`: a key hides the hover unless it starts a chord or shows the hover.
+    /// `_onKeyDown` and `_isPotentialKeyboardShortcut`: a key hides the hover unless it starts a chord or is one of
+    /// the hover's own three commands while the hover is visible, which the hover keeps for.
     pub(super) fn content_hover_key_down(&mut self, resolution: &crate::keybindings::Resolution, cx: &mut Context<Self>) {
+        let shown = self.content_hover.shown.is_some();
         let potential_shortcut = match resolution {
             crate::keybindings::Resolution::MoreChordsNeeded => true,
-            crate::keybindings::Resolution::KbFound { command, .. } => command == "editor.action.showHover" && self.content_hover.shown.is_some(),
+            crate::keybindings::Resolution::KbFound { command, .. } => shown && matches!(command.as_str(), "editor.action.showHover" | "editor.action.increaseHoverVerbosityLevel" | "editor.action.decreaseHoverVerbosityLevel"),
             _ => false,
         };
         if !potential_shortcut {
