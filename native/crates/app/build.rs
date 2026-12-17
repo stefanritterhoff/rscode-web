@@ -14,6 +14,8 @@ include!("../../vscode_src.rs");
 include!("src/languages/assets.rs");
 
 fn main() {
+    // The build stamp the status bar shows: without this a new stamp would be cached with the old fingerprint.
+    println!("cargo::rerun-if-env-changed=RCSCODE_BUILD_STAMP");
     let vscode = emit_vscode_src();
     let src = vscode.join("src");
     println!("cargo::rerun-if-changed={}", src.join("vs").display());

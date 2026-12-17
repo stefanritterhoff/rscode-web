@@ -30,6 +30,10 @@ export CARGO_PROFILE_RELEASE_OPT_LEVEL=${CARGO_PROFILE_RELEASE_OPT_LEVEL:-z}
 # default toolchain, which has no `wasm32-unknown-unknown`, and the build fails in `cfg-if` with "can't find crate for
 # `core`" - a message about a missing target on a machine where the target is installed.
 cd "$root/native"
+# The module's own build stamp: the status bar shows it (`workbench.rs` `build_status_item`), which is how a page
+# answers "am I looking at the new build" without a reload guess. `native/crates/app/build.rs` declares
+# `rerun-if-env-changed` for it, so a new stamp recompiles instead of caching the old one.
+export RCSCODE_BUILD_STAMP=$(date -u +'%d %b %H:%M UTC')
 cargo build -p app --release --target wasm32-unknown-unknown --manifest-path "$root/native/Cargo.toml"
 
 wasm=$(ls -t "$CARGO_TARGET_DIR"/wasm32-unknown-unknown/release/rscode.wasm | head -1)

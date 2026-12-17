@@ -465,7 +465,7 @@ pub fn rscode_open_dialog(answer: &str) {
     let paths = match answer.is_empty() {
         true => Vec::new(),
         false => register(answer).unwrap_or_else(|error| {
-            eprintln!("[DialogMainService]: the page's answer to a pick did not parse: {error}");
+            crate::browser::page_log(&format!("[DialogMainService]: the page's answer to a pick did not parse: {error}"));
             Vec::new()
         }),
     };
@@ -727,4 +727,22 @@ pub fn copy(from: &Resource, to: &Resource) -> Result<()> {
 /// `Unsupported` (see `stat`, and `files::fs::Metadata`).
 pub fn metadata(resource: &Resource) -> Result<Stat> {
     stat(resource)
+}
+
+/// A line in the page's console.
+///
+/// `eprintln!` writes into nothing on `wasm32-unknown-unknown`: there is no stderr to write to, so a diagnostic its
+/// reader is meant to see in a browser has to be a console call.
+pub fn page_log(text: &str) {
+    use wasm_bindgen::JsCast as _;
+    let Ok(console) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("console")) else {
+        return;
+    };
+    let Ok(log) = js_sys::Reflect::get(&console, &JsValue::from_str("log")) else {
+        return;
+    };
+    let Ok(log) = log.dyn_into::<js_sys::Function>() else {
+        return;
+    };
+    let _ = log.call1(&console, &JsValue::from_str(text));
 }

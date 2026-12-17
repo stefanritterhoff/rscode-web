@@ -2473,6 +2473,7 @@ impl Workbench {
         right.extend(self.extension_status_items(false, |priority| priority <= EDITOR_STATUS_PRIORITY, foreground, cx));
         right.extend(self.notifications_status_item(false, foreground, cx).and_then(|item| self.status_bar_entry("status.notifications", "Notifications", None, false, item, cx)));
         right.extend(self.hardware_status_item().map(|item| (false, item.into_any_element())));
+        right.extend(self.build_status_item().map(|item| (false, item.into_any_element())));
         let height = self.status_bar_height();
         div()
             .relative()
@@ -2538,6 +2539,22 @@ impl Workbench {
 
     #[cfg(not(target_family = "wasm"))]
     fn hardware_status_item(&self) -> Option<Div> {
+        None
+    }
+
+    /// The build this module is, as `web/tools/build-app.sh` stamped it (`RCSCODE_BUILD_STAMP`): `Built 17 Dec 00:52
+    /// UTC`. The device numbers' neighbour and the same kind of thing - the page's own addition rather than an upstream
+    /// item - and the answer to "am I looking at the new build" without reloading twice to find out. Absent where
+    /// nothing stamped the build (`cargo build` by hand, a host build), rather than claiming a time it does not know.
+    #[cfg(target_family = "wasm")]
+    fn build_status_item(&self) -> Option<Div> {
+        let stamp = option_env!("RCSCODE_BUILD_STAMP")?;
+        let (margin, padding) = self.status_item_spacing();
+        Some(div().h_full().ml(px(margin)).px(px(padding)).flex().items_center().child(format!("Built {stamp}")))
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn build_status_item(&self) -> Option<Div> {
         None
     }
 

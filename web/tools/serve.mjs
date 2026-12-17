@@ -27,6 +27,17 @@ const types = {
 http
   .createServer((request, response) => {
     const url = decodeURIComponent((request.url ?? "/").split("?")[0]);
+    // What the server is serving, for a person waiting on a build: the module streams, so a `HEAD` cannot answer its
+    // size, and a page that reloads while `build-app.sh` is still writing gets the previous one. This is the answer to
+    // "is the new build up yet" without guessing - `bytes` and `built` change with every build.
+    if (url === "/__build") {
+      const wasm = path.join(root, "rscode_bg.wasm");
+      const stat = fs.existsSync(wasm) ? fs.statSync(wasm) : null;
+      response.setHeader("Cache-Control", "no-store");
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify({ bytes: stat?.size ?? 0, built: stat?.mtime?.toISOString() ?? null }) + "\n");
+      return;
+    }
     let file = path.join(root, url === "/" ? "index.html" : url);
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       file = path.join(root, "index.html");

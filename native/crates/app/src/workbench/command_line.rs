@@ -198,7 +198,9 @@ impl Workbench {
         }
         for file in &files.open {
             // editor.ts `pathsToEditors`: a file that does not exist opens untitled, saved to its path (`forceUntitled`).
-            if !file.path.exists() {
+            // `files::fs::exists`, not `Path::exists`: the latter is `std::fs::metadata`, which a page cannot answer,
+            // so every picked file read as missing and opened as untitled instead of being read from its handle.
+            if !files::fs::exists(&file.path) {
                 outcomes.push(self.execute_command("_workbench.open", vec![uri_value("untitled", &file.path), json!([null, { "pinned": true }])], window, cx));
                 continue;
             }
